@@ -29,6 +29,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from integrity_sdk.crypto.suites import decode_multibase_pubkey
 from integrity_sdk.did import Keypair, verify_signature
 from ..canonical import canonical_bytes
 
@@ -53,19 +54,26 @@ def sign_artifact(path: Path, keypair: Keypair) -> dict[str, Any]:
 
     The signature covers the version and canonicalization metadata plus artifact,
     digest, and timestamp; it excludes only the signature and signer key fields.
+    For non-Ed25519 suites, encodes `signer_public_key` as a self-describing
+    multibase (`z...`) key and binds `signature_suite` into the signed fields.
     """
-    fields = {
+    fields: dict[str, Any] = {
         "schema": RELEASE_ATTESTATION_SCHEMA,
         "canonicalization": "xibalba.canonical-json.v2",
         "artifact": path.name,
         "sha256": sha256_of(path),
         "signed_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
     }
+    if keypair.suite_id != "ed25519":
+        fields["signature_suite"] = keypair.suite_id
+        signer_public_key = keypair.public_key_multibase()
+    else:
+        signer_public_key = base64.b64encode(keypair.public_bytes()).decode("ascii")
     signature = keypair.sign(_canonical_attestation_json(fields))
     return {
         **fields,
         "signature": base64.b64encode(signature).decode("ascii"),
-        "signer_public_key": base64.b64encode(keypair.public_bytes()).decode("ascii"),
+        "signer_public_key": signer_public_key,
     }
 
 
@@ -98,10 +106,11 @@ def verify_artifact(
         )
 
     signature_b64 = attestation.get("signature")
-    signer_key_b64 = attestation.get("signer_public_key")
+    signer_key_raw = attestation.get("signer_public_key")
     if (
         not signature_b64
-        or not signer_key_b64
+        or not isinstance(signer_key_raw, str)
+        or not signer_key_raw
         or attestation.get("schema") != RELEASE_ATTESTATION_SCHEMA
         or attestation.get("canonicalization") != "xibalba.canonical-json.v2"
     ):
@@ -110,14 +119,40 @@ def verify_artifact(
     signed_fields = {k: v for k, v in attestation.items() if k not in ("signature", "signer_public_key")}
     try:
         signature = base64.b64decode(signature_b64, validate=True)
-        signer_key = base64.b64decode(signer_key_b64, validate=True)
     except (ValueError, TypeError) as exc:
         return VerificationResult(False, None, f"malformed base64: {exc}")
 
-    if not verify_signature(signer_key, _canonical_attestation_json(signed_fields), signature):
-        return VerificationResult(False, signer_key_b64, "signature does not verify against signer_public_key")
+    payload = _canonical_attestation_json(signed_fields)
+    declared_suite = attestation.get("signature_suite")
+    if signer_key_raw.startswith("z"):
+        try:
+            suite, pubkey_bytes = decode_multibase_pubkey(signer_key_raw)
+        except (ValueError, TypeError) as exc:
+            return VerificationResult(False, None, f"malformed multibase signer_public_key: {exc}")
+        if declared_suite is not None and declared_suite != suite.suite_id:
+            return VerificationResult(
+                False,
+                signer_key_raw,
+                f"signature_suite mismatch: declared {declared_suite!r} vs key suite {suite.suite_id!r}",
+            )
+        verified_sig = suite.verify(pubkey_bytes, payload, signature)
+    else:
+        try:
+            signer_key = base64.b64decode(signer_key_raw, validate=True)
+        except (ValueError, TypeError) as exc:
+            return VerificationResult(False, None, f"malformed base64: {exc}")
+        if declared_suite is not None and declared_suite != "ed25519":
+            return VerificationResult(
+                False,
+                signer_key_raw,
+                f"raw base64 signer_public_key only supports ed25519, not {declared_suite!r}",
+            )
+        verified_sig = verify_signature(signer_key, payload, signature, suite="ed25519")
 
-    if trusted_keys and signer_key_b64 not in trusted_keys:
-        return VerificationResult(False, signer_key_b64, f"signer {signer_key_b64} is not in trusted keys")
+    if not verified_sig:
+        return VerificationResult(False, signer_key_raw, "signature does not verify against signer_public_key")
 
-    return VerificationResult(True, signer_key_b64, None)
+    if trusted_keys and signer_key_raw not in trusted_keys:
+        return VerificationResult(False, signer_key_raw, f"signer {signer_key_raw} is not in trusted keys")
+
+    return VerificationResult(True, signer_key_raw, None)

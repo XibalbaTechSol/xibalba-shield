@@ -53,19 +53,23 @@ def test_agent_label_derivation_has_no_device_id_input_path():
     pre-execution commit `ad56d97`) is a migration-source *path* for finding an already-existing
     identity to copy in from -- like `did_home_root`, it names where to look for key material,
     not an input to what gets derived, so its addition does not weaken this test's guarantee.
+    `suite` (integrity-core#253, ADR-0003 modular crypto-agility) selects the cryptographic
+    signature suite (`ed25519`, `ml-dsa-65`, `hybrid-ed25519-ml-dsa-65`) as a keyword-only
+    option and likewise carries no machine/device identity.
     """
     import inspect
 
     from integrity_sdk.did import load_or_create_did
 
     params = inspect.signature(load_or_create_did).parameters
-    assert set(params) == {"agent_id", "did_home_root", "legacy_home"}, (
+    assert set(params) == {"agent_id", "did_home_root", "legacy_home", "suite"}, (
         f"load_or_create_did's parameters changed to {list(params)} -- if device_id or any "
         "machine-derived value was added, verify it cannot influence the derived DID "
         "(SPEC-v2.0.0-proposed.md §4.4)"
     )
     assert params["agent_id"].kind is inspect.Parameter.POSITIONAL_OR_KEYWORD
-    # did_home_root/legacy_home are both keyword-only path hints, never positional inputs
+    # did_home_root/legacy_home/suite are keyword-only options, never positional inputs
     # that could be confused with a second identity-bearing argument.
     assert params["did_home_root"].kind is inspect.Parameter.KEYWORD_ONLY
     assert params["legacy_home"].kind is inspect.Parameter.KEYWORD_ONLY
+    assert params["suite"].kind is inspect.Parameter.KEYWORD_ONLY

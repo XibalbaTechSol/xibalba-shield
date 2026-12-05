@@ -27,6 +27,7 @@ import base64
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
+from integrity_sdk.crypto.suites import decode_multibase_pubkey
 from integrity_sdk.did import Keypair, verify_signature
 from ..canonical import canonical_bytes
 
@@ -48,14 +49,30 @@ def _signed_policy_json(policy: dict) -> bytes:
 
 def sign_policy_bundle(policy: dict, keypair: Keypair) -> dict:
     """Wrap a plain policy dict (the same shape `load_policy_bundle` already
-    accepts unsigned) into the signed-wrapper shape, signed by `keypair`."""
+    accepts unsigned) into the signed-wrapper shape, signed by `keypair`.
+
+    For Ed25519, preserves the exact legacy base64 raw-key wire format.
+    For non-Ed25519 suites (`ml-dsa-65`, `hybrid-ed25519-ml-dsa-65`, etc.),
+    encodes `signer_public_key` as a self-describing multibase (`z...`) key so
+    verification derives the cryptographic suite exclusively from the key's
+    multicodec prefix (zero algorithm-downgrade surface).
+    """
     signature = keypair.sign(_signed_policy_json(policy))
+    if keypair.suite_id == "ed25519":
+        return {
+            "schema": POLICY_SIGNATURE_SCHEMA,
+            "canonicalization": "xibalba.canonical-json.v2",
+            "policy": policy,
+            "signature": base64.b64encode(signature).decode("ascii"),
+            "signer_public_key": base64.b64encode(keypair.public_bytes()).decode("ascii"),
+        }
     return {
         "schema": POLICY_SIGNATURE_SCHEMA,
         "canonicalization": "xibalba.canonical-json.v2",
         "policy": policy,
         "signature": base64.b64encode(signature).decode("ascii"),
-        "signer_public_key": base64.b64encode(keypair.public_bytes()).decode("ascii"),
+        "signer_public_key": keypair.public_key_multibase(),
+        "signature_suite": keypair.suite_id,
     }
 
 
@@ -78,31 +95,57 @@ def verify_policy_signature(doc: dict, trusted_keys: list[str]) -> SignatureResu
     always rejected even with no trusted-keys list configured."""
     policy = doc.get("policy")
     signature_b64 = doc.get("signature")
-    signer_key_b64 = doc.get("signer_public_key")
-    if not isinstance(policy, dict) or not signature_b64 or not signer_key_b64:
+    signer_key_raw = doc.get("signer_public_key")
+    if not isinstance(policy, dict) or not signature_b64 or not isinstance(signer_key_raw, str) or not signer_key_raw:
         return SignatureResult(verified=False, signer_public_key=None, reason="malformed signed-bundle shape")
     if doc.get("schema") != POLICY_SIGNATURE_SCHEMA or doc.get("canonicalization") != "xibalba.canonical-json.v2":
         return SignatureResult(verified=False, signer_public_key=None, reason="unsupported signed-bundle schema or canonicalization")
 
     try:
         signature = base64.b64decode(signature_b64, validate=True)
-        signer_key = base64.b64decode(signer_key_b64, validate=True)
     except (ValueError, TypeError) as exc:
         return SignatureResult(verified=False, signer_public_key=None, reason=f"malformed base64: {exc}")
 
-    if not verify_signature(signer_key, _signed_policy_json(policy), signature):
-        return SignatureResult(verified=False, signer_public_key=signer_key_b64, reason="signature does not verify against signer_public_key")
+    payload = _signed_policy_json(policy)
+    declared_suite = doc.get("signature_suite")
+    if signer_key_raw.startswith("z"):
+        try:
+            suite, pubkey_bytes = decode_multibase_pubkey(signer_key_raw)
+        except (ValueError, TypeError) as exc:
+            return SignatureResult(verified=False, signer_public_key=None, reason=f"malformed multibase signer_public_key: {exc}")
+        if declared_suite is not None and declared_suite != suite.suite_id:
+            return SignatureResult(
+                verified=False,
+                signer_public_key=signer_key_raw,
+                reason=f"signature_suite mismatch: declared {declared_suite!r} vs key suite {suite.suite_id!r}",
+            )
+        verified_sig = suite.verify(pubkey_bytes, payload, signature)
+    else:
+        try:
+            signer_key = base64.b64decode(signer_key_raw, validate=True)
+        except (ValueError, TypeError) as exc:
+            return SignatureResult(verified=False, signer_public_key=None, reason=f"malformed base64: {exc}")
+        if declared_suite is not None and declared_suite != "ed25519":
+            return SignatureResult(
+                verified=False,
+                signer_public_key=signer_key_raw,
+                reason=f"raw base64 signer_public_key only supports ed25519, not {declared_suite!r}",
+            )
+        verified_sig = verify_signature(signer_key, payload, signature, suite="ed25519")
 
-    if trusted_keys and signer_key_b64 not in trusted_keys:
-        return SignatureResult(verified=False, signer_public_key=signer_key_b64, reason=f"signer {signer_key_b64} is not in trusted_signing_keys")
+    if not verified_sig:
+        return SignatureResult(verified=False, signer_public_key=signer_key_raw, reason="signature does not verify against signer_public_key")
+
+    if trusted_keys and signer_key_raw not in trusted_keys:
+        return SignatureResult(verified=False, signer_public_key=signer_key_raw, reason=f"signer {signer_key_raw} is not in trusted_signing_keys")
 
     expires_at = policy.get("expires_at")
     if expires_at:
         try:
             expiry = datetime.fromisoformat(str(expires_at).replace("Z", "+00:00"))
         except ValueError as exc:
-            return SignatureResult(verified=False, signer_public_key=signer_key_b64, reason=f"malformed expires_at: {exc}")
+            return SignatureResult(verified=False, signer_public_key=signer_key_raw, reason=f"malformed expires_at: {exc}")
         if expiry <= datetime.now(timezone.utc):
-            return SignatureResult(verified=False, signer_public_key=signer_key_b64, reason=f"policy expired at {expires_at}")
+            return SignatureResult(verified=False, signer_public_key=signer_key_raw, reason=f"policy expired at {expires_at}")
 
-    return SignatureResult(verified=True, signer_public_key=signer_key_b64, reason=None)
+    return SignatureResult(verified=True, signer_public_key=signer_key_raw, reason=None)

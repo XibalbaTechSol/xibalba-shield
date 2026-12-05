@@ -1076,11 +1076,12 @@ def _sign_policy(args: argparse.Namespace) -> int:
             print(f"shield sign-policy: cannot load existing key {args.key}: {exc}", file=sys.stderr)
             return 1
     else:
-        keypair = Keypair.generate()
+        suite = getattr(args, "suite", "ed25519") or "ed25519"
+        keypair = Keypair.generate(suite=suite)
         args.key.parent.mkdir(parents=True, exist_ok=True)
         args.key.write_bytes(keypair.private_pem())
         args.key.chmod(0o600)
-        print(f"generated a new signing keypair at {args.key} (0600) -- back this up, it cannot be recovered")
+        print(f"generated a new signing keypair ({keypair.suite_id}) at {args.key} (0600) -- back this up, it cannot be recovered")
 
     try:
         policy = json.loads(args.input.read_text())
@@ -1095,7 +1096,12 @@ def _sign_policy(args: argparse.Namespace) -> int:
 
     signed = sign_policy_bundle(policy, keypair)
     args.output.write_text(json.dumps(signed, indent=2))
-    print(f"OK   signed {args.input} -> {args.output}  signer_public_key={base64.b64encode(keypair.public_bytes()).decode('ascii')}")
+    signer_display = (
+        keypair.public_key_multibase()
+        if keypair.suite_id != "ed25519"
+        else base64.b64encode(keypair.public_bytes()).decode("ascii")
+    )
+    print(f"OK   signed {args.input} -> {args.output}  suite={keypair.suite_id}  signer_public_key={signer_display}")
     return 0
 
 
@@ -1107,16 +1113,17 @@ def _sign_pack(args: argparse.Namespace) -> int:
 
     try:
         key_path = args.key or DEFAULT_PACK_KEY_PATH
-        keypair, generated = load_or_generate_pack_keypair(key_path)
+        suite = getattr(args, "suite", "ed25519") or "ed25519"
+        keypair, generated = load_or_generate_pack_keypair(key_path, suite=suite)
         compiled = sign_pack(args.pack_dir, keypair)
     except (OSError, ValueError, PackError) as exc:
         print(f"shield sign-pack: {exc}", file=sys.stderr)
         return 1
 
     if generated:
-        print(f"generated a new pack-signing keypair at {key_path} (0600) -- back this up, it cannot be recovered")
+        print(f"generated a new pack-signing keypair ({keypair.suite_id}) at {key_path} (0600) -- back this up, it cannot be recovered")
     print(
-        f"OK   signed pack {args.pack_dir}  pack_hash={compiled.pack_hash} "
+        f"OK   signed pack {args.pack_dir}  suite={keypair.suite_id}  pack_hash={compiled.pack_hash} "
         f"signer_public_key={pack_signer_multibase(keypair)}"
     )
     return 0
@@ -1226,7 +1233,7 @@ def _usage_report(args: argparse.Namespace) -> int:
                   "(--receipt-signer, or --receipt-key / SHIELD_DEVICE_KEY_PATH)", file=sys.stderr)
             return 2
         try:
-            signer = public_key_multibase(load_signer(key_path).public_bytes())
+            signer = load_signer(key_path).public_key_multibase()
         except ReceiptSetupError as exc:
             print(f"shield usage-report: {exc}", file=sys.stderr)
             return 1
@@ -1378,21 +1385,29 @@ def main(argv: list[str] | None = None) -> int:
     p_policy_rollback.add_argument("--history-dir", type=Path, default=None, help="override the default <rules-dir>/history")
     p_policy_rollback.set_defaults(func=_policy_rollback)
 
-    p_sign_policy = sub.add_parser("sign-policy", help="sign a policy bundle with an Ed25519 keypair")
-    p_sign_policy.add_argument("--key", type=Path, required=True, help="Ed25519 private key PEM file; generated if it doesn't exist")
+    _SUITE_CHOICES = ("ed25519", "ed448", "ml-dsa-44", "ml-dsa-65", "ml-dsa-87", "hybrid-ed25519-ml-dsa-65")
+
+    p_sign_policy = sub.add_parser("sign-policy", help="sign a policy bundle with a modular Integrity signing keypair")
+    p_sign_policy.add_argument("--key", type=Path, required=True, help="private key PEM file; generated if it doesn't exist")
     p_sign_policy.add_argument("--in", dest="input", type=Path, required=True, help="unsigned policy JSON (spec §7 shape)")
     p_sign_policy.add_argument("--out", dest="output", type=Path, required=True, help="destination signed bundle path")
     p_sign_policy.add_argument("--expires-at", default=None, help="optional ISO-8601 expiry, e.g. 2026-12-01T00:00:00Z")
+    p_sign_policy.add_argument("--suite", choices=_SUITE_CHOICES, default="ed25519",
+                               help="cryptographic suite when generating a new keypair (default: ed25519)")
     p_sign_policy.set_defaults(func=_sign_policy)
 
-    p_sign_pack = sub.add_parser("sign-pack", help="sign an Integrity policy pack with an Ed25519 keypair")
+    p_sign_pack = sub.add_parser("sign-pack", help="sign an Integrity policy pack with a modular Integrity signing keypair")
     p_sign_pack.add_argument(
         "--pack-dir", type=Path, required=True,
         help="pack directory containing pack.yaml and one or more .rego files",
     )
     p_sign_pack.add_argument(
         "--key", type=Path, default=None,
-        help="Ed25519 private key PEM file; generated at the default Shield path if omitted",
+        help="private key PEM file; generated at the default Shield path if omitted",
+    )
+    p_sign_pack.add_argument(
+        "--suite", choices=_SUITE_CHOICES, default="ed25519",
+        help="cryptographic suite when generating a new keypair (default: ed25519)",
     )
     p_sign_pack.set_defaults(func=_sign_pack)
 

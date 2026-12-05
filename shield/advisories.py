@@ -16,12 +16,31 @@ def _canonical_bytes(doc: dict[str, Any]) -> bytes:
 
 
 def verify_advisory_signature(doc: dict[str, Any], key: str | bytes) -> bool:
-    """Verify an HMAC-SHA256 or Ed25519 signature over an advisory source."""
+    """Verify an HMAC-SHA256, Ed25519, or registered modular Integrity suite signature
+    (`ed25519`, `ed448`, `ml-dsa-44`, `ml-dsa-65`, `ml-dsa-87`, `hybrid-ed25519-ml-dsa-65`)
+    over an advisory source.
+
+    When `key` is a self-describing multibase (`z...`) public key, the verification suite
+    is derived exclusively from the trusted multicodec prefix (zero algorithm-downgrade
+    surface); any conflicting `signature_algorithm` field in `doc` is rejected.
+    """
     sig_hex = doc.get("signature")
     if not sig_hex or not isinstance(sig_hex, str):
         return False
     algo = str(doc.get("signature_algorithm", "hmac-sha256")).lower()
     payload = _canonical_bytes(doc)
+
+    if isinstance(key, str) and key.startswith("z"):
+        try:
+            from integrity_sdk.crypto.suites import decode_multibase_pubkey
+
+            suite, pub_bytes = decode_multibase_pubkey(key)
+            if "signature_algorithm" in doc and algo != suite.suite_id:
+                return False
+            sig_bytes = bytes.fromhex(sig_hex)
+            return suite.verify(pub_bytes, payload, sig_bytes)
+        except Exception:
+            return False
 
     if algo in ("hmac-sha256", "hmac"):
         key_bytes = key.encode("utf-8") if isinstance(key, str) else key
@@ -40,12 +59,37 @@ def verify_advisory_signature(doc: dict[str, Any], key: str | bytes) -> bool:
             return True
         except Exception:
             return False
-    return False
+    else:
+        try:
+            from integrity_sdk.crypto.suites import get_suite
+
+            suite = get_suite(algo)
+            if isinstance(key, str):
+                pub_bytes = bytes.fromhex(key)
+            else:
+                pub_bytes = key
+            sig_bytes = bytes.fromhex(sig_hex)
+            return suite.verify(pub_bytes, payload, sig_bytes)
+        except Exception:
+            return False
 
 
-def sign_advisory_source(doc: dict[str, Any], key: str | bytes, algorithm: str = "hmac-sha256") -> dict[str, Any]:
-    """Helper to attach a cryptographic signature to an advisory source dictionary."""
+def sign_advisory_source(doc: dict[str, Any], key: Any, algorithm: str = "hmac-sha256") -> dict[str, Any]:
+    """Helper to attach a cryptographic signature to an advisory source dictionary.
+
+    Accepts an `integrity_sdk.did.Keypair` directly (signing under `key.suite_id`),
+    or raw key bytes/hex for `hmac-sha256`, `ed25519`, or PEM-encoded keys for any
+    registered `integrity_sdk.crypto.suites` suite.
+    """
+    from integrity_sdk.did import Keypair
+
     signed = dict(doc)
+    if isinstance(key, Keypair):
+        signed["signature_algorithm"] = key.suite_id
+        payload = _canonical_bytes(signed)
+        signed["signature"] = key.sign(payload).hex()
+        return signed
+
     signed["signature_algorithm"] = algorithm
     payload = _canonical_bytes(signed)
 
@@ -61,7 +105,15 @@ def sign_advisory_source(doc: dict[str, Any], key: str | bytes, algorithm: str =
         priv_key = ed25519.Ed25519PrivateKey.from_private_bytes(priv_bytes)
         signed["signature"] = priv_key.sign(payload).hex()
     else:
-        raise ValueError(f"unsupported signature algorithm: {algorithm}")
+        raw_pem = key.encode("utf-8") if isinstance(key, str) else key
+        if isinstance(raw_pem, (bytes, bytearray)) and b"-----BEGIN " in raw_pem:
+            kp = Keypair.from_pem(bytes(raw_pem))
+            if kp.suite_id != algorithm.lower():
+                raise ValueError(f"key suite {kp.suite_id!r} does not match requested algorithm {algorithm!r}")
+            signed["signature_algorithm"] = kp.suite_id
+            signed["signature"] = kp.sign(_canonical_bytes(signed)).hex()
+        else:
+            raise ValueError(f"unsupported signature algorithm: {algorithm}")
     return signed
 
 

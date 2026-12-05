@@ -27,7 +27,7 @@ SECRET_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("STRIPE_KEY", re.compile(r"\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{24,}\b")),
     ("AWS_KEY", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
     ("GITHUB_TOKEN", re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36}\b")),
-    ("PRIVATE_KEY_PEM", re.compile(r"-----BEGIN [A-Z ]+ PRIVATE KEY-----[^-]+-----END [A-Z ]+ PRIVATE KEY-----", re.DOTALL)),
+    ("PRIVATE_KEY_PEM", re.compile(r"-----BEGIN (?:[A-Z0-9 _-]+ )?PRIVATE KEY-----[^-]+-----END (?:[A-Z0-9 _-]+ )?PRIVATE KEY-----", re.DOTALL)),
     ("JWT_TOKEN", re.compile(r"\beyJ[A-Za-z0-9_\-]{10,}\.eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\b")),
     ("BEARER_AUTH", re.compile(r"\bBearer\s+[A-Za-z0-9_\-\.]{24,}\b")),
 ]
