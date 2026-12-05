@@ -17,20 +17,24 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from integrity_sdk.did import Keypair, public_key_multibase
+from integrity_sdk.did import Keypair
 
 DEFAULT_PACK_KEY_PATH = Path.home() / ".xibalba-shield" / "pack_signing_key.pem"
 
 
-def load_or_generate_pack_keypair(path: Path = DEFAULT_PACK_KEY_PATH) -> tuple[Keypair, bool]:
+def load_or_generate_pack_keypair(
+    path: Path = DEFAULT_PACK_KEY_PATH,
+    *,
+    suite: str = "ed25519",
+) -> tuple[Keypair, bool]:
     """Return `(keypair, generated)`. Loads an existing key at `path`, or generates and
-    persists a new one (0600, parent dirs created) if none exists yet. Raises `ValueError`/
-    `OSError` on a corrupted key file -- callers report that cleanly, same as every other
-    config-loading failure in this CLI, rather than letting a raw cryptography traceback
-    through."""
+    persists a new one (0600, parent dirs created) under `suite` if none exists yet. Raises
+    `ValueError`/`OSError` on a corrupted key file -- callers report that cleanly, same as
+    every other config-loading failure in this CLI, rather than letting a raw cryptography
+    traceback through."""
     if path.exists():
         return Keypair.from_pem(path.read_bytes()), False
-    keypair = Keypair.generate()
+    keypair = Keypair.generate(suite=suite)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(keypair.private_pem())
     path.chmod(0o600)
@@ -38,4 +42,4 @@ def load_or_generate_pack_keypair(path: Path = DEFAULT_PACK_KEY_PATH) -> tuple[K
 
 
 def pack_signer_multibase(keypair: Keypair) -> str:
-    return public_key_multibase(keypair.public_bytes())
+    return keypair.public_key_multibase()

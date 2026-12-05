@@ -33,7 +33,7 @@ from http import HTTPStatus
 from typing import Any
 
 from integrity_sdk.core.receipts import ReceiptError, verify_checkpoint
-from integrity_sdk.core.signing import public_key_from_multibase
+from integrity_sdk.crypto.suites import decode_multibase_pubkey
 from integrity_sdk.did import fingerprint_for_pubkey
 
 from ..gate_usage import REPORT_SCHEMA  # one schema constant for the device and the backend
@@ -72,9 +72,10 @@ def _int(value: Any, what: str) -> int:
 
 def _did_for_signer(signer_key: Any) -> str:
     try:
-        return f"did:integrity:{fingerprint_for_pubkey(public_key_from_multibase(signer_key))}"
+        suite, pubkey_bytes = decode_multibase_pubkey(signer_key)
+        return f"did:integrity:{fingerprint_for_pubkey(pubkey_bytes, suite=suite.suite_id)}"
     except (ValueError, TypeError) as exc:
-        raise UsageRejected(HTTPStatus.BAD_REQUEST, "checkpoint signer_key is not an Ed25519 multibase key") from exc
+        raise UsageRejected(HTTPStatus.BAD_REQUEST, "checkpoint signer_key is not a valid multibase key") from exc
 
 
 def _now() -> str:
