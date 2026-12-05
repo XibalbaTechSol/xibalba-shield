@@ -398,6 +398,9 @@ def test_sentry_store_persistence():
     assert fetched_after["tripped_context"] == "leaked snippet text"
 
     # 2. Execution Ticket persistence and single-use consumption
+    from datetime import datetime, timedelta, timezone
+
+    now_utc = datetime.now(timezone.utc)
     ticket = ExecutionTicket(
         ticket_id="tkt_12345",
         tenant_id="t-1",
@@ -405,8 +408,8 @@ def test_sentry_store_persistence():
         tool_name="bash",
         params_hash="hash123",
         risk_level="HIGH",
-        issued_at="2026-11-22T00:00:00Z",
-        expires_at="2026-11-22T23:59:59Z",
+        issued_at=now_utc.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        expires_at=(now_utc + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ"),
         nonce="nonce1",
         signature="sig1",
     )

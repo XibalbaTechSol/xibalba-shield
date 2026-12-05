@@ -124,7 +124,13 @@ def verify_artifact(
 
     payload = _canonical_attestation_json(signed_fields)
     declared_suite = attestation.get("signature_suite")
-    if signer_key_raw.startswith("z"):
+    is_multibase = (
+        signer_key_raw.startswith("z")
+        and "=" not in signer_key_raw
+        and "+" not in signer_key_raw
+        and "/" not in signer_key_raw
+    )
+    if is_multibase:
         try:
             suite, pubkey_bytes = decode_multibase_pubkey(signer_key_raw)
         except (ValueError, TypeError) as exc:

@@ -30,7 +30,13 @@ def verify_advisory_signature(doc: dict[str, Any], key: str | bytes) -> bool:
     algo = str(doc.get("signature_algorithm", "hmac-sha256")).lower()
     payload = _canonical_bytes(doc)
 
-    if isinstance(key, str) and key.startswith("z"):
+    if (
+        isinstance(key, str)
+        and key.startswith("z")
+        and "=" not in key
+        and "+" not in key
+        and "/" not in key
+    ):
         try:
             from integrity_sdk.crypto.suites import decode_multibase_pubkey
 
