@@ -4,16 +4,16 @@ import { EXPORT_LABEL, STATE_LABEL, canResume, formatMs } from './format'
 
 const POLL_MS = 5000
 
-function ActivityGraph({ title, eyebrow, buckets, series }) {
+function ActivityGraph({ title, eyebrow, buckets, series, maxOverride = null, unit = '', badgeText = '' }) {
   const width = 520
   const height = 140
-  const padL = 28
+  const padL = 32
   const padR = 12
   const padT = 12
   const padB = 24
   const plotW = width - padL - padR
   const plotH = height - padT - padB
-  const maxVal = Math.max(
+  const maxVal = maxOverride ?? Math.max(
     1,
     ...buckets.flatMap((b) => series.map((s) => Number(b[s.key] || 0))),
   )
@@ -27,11 +27,15 @@ function ActivityGraph({ title, eyebrow, buckets, series }) {
           <h2>{title}</h2>
         </div>
         <div className="actions" style={{ gap: 10 }}>
-          {series.map((s) => (
-            <span key={s.key} className="mono" style={{ fontSize: 11, color: s.color }}>
-              ■ {s.label} ({buckets.reduce((acc, b) => acc + Number(b[s.key] || 0), 0)})
-            </span>
-          ))}
+          {badgeText ? (
+            <span className="badge accent">{badgeText}</span>
+          ) : (
+            series.map((s) => (
+              <span key={s.key} className="mono" style={{ fontSize: 11, color: s.color }}>
+                ■ {s.label} ({buckets.reduce((acc, b) => acc + Number(b[s.key] || 0), 0)})
+              </span>
+            ))
+          )}
         </div>
       </div>
       <svg viewBox={`0 0 ${width} ${height}`} style={{ width: '100%', height: 150, display: 'block', marginTop: 8 }}>
@@ -41,7 +45,7 @@ function ActivityGraph({ title, eyebrow, buckets, series }) {
             <g key={f}>
               <line x1={padL} y1={y} x2={width - padR} y2={y} stroke="#1e293b" strokeWidth="1" />
               <text x={padL - 6} y={y + 3} textAnchor="end" fill="#64748b" fontSize="9" fontFamily="monospace">
-                {Math.round(maxVal * f)}
+                {`${Math.round(maxVal * f)}${unit}`}
               </text>
             </g>
           )
@@ -93,11 +97,28 @@ export function App() {
   const [confirming, setConfirming] = useState(null) // pid awaiting confirmation
   const [busy, setBusy] = useState(null) // pid being resumed
   const [result, setResult] = useState(null) // last resume outcome
+  const tauriResHistoryRef = useRef([])
 
   const refresh = useCallback(async () => {
     if (!bridge) return
     try {
-      setOverview(await bridge.overview())
+      const next = await bridge.overview()
+      if (next?.resources?.current && !next.resources.buckets) {
+        const cur = next.resources.current
+        const prev = tauriResHistoryRef.current
+        const seeded = prev.length > 0 ? prev : Array.from({ length: 11 }, (_, i) => ({
+          label: `-${(11 - i) * 5}s`,
+          cpu_pct: cur.cpu_pct,
+          ram_pct: cur.ram_pct,
+        }))
+        const updated = [
+          ...seeded.slice(-11).map((b, idx, arr) => ({ ...b, label: `-${(arr.length - idx) * 5}s` })),
+          { label: 'now', cpu_pct: cur.cpu_pct, ram_pct: cur.ram_pct },
+        ]
+        tauriResHistoryRef.current = updated
+        next.resources = { ...next.resources, buckets: updated }
+      }
+      setOverview(next)
       setError('')
     } catch (e) {
       setError(typeof e === 'string' ? e : e?.message || String(e))
@@ -554,6 +575,33 @@ export function App() {
               </tbody>
             </table>
           )}
+        </section>
+      )}
+
+      {overview?.resources?.buckets && (
+        <section className="grid-2" aria-label="CPU and RAM Resource Graphs">
+          <ActivityGraph
+            eyebrow="HOST COMPUTE TELEMETRY"
+            title="CPU Utilization"
+            buckets={overview.resources.buckets}
+            maxOverride={100}
+            unit="%"
+            badgeText={`${overview.resources.current?.cpu_pct ?? 0}%${overview.resources.current?.cpu_cores ? ` · ${overview.resources.current.cpu_cores} Cores` : ''}`}
+            series={[
+              { key: 'cpu_pct', label: 'CPU %', color: '#38bdf8' },
+            ]}
+          />
+          <ActivityGraph
+            eyebrow="HOST MEMORY TELEMETRY"
+            title="RAM Utilization"
+            buckets={overview.resources.buckets}
+            maxOverride={100}
+            unit="%"
+            badgeText={`${overview.resources.current?.ram_pct ?? 0}% (${overview.resources.current?.ram_used_gb ?? 0} / ${overview.resources.current?.ram_total_gb ?? 0} GB)${overview.resources.current?.shield_rss_mb ? ` · Shield ${overview.resources.current.shield_rss_mb} MB` : ''}`}
+            series={[
+              { key: 'ram_pct', label: 'RAM %', color: '#a78bfa' },
+            ]}
+          />
         </section>
       )}
 

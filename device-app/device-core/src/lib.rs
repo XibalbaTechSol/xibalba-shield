@@ -526,6 +526,79 @@ pub fn load_device_info(home: Option<&str>) -> Option<DeviceInfo> {
     })
 }
 
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct ResourceSample {
+    pub cpu_pct: f64,
+    pub ram_pct: f64,
+    pub ram_used_gb: f64,
+    pub ram_total_gb: f64,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct SystemResources {
+    pub current: ResourceSample,
+}
+
+static LAST_CPU_TICKS: std::sync::Mutex<Option<(u64, u64)>> = std::sync::Mutex::new(None);
+
+/// Read real CPU % (delta from `<proc_root>/stat`) and RAM % (`<proc_root>/meminfo`).
+/// Returns `None` when `<proc_root>/meminfo` is absent (e.g. synthetic unit-test proc roots).
+pub fn read_system_resources(proc_root: &Path) -> Option<SystemResources> {
+    let mem_text = std::fs::read_to_string(proc_root.join("meminfo")).ok()?;
+    let mut mem_total_kb: u64 = 0;
+    let mut mem_avail_kb: u64 = 0;
+    for line in mem_text.lines() {
+        if let Some(rest) = line.strip_prefix("MemTotal:") {
+            mem_total_kb = rest.split_whitespace().next().and_then(|s| s.parse().ok()).unwrap_or(0);
+        } else if let Some(rest) = line.strip_prefix("MemAvailable:") {
+            mem_avail_kb = rest.split_whitespace().next().and_then(|s| s.parse().ok()).unwrap_or(0);
+        }
+    }
+    if mem_total_kb == 0 {
+        return None;
+    }
+    let used_kb = mem_total_kb.saturating_sub(mem_avail_kb);
+    let ram_pct = ((used_kb as f64 / mem_total_kb as f64) * 1000.0).round() / 10.0;
+    let ram_total_gb = ((mem_total_kb as f64 / (1024.0 * 1024.0)) * 10.0).round() / 10.0;
+    let ram_used_gb = ((used_kb as f64 / (1024.0 * 1024.0)) * 10.0).round() / 10.0;
+
+    let mut cpu_pct = 0.0;
+    if let Ok(stat_text) = std::fs::read_to_string(proc_root.join("stat")) {
+        if let Some(first_line) = stat_text.lines().next() {
+            if let Some(rest) = first_line.strip_prefix("cpu ") {
+                let vals: Vec<u64> = rest
+                    .split_whitespace()
+                    .filter_map(|v| v.parse::<u64>().ok())
+                    .collect();
+                if vals.len() >= 4 {
+                    let idle = vals[3] + vals.get(4).copied().unwrap_or(0);
+                    let total: u64 = vals.iter().sum();
+                    if let Ok(mut prev) = LAST_CPU_TICKS.lock() {
+                        if let Some((prev_total, prev_idle)) = *prev {
+                            let d_total = total.saturating_sub(prev_total);
+                            let d_idle = idle.saturating_sub(prev_idle);
+                            if d_total > 0 {
+                                let busy = d_total.saturating_sub(d_idle);
+                                cpu_pct = ((busy as f64 / d_total as f64) * 1000.0).round() / 10.0;
+                            }
+                        }
+                        *prev = Some((total, idle));
+                    }
+                }
+            }
+        }
+    }
+
+    Some(SystemResources {
+        current: ResourceSample {
+            cpu_pct,
+            ram_pct,
+            ram_used_gb,
+            ram_total_gb,
+        },
+    })
+}
+
 #[derive(Debug, Serialize, PartialEq)]
 pub struct Overview {
     pub frozen: Vec<Frozen>,
@@ -534,6 +607,8 @@ pub struct Overview {
     /// Plain-language notes the UI must show: a missing log, truncation, unreadable lines.
     pub notes: Vec<String>,
     pub device_info: Option<DeviceInfo>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resources: Option<SystemResources>,
 }
 
 pub fn overview(paths: &Paths, proc_root: &Path, decision_limit: usize) -> Overview {
@@ -584,6 +659,7 @@ pub fn overview(paths: &Paths, proc_root: &Path, decision_limit: usize) -> Overv
         recent_decisions: recent,
         notes,
         device_info,
+        resources: read_system_resources(proc_root),
     }
 }
 
@@ -808,5 +884,34 @@ mod tests {
         assert_eq!(Paths::resolve(None, Some("/h")).unwrap().dir, PathBuf::from("/h/.xibalba-shield"));
         assert!(Paths::resolve(None, None).is_none());
         assert!(Paths::resolve(Some(""), Some("")).is_none());
+    }
+
+    #[test]
+    fn read_system_resources_parses_proc_stat_and_meminfo_deltas() {
+        let dir = tempfile::tempdir().unwrap();
+        let proc_root = dir.path().join("proc");
+        assert!(read_system_resources(&proc_root).is_none());
+        std::fs::create_dir_all(&proc_root).unwrap();
+
+        write(
+            &proc_root.join("meminfo"),
+            "MemTotal:       16777216 kB\nMemAvailable:    8388608 kB\n",
+        );
+        write(
+            &proc_root.join("stat"),
+            "cpu  1000 0 500 8500 0 0 0 0 0 0\ncpu0 500 0 250 4250 0 0 0 0 0 0\ncpu1 500 0 250 4250 0 0 0 0 0 0\n",
+        );
+        let first = read_system_resources(&proc_root).expect("resources present");
+        assert!((first.current.ram_pct - 50.0).abs() < 0.2);
+        assert!((first.current.ram_used_gb - 8.0).abs() < 0.05);
+        assert!((first.current.ram_total_gb - 16.0).abs() < 0.05);
+
+        // Advance CPU ticks by +1000 total with +750 idle => 25.0% active CPU delta
+        write(
+            &proc_root.join("stat"),
+            "cpu  1200 0 550 9250 0 0 0 0 0 0\ncpu0 600 0 275 4625 0 0 0 0 0 0\ncpu1 600 0 275 4625 0 0 0 0 0 0\n",
+        );
+        let second = read_system_resources(&proc_root).expect("resources present");
+        assert!((second.current.cpu_pct - 25.0).abs() < 0.2);
     }
 }

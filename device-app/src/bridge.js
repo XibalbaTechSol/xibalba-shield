@@ -28,7 +28,7 @@ function createLoopbackBridge(cfg) {
   return {
     transport: 'loopback',
     overview: async () => {
-      const [status, frozen, hitl, malicious, agentNet, agents, vault, posture, portsMonitor, activitySeries] = await Promise.all([
+      const [status, frozen, hitl, malicious, agentNet, agents, vault, posture, portsMonitor, activitySeries, resources] = await Promise.all([
         req('/local/status'),
         req('/local/frozen'),
         req('/local/hitl/pending'),
@@ -39,6 +39,7 @@ function createLoopbackBridge(cfg) {
         req('/local/posture'),
         req('/local/ports'),
         req('/local/activity-series'),
+        req('/local/resources'),
       ])
       return {
         device_info: {
@@ -73,6 +74,7 @@ function createLoopbackBridge(cfg) {
         posture,
         ports_monitor: portsMonitor,
         activity_series: activitySeries,
+        resources,
         frozen: (frozen.frozen || []).map((f) => ({
           ...f,
           since: f.since || (f.recorded_at ? new Date(f.recorded_at * 1000).toISOString() : '—'),
