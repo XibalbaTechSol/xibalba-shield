@@ -309,18 +309,19 @@ def _render_cockpit_html(token: str, cloud_url: str) -> bytes:
   <title>Xibalba Shield · Local Device Cockpit</title>
   <style>
     * {{ box-sizing: border-box; border-radius: 0 !important; }}
-    body {{ margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; background: #0a0d12; color: #e2e8f0; padding: 24px; }}
-    header {{ display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #1e293b; padding-bottom: 12px; margin-bottom: 20px; }}
-    .grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }}
-    .card {{ background: #11161f; border: 1px solid #1e293b; padding: 16px; }}
-    h1 {{ font-size: 16px; margin: 0; letter-spacing: 0.08em; text-transform: uppercase; }}
+    body {{ margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; background: #0a0d12; color: #e2e8f0; padding: 16px; max-width: 100vw; overflow-x: hidden; }}
+    header {{ display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px; border-bottom: 1px solid #1e293b; padding-bottom: 12px; margin-bottom: 20px; }}
+    .grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 16px; }}
+    .card {{ background: #11161f; border: 1px solid #1e293b; padding: 16px; min-width: 0; }}
+    h1 {{ font-size: 15px; margin: 0 0 4px 0; letter-spacing: 0.06em; text-transform: uppercase; }}
     h2 {{ font-size: 12px; color: #94a3b8; margin: 0 0 12px 0; text-transform: uppercase; letter-spacing: 0.08em; }}
-    button {{ background: #1e293b; color: #f8fafc; border: 1px solid #334155; padding: 6px 12px; cursor: pointer; font-family: inherit; font-size: 12px; }}
+    button {{ background: #1e293b; color: #f8fafc; border: 1px solid #334155; padding: 6px 12px; cursor: pointer; font-family: inherit; font-size: 12px; white-space: nowrap; }}
     button.danger {{ border-color: #ef4444; color: #fca5a5; }}
     button.ok {{ border-color: #10b981; color: #6ee7b7; }}
     a {{ color: #38bdf8; text-decoration: none; font-size: 12px; }}
-    .row {{ display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-top: 1px solid #1e293b; gap: 8px; }}
-    .muted {{ color: #64748b; font-size: 12px; }}
+    .row {{ display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; padding: 8px 0; border-top: 1px solid #1e293b; gap: 8px; }}
+    .actions {{ display: flex; gap: 6px; flex-shrink: 0; }}
+    .muted {{ color: #64748b; font-size: 12px; word-break: break-all; }}
   </style>
 </head>
 <body>
@@ -385,7 +386,7 @@ def _render_cockpit_html(token: str, cloud_url: str) -> bytes:
       ).join('') : '<div class="muted">No frozen processes</div>';
       const hitl = hl.pending || [];
       document.getElementById('hitl-body').innerHTML = hitl.length ? hitl.map(h =>
-        '<div class="row"><span>' + h.tool_name + ' · ' + h.reason + '</span><span><button class="ok" onclick="decideHitl(\\'' + h.request_id + '\\',\\'approve\\')">Approve</button> <button class="danger" onclick="decideHitl(\\'' + h.request_id + '\\',\\'deny\\')">Deny</button></span></div>'
+        '<div class="row"><span>' + h.tool_name + ' · ' + h.reason + '</span><span class="actions"><button class="ok" onclick="decideHitl(\\'' + h.request_id + '\\',\\'approve\\')">Approve</button><button class="danger" onclick="decideHitl(\\'' + h.request_id + '\\',\\'deny\\')">Deny</button></span></div>'
       ).join('') : '<div class="muted">No pending approvals</div>';
     }}
     refreshAll();
