@@ -47,6 +47,26 @@ export function App() {
     }
   }
 
+  const toggleKillSwitch = async (key, nextVal) => {
+    if (!bridge?.setKillSwitch) return
+    try {
+      await bridge.setKillSwitch({ [key]: nextVal })
+      await refresh()
+    } catch (e) {
+      setError(typeof e === 'string' ? e : e?.message || String(e))
+    }
+  }
+
+  const decideHitl = async (requestId, decision) => {
+    if (!bridge?.hitlDecide) return
+    try {
+      await bridge.hitlDecide(requestId, decision, 'local-operator')
+      await refresh()
+    } catch (e) {
+      setError(typeof e === 'string' ? e : e?.message || String(e))
+    }
+  }
+
   if (!bridge) {
     return (
       <main className="device">
@@ -78,7 +98,11 @@ export function App() {
           </p>
         </div>
         <div className="header-actions">
-          {info?.backend_url && <span className="badge success">Control Plane: Paired</span>}
+          {info?.backend_url && (
+            <a className="badge success" href={info.backend_url} target="_blank" rel="noopener noreferrer">
+              Control Plane: Paired ↗
+            </a>
+          )}
           <button type="button" className="secondary" onClick={refresh}>Refresh</button>
         </div>
       </header>
@@ -250,6 +274,60 @@ export function App() {
             </div>
           </section>
         </>
+      )}
+
+      {(overview?.kill_switches || overview?.hitl_pending) && (
+        <section className="grid-2" aria-label="A2A Kill Switches and Local HITL">
+          <div className="frame">
+            <h2>A2A Kill Switches (Offline-Safe)</h2>
+            <div className="agent-specs">
+              <div className="spec-line">
+                <span>A2A Outbox Pending:</span>
+                <span className="mono">{overview?.a2a?.outbox_pending ?? 0}</span>
+              </div>
+              <div className="spec-line">
+                <span>Tier 3 Autonomous Release:</span>
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={!bridge?.setKillSwitch}
+                  onClick={() => toggleKillSwitch('tier3_disabled', !overview.kill_switches?.tier3_disabled)}
+                >
+                  {overview.kill_switches?.tier3_disabled ? 'DISABLED (Re-enable)' : 'ACTIVE (Kill)'}
+                </button>
+              </div>
+              <div className="spec-line">
+                <span>Remote A2A Commands:</span>
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={!bridge?.setKillSwitch}
+                  onClick={() => toggleKillSwitch('remote_commands_disabled', !overview.kill_switches?.remote_commands_disabled)}
+                >
+                  {overview.kill_switches?.remote_commands_disabled ? 'DISABLED (Re-enable)' : 'ACTIVE (Kill)'}
+                </button>
+              </div>
+            </div>
+          </div>
+          <div className="frame">
+            <h2>Pending Local HITL Approvals</h2>
+            {(!overview.hitl_pending || overview.hitl_pending.length === 0) ? (
+              <p className="empty">No pending approvals.</p>
+            ) : (
+              <div className="agent-specs">
+                {overview.hitl_pending.map((h) => (
+                  <div className="spec-line" key={h.request_id}>
+                    <span className="mono">{h.tool_name} · {h.reason}</span>
+                    <span className="actions">
+                      <button type="button" className="primary" onClick={() => decideHitl(h.request_id, 'approve')}>Approve</button>
+                      <button type="button" className="secondary" onClick={() => decideHitl(h.request_id, 'deny')}>Deny</button>
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
       )}
 
       <section className="frame" aria-labelledby="frozen-title">

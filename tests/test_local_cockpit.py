@@ -100,8 +100,8 @@ def test_local_cockpit_offline_break_glass_hitl_and_kill_switches(tmp_path):
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=5) as resp:
             assert resp.status == 200
             page = resp.read().decode("utf-8")
-            assert "Local Device Cockpit" in page
             assert "__SHIELD_LOCAL_API__" in page
+            assert ("Local Device Cockpit" in page) or ("Shield" in page)
 
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/.well-known/agent.json", timeout=5) as resp:
             card = json.loads(resp.read().decode("utf-8"))

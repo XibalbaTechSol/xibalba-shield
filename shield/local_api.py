@@ -404,13 +404,27 @@ def create_local_cockpit_server(
     port: int = 0,
     bearer_token: str | None = None,
     token_path: Path | None = None,
+    ui_dist_dir: Path | None = None,
 ) -> tuple[ThreadingHTTPServer, str]:
     """Create a loopback-only HTTP server for the Small Local Console.
 
+    When ``device-app/dist`` is available (via ``ui_dist_dir`` or auto-detected
+    beside the repo), serves the exact same built React UI as the native Tauri
+    desktop app so Desktop and Local Loopback are 100% identical.
     Refuses any non-loopback host fail-closed.
     """
     if host not in LOOPBACK_HOSTS:
         raise ValueError(f"local cockpit must bind only to loopback, got {host!r}")
+
+    dist_root: Path | None = None
+    if ui_dist_dir is not None:
+        candidate = Path(ui_dist_dir).resolve()
+        if (candidate / "index.html").is_file():
+            dist_root = candidate
+    else:
+        default_dist = (Path(__file__).resolve().parent.parent / "device-app" / "dist").resolve()
+        if (default_dist / "index.html").is_file():
+            dist_root = default_dist
 
     token = bearer_token or secrets.token_urlsafe(32)
     if token_path is not None:
@@ -459,13 +473,43 @@ def create_local_cockpit_server(
         def do_GET(self) -> None:
             path = urlparse(self.path).path
             if path == "/":
-                raw = _render_cockpit_html(token, state.cloud_console_url)
+                if dist_root is not None:
+                    index_html = (dist_root / "index.html").read_text(encoding="utf-8")
+                    bootstrap = (
+                        f"<script>window.__SHIELD_LOCAL_API__ = "
+                        f"{{ baseUrl: '', token: {json.dumps(token)} }};</script>"
+                    )
+                    if "</head>" in index_html:
+                        index_html = index_html.replace("</head>", bootstrap + "\n</head>", 1)
+                    else:
+                        index_html = bootstrap + index_html
+                    raw = index_html.encode("utf-8")
+                else:
+                    raw = _render_cockpit_html(token, state.cloud_console_url)
                 self.send_response(HTTPStatus.OK)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(raw)))
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
                 self.wfile.write(raw)
+                return
+
+            if dist_root is not None and path.startswith("/assets/"):
+                rel = path.lstrip("/")
+                target = (dist_root / rel).resolve()
+                if dist_root in target.parents and target.is_file():
+                    ctype = "application/javascript; charset=utf-8" if target.suffix == ".js" else (
+                        "text/css; charset=utf-8" if target.suffix == ".css" else "application/octet-stream"
+                    )
+                    raw = target.read_bytes()
+                    self.send_response(HTTPStatus.OK)
+                    self.send_header("Content-Type", ctype)
+                    self.send_header("Content-Length", str(len(raw)))
+                    self.send_header("Cache-Control", "no-store")
+                    self.end_headers()
+                    self.wfile.write(raw)
+                    return
+                self._send_json({"error": "not found"}, status=HTTPStatus.NOT_FOUND)
                 return
 
             if path == "/.well-known/agent.json":
