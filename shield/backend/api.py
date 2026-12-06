@@ -1266,6 +1266,7 @@ def make_handler(
     supabase_verifier: SupabaseAuthVerifier | None = None,
     a2a_keypair: Any = None,
     a2a_replay_store: Any = None,
+    a2a_gateway: Any = None,
 ):
     # Resolved once: the containment check below compares against this, and resolving per
     # request would let a symlink swapped in mid-flight change what counts as inside.
@@ -1308,6 +1309,13 @@ def make_handler(
             except Exception as exc:
                 logger.warning("Failed to load SHIELD_A2A_SIGNING_KEY; A2A signing disabled: %s", exc)
     active_a2a_replay_store = a2a_replay_store if a2a_replay_store is not None else NonceReplayStore()
+    from .a2a_gateway import A2AGateway, A2ARateLimitError
+
+    active_a2a_gateway = (
+        a2a_gateway
+        if a2a_gateway is not None
+        else A2AGateway(replay_store=active_a2a_replay_store)
+    )
 
     from ..sentry import (
         TaintLevel,
@@ -1600,6 +1608,29 @@ def make_handler(
                     ],
                 )
                 self._send_json(card)
+                return
+
+            if parsed.path == "/api/a2a/inbox":
+                tenant_id = str(query.get("tenant_id", [""])[0] or "").strip()
+                device_id = str(query.get("device_id", [""])[0] or "").strip()
+                if not tenant_id or not device_id:
+                    self._send_error(HTTPStatus.BAD_REQUEST, "tenant_id and device_id are required")
+                    return
+                if not self._require_device_token(tenant_id=tenant_id, device_id=device_id):
+                    return
+                try:
+                    wait_seconds = float(query.get("wait", ["0"])[0] or 0.0)
+                    limit = int(query.get("limit", ["20"])[0] or 20)
+                except ValueError:
+                    self._send_error(HTTPStatus.BAD_REQUEST, "invalid wait or limit parameter")
+                    return
+                messages = active_a2a_gateway.poll_inbox(
+                    tenant_id=tenant_id,
+                    device_id=device_id,
+                    wait_seconds=wait_seconds,
+                    limit=limit,
+                )
+                self._send_json({"messages": messages, "count": len(messages)})
                 return
 
             if parsed.path == "/api/shield/health":
@@ -2809,6 +2840,97 @@ def make_handler(
                     },
                     status=HTTPStatus.CREATED,
                 )
+                return
+
+            if parsed.path == "/api/a2a/messages":
+                tenant_id = str(body.get("tenant_id") or "").strip()
+                device_id = str(body.get("device_id") or "").strip()
+                if not tenant_id or not device_id:
+                    self._send_error(HTTPStatus.BAD_REQUEST, "tenant_id and device_id are required")
+                    return
+                if not self._require_device_token(tenant_id=tenant_id, device_id=device_id):
+                    return
+                envelope = body.get("envelope")
+                expected_cloud_did = (
+                    did_for_keypair(active_a2a_keypair)
+                    if active_a2a_keypair is not None
+                    else None
+                )
+                res = active_a2a_gateway.ingest_edge_message(
+                    tenant_id=tenant_id,
+                    device_id=device_id,
+                    envelope=envelope,
+                    expected_cloud_did=expected_cloud_did,
+                )
+                if not res.accepted:
+                    self._send_error(HTTPStatus.UNAUTHORIZED, f"invalid a2a envelope: {res.reason}")
+                    return
+                self._send_json(
+                    {
+                        "accepted": True,
+                        "message_id": res.message_id,
+                        "task_type": res.task_type,
+                        "sender_did": res.sender_did,
+                    },
+                    status=HTTPStatus.ACCEPTED,
+                )
+                return
+
+            if parsed.path == "/api/a2a/ack":
+                tenant_id = str(body.get("tenant_id") or "").strip()
+                device_id = str(body.get("device_id") or "").strip()
+                if not tenant_id or not device_id:
+                    self._send_error(HTTPStatus.BAD_REQUEST, "tenant_id and device_id are required")
+                    return
+                if not self._require_device_token(tenant_id=tenant_id, device_id=device_id):
+                    return
+                message_ids = body.get("message_ids")
+                if not isinstance(message_ids, list):
+                    self._send_error(HTTPStatus.BAD_REQUEST, "message_ids must be a list")
+                    return
+                acked = active_a2a_gateway.ack_messages(
+                    tenant_id=tenant_id,
+                    device_id=device_id,
+                    message_ids=message_ids,
+                )
+                self._send_json({"acked": acked})
+                return
+
+            if parsed.path == "/api/a2a/dispatch":
+                tenant_id = str(body.get("tenant_id") or "").strip()
+                if not self._require_admin(tenant_id=tenant_id):
+                    return
+                if active_a2a_keypair is None:
+                    self._send_error(HTTPStatus.SERVICE_UNAVAILABLE, "A2A signing keypair is not configured")
+                    return
+                device_id = str(body.get("device_id") or "").strip()
+                recipient_did = str(body.get("recipient_did") or "").strip()
+                task_type = str(body.get("task_type") or "").strip()
+                payload = body.get("payload")
+                ttl_seconds = int(body.get("ttl_seconds") or 300)
+                if not device_id or not recipient_did or not task_type or not isinstance(payload, dict):
+                    self._send_error(
+                        HTTPStatus.BAD_REQUEST,
+                        "device_id, recipient_did, task_type, and payload object are required",
+                    )
+                    return
+                try:
+                    envelope = active_a2a_gateway.enqueue_cloud_message(
+                        tenant_id=tenant_id,
+                        device_id=device_id,
+                        recipient_did=recipient_did,
+                        task_type=task_type,
+                        payload=payload,
+                        cloud_keypair=active_a2a_keypair,
+                        ttl_seconds=ttl_seconds,
+                    )
+                except A2ARateLimitError as exc:
+                    self._send_error(HTTPStatus.TOO_MANY_REQUESTS, str(exc))
+                    return
+                except ValueError as exc:
+                    self._send_error(HTTPStatus.BAD_REQUEST, str(exc))
+                    return
+                self._send_json({"queued": True, "envelope": envelope}, status=HTTPStatus.CREATED)
                 return
 
             if parsed.path == "/api/shield/agent0/talk":
