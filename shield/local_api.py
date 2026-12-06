@@ -145,6 +145,86 @@ class LocalCockpitState:
         self._quarantined: bool = enforcement_mode == "quarantine"
         self._quarantined_agents: dict[str, dict[str, Any]] = {}
         self._malicious_tasks: list[dict[str, Any]] = []
+        self._agent_network_flows: list[dict[str, Any]] = []
+        self._blocked_destinations: set[str] = set()
+
+    def record_agent_network_flow(
+        self,
+        *,
+        flow_id: str,
+        agent_id: str,
+        pid: int,
+        process_name: str,
+        dst_ip: str,
+        dst_port: int,
+        dst_host: str = "",
+        protocol: str = "TCP",
+        direction: str = "outbound",
+        severity: str = "LOW",
+        verdict: str = "ALLOWED",
+        reason: str = "",
+    ) -> dict[str, Any]:
+        dest_key = f"{dst_ip}:{int(dst_port)}"
+        with self._lock:
+            eff_verdict = "BLOCKED" if dest_key in self._blocked_destinations else verdict.upper()
+            entry = {
+                "flow_id": flow_id,
+                "agent_id": agent_id,
+                "pid": int(pid),
+                "process_name": process_name,
+                "dst_ip": dst_ip,
+                "dst_port": int(dst_port),
+                "dst_host": dst_host or dst_ip,
+                "protocol": protocol.upper(),
+                "direction": direction,
+                "severity": severity.upper(),
+                "verdict": eff_verdict,
+                "reason": reason,
+                "timestamp": time.time(),
+            }
+            self._agent_network_flows.insert(0, entry)
+            if len(self._agent_network_flows) > 200:
+                self._agent_network_flows = self._agent_network_flows[:200]
+        return entry
+
+    def list_agent_network_flows(self, *, limit: int = 50) -> list[dict[str, Any]]:
+        with self._lock:
+            return list(self._agent_network_flows[: max(1, int(limit))])
+
+    def block_network_flow(
+        self,
+        *,
+        dst_ip: str,
+        dst_port: int,
+        agent_id: str = "",
+        reason: str = "operator_blocked_flow",
+    ) -> dict[str, Any]:
+        ip = dst_ip.strip()
+        port = int(dst_port)
+        if not ip or port <= 0 or port > 65535:
+            raise ValueError("valid dst_ip and dst_port (1..65535) are required")
+        dest_key = f"{ip}:{port}"
+        broker_applied = False
+        if self.action_broker is not None and hasattr(self.action_broker, "block_flow"):
+            try:
+                self.action_broker.block_flow(dst_ip=ip, dst_port=port)
+                broker_applied = True
+            except TypeError:
+                self.action_broker.block_flow(dest_key)
+                broker_applied = True
+        with self._lock:
+            self._blocked_destinations.add(dest_key)
+            for flow in self._agent_network_flows:
+                if flow["dst_ip"] == ip and flow["dst_port"] == port:
+                    flow["verdict"] = "BLOCKED"
+                    flow["reason"] = reason
+        return {
+            "ok": True,
+            "destination": dest_key,
+            "agent_id": agent_id,
+            "broker_applied": broker_applied,
+            "reason": reason,
+        }
 
     def set_protection_mode(self, mode: str, *, reason: str = "operator_action") -> dict[str, Any]:
         if mode not in {"enforce", "observe", "quarantine"}:
@@ -369,6 +449,8 @@ class LocalCockpitState:
             "frozen_count": sum(1 for item in frozen if item["state"] == "stopped"),
             "pending_hitl_count": len(pending_hitl),
             "malicious_task_count": len(self.list_malicious_tasks(limit=200)),
+            "agent_network_flow_count": len(self.list_agent_network_flows(limit=200)),
+            "blocked_flow_count": len(self._blocked_destinations),
             "cloud_console_url": self.cloud_console_url,
         }
 
@@ -617,6 +699,14 @@ def create_local_cockpit_server(
             if path == "/local/malicious-tasks":
                 self._send_json({"tasks": state.list_malicious_tasks()})
                 return
+            if path == "/local/agent-network":
+                self._send_json(
+                    {
+                        "flows": state.list_agent_network_flows(),
+                        "blocked_destinations": sorted(state._blocked_destinations),
+                    }
+                )
+                return
             if path == "/local/quarantine":
                 self._send_json(
                     {
@@ -663,6 +753,20 @@ def create_local_cockpit_server(
 
             if path == "/local/quarantine/release":
                 res = state.release_agent_quarantine(agent_id=str(body.get("agent_id") or ""))
+                self._send_json(res)
+                return
+
+            if path == "/local/agent-network/block":
+                try:
+                    res = state.block_network_flow(
+                        dst_ip=str(body.get("dst_ip") or ""),
+                        dst_port=int(body.get("dst_port") or 0),
+                        agent_id=str(body.get("agent_id") or ""),
+                        reason=str(body.get("reason") or "operator_blocked_flow"),
+                    )
+                except (ValueError, TypeError) as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
+                    return
                 self._send_json(res)
                 return
 
