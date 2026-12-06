@@ -351,9 +351,11 @@ class A2AEdgeClient:
                 decision=decision,
                 verdict=verdict,
                 reason=str(payload["reason"]),
-                pid=payload.get("pid"),
-                pid_identity=payload.get("pid_identity"),
             )
+            if "pid" in payload:
+                esc_resp.pid = payload["pid"]  # type: ignore[attr-defined]
+            if "pid_identity" in payload:
+                esc_resp.pid_identity = payload["pid_identity"]  # type: ignore[attr-defined]
             outcome = self.tier3_consumer.apply(esc_resp)
             return A2ADispatchOutcome(msg_id, task_type, True, outcome.applied, outcome.reason)
 
