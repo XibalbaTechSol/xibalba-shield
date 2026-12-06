@@ -1,0 +1,550 @@
+"""Small Local Console ("Device Cockpit") loopback API & HTML UI (Phase 3).
+
+Provides an offline-capable, single-device control surface strictly bound to
+``127.0.0.1`` and authenticated with a per-boot ``0600`` bearer token:
+- Ground-truth OS process verification (``/proc/<pid>/stat`` on Linux).
+- Break-glass process resume when the cloud control plane is unreachable.
+- Instant filesystem Kill Switches (Tier 3 & Remote A2A commands).
+- Sub-second Local HITL Approval/Denial emitting signed ``shield.hitl.decision.v1``
+  A2A envelopes (and queueing them into the edge A2A outbox when attached).
+- Minimal single-device HTML cockpit at ``GET /`` for headless/workstation use
+  and JSON endpoints at ``/local/*`` shared with the Tauri ``device-app``.
+
+Failure posture:
+- Refuses any non-loopback bind host (``ValueError``) — never exposes local
+  break-glass controls on LAN/WAN interfaces.
+- All ``/local/*`` endpoints fail closed with HTTP 401 without a valid bearer token.
+- Cloud outage never blocks or degrades local cockpit operations.
+"""
+
+from __future__ import annotations
+
+import hmac
+import html
+import json
+import os
+import secrets
+import threading
+import time
+from dataclasses import dataclass, field
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any, Callable
+from urllib.parse import urlparse
+
+from integrity_sdk.did import Keypair
+
+from .a2a import (
+    DEFAULT_CRYPTO_SUITE,
+    DEFAULT_SUPPORTED_SUITES,
+    TASK_HITL_DECISION,
+    build_agent_card,
+    did_for_keypair,
+    sign_a2a_envelope,
+)
+
+LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+
+
+def read_os_process_state(pid: int) -> str:
+    """Return ground-truth OS process state: 'stopped', 'running', or 'exited'."""
+    if not isinstance(pid, int) or pid <= 0:
+        return "exited"
+    proc_stat = Path(f"/proc/{pid}/stat")
+    if proc_stat.exists():
+        try:
+            raw = proc_stat.read_text(encoding="utf-8", errors="replace")
+            rparen = raw.rfind(")")
+            if rparen != -1:
+                fields = raw[rparen + 2 :].split()
+                if fields:
+                    code = fields[0]
+                    if code in {"T", "t"}:
+                        return "stopped"
+                    if code in {"Z", "X", "x"}:
+                        return "exited"
+                    return "running"
+        except OSError:
+            return "exited"
+    try:
+        os.kill(pid, 0)
+        return "running"
+    except ProcessLookupError:
+        return "exited"
+    except PermissionError:
+        return "running"
+    except OSError:
+        return "exited"
+
+
+@dataclass
+class LocalHITLItem:
+    request_id: str
+    tool_name: str
+    params_hash: str
+    reason: str
+    agent_did: str = ""
+    created_at: float = field(default_factory=time.time)
+    status: str = "pending"  # pending | approve | deny
+    approver: str | None = None
+    decided_at: float | None = None
+    signed_envelope: dict[str, Any] | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "request_id": self.request_id,
+            "tool_name": self.tool_name,
+            "params_hash": self.params_hash,
+            "reason": self.reason,
+            "agent_did": self.agent_did,
+            "created_at": self.created_at,
+            "status": self.status,
+            "approver": self.approver,
+            "decided_at": self.decided_at,
+            "signed_envelope": self.signed_envelope,
+        }
+
+
+class LocalCockpitState:
+    """Thread-safe local device state backing both loopback UI and Tauri bridge."""
+
+    def __init__(
+        self,
+        *,
+        device_id: str,
+        device_keypair: Keypair,
+        enforcement_mode: str = "enforce",
+        policy_version: str = "local",
+        cloud_console_url: str = "https://shield.xibalba.solutions",
+        cloud_did: str | None = None,
+        action_broker: Any = None,
+        a2a_client: Any = None,
+        tier3_kill_switch_path: Path | None = None,
+        remote_command_kill_switch_path: Path | None = None,
+        process_state_reader: Callable[[int], str] = read_os_process_state,
+    ) -> None:
+        self.device_id = device_id
+        self.device_keypair = device_keypair
+        self.device_did = did_for_keypair(device_keypair)
+        self.enforcement_mode = enforcement_mode
+        self.policy_version = policy_version
+        self.cloud_console_url = cloud_console_url.rstrip("/")
+        self.cloud_did = cloud_did or self.device_did
+        self.action_broker = action_broker
+        self.a2a_client = a2a_client
+        self.tier3_kill_switch_path = Path(tier3_kill_switch_path) if tier3_kill_switch_path else None
+        self.remote_command_kill_switch_path = (
+            Path(remote_command_kill_switch_path) if remote_command_kill_switch_path else None
+        )
+        self.process_state_reader = process_state_reader
+
+        self._lock = threading.Lock()
+        self._frozen_records: dict[int, dict[str, Any]] = {}
+        self._hitl_items: dict[str, LocalHITLItem] = {}
+
+    def record_frozen_process(self, *, pid: int, name: str, reason: str, event_id: str = "") -> None:
+        with self._lock:
+            self._frozen_records[int(pid)] = {
+                "pid": int(pid),
+                "name": name,
+                "reason": reason,
+                "event_id": event_id,
+                "recorded_at": time.time(),
+            }
+
+    def list_frozen(self) -> list[dict[str, Any]]:
+        with self._lock:
+            items = list(self._frozen_records.values())
+        result: list[dict[str, Any]] = []
+        for item in items:
+            state = self.process_state_reader(item["pid"])
+            result.append({**item, "state": state})
+        return result
+
+    def resume_frozen(self, pid: int) -> dict[str, Any]:
+        state = self.process_state_reader(pid)
+        if state == "exited":
+            with self._lock:
+                self._frozen_records.pop(pid, None)
+            return {"ok": False, "pid": pid, "reason": "process_exited"}
+        if self.action_broker is None:
+            return {"ok": False, "pid": pid, "reason": "no_action_broker"}
+        try:
+            self.action_broker.resume(pid)
+        except Exception as exc:
+            return {"ok": False, "pid": pid, "reason": f"resume_failed:{exc}"}
+        with self._lock:
+            self._frozen_records.pop(pid, None)
+        return {"ok": True, "pid": pid, "reason": "resumed"}
+
+    def add_hitl_request(
+        self,
+        *,
+        request_id: str,
+        tool_name: str,
+        params_hash: str,
+        reason: str,
+        agent_did: str = "",
+    ) -> LocalHITLItem:
+        item = LocalHITLItem(
+            request_id=request_id,
+            tool_name=tool_name,
+            params_hash=params_hash,
+            reason=reason,
+            agent_did=agent_did,
+        )
+        with self._lock:
+            self._hitl_items[request_id] = item
+        return item
+
+    def list_hitl_pending(self) -> list[dict[str, Any]]:
+        with self._lock:
+            return [item.to_dict() for item in self._hitl_items.values() if item.status == "pending"]
+
+    def decide_hitl(self, *, request_id: str, decision: str, approver: str) -> dict[str, Any]:
+        if decision not in {"approve", "deny"}:
+            raise ValueError("decision must be 'approve' or 'deny'")
+        if not approver or not approver.strip():
+            raise ValueError("approver is required")
+        with self._lock:
+            item = self._hitl_items.get(request_id)
+            if item is None:
+                raise KeyError(f"unknown HITL request_id: {request_id}")
+            if item.status != "pending":
+                return {"ok": False, "reason": f"already_decided:{item.status}", "item": item.to_dict()}
+
+            payload = {
+                "request_id": request_id,
+                "decision": decision,
+                "approver": approver.strip(),
+            }
+            envelope = sign_a2a_envelope(
+                keypair=self.device_keypair,
+                recipient_did=self.cloud_did,
+                task_type=TASK_HITL_DECISION,
+                payload=payload,
+            )
+            item.status = decision
+            item.approver = approver.strip()
+            item.decided_at = time.time()
+            item.signed_envelope = envelope
+            result_item = item.to_dict()
+
+        # Best-effort off-path A2A sync: offline cloud never blocks local HITL decision.
+        queued_to_cloud = False
+        if self.a2a_client is not None:
+            try:
+                self.a2a_client.send_task(TASK_HITL_DECISION, payload, flush=True)
+                queued_to_cloud = True
+            except Exception:
+                queued_to_cloud = False
+
+        return {"ok": True, "item": result_item, "a2a_synced": queued_to_cloud}
+
+    def set_kill_switches(
+        self,
+        *,
+        tier3_disabled: bool | None = None,
+        remote_commands_disabled: bool | None = None,
+    ) -> dict[str, bool]:
+        if tier3_disabled is not None and self.tier3_kill_switch_path is not None:
+            if tier3_disabled:
+                self.tier3_kill_switch_path.parent.mkdir(parents=True, exist_ok=True)
+                self.tier3_kill_switch_path.write_text("1\n", encoding="utf-8")
+            elif self.tier3_kill_switch_path.exists():
+                self.tier3_kill_switch_path.unlink()
+        if remote_commands_disabled is not None and self.remote_command_kill_switch_path is not None:
+            if remote_commands_disabled:
+                self.remote_command_kill_switch_path.parent.mkdir(parents=True, exist_ok=True)
+                self.remote_command_kill_switch_path.write_text("1\n", encoding="utf-8")
+            elif self.remote_command_kill_switch_path.exists():
+                self.remote_command_kill_switch_path.unlink()
+        return self.kill_switch_status()
+
+    def kill_switch_status(self) -> dict[str, bool]:
+        return {
+            "tier3_disabled": bool(self.tier3_kill_switch_path and self.tier3_kill_switch_path.exists()),
+            "remote_commands_disabled": bool(
+                self.remote_command_kill_switch_path and self.remote_command_kill_switch_path.exists()
+            ),
+        }
+
+    def status_snapshot(self) -> dict[str, Any]:
+        frozen = self.list_frozen()
+        pending_hitl = self.list_hitl_pending()
+        outbox_pending = 0
+        if self.a2a_client is not None and hasattr(self.a2a_client, "outbox"):
+            try:
+                outbox_pending = int(self.a2a_client.outbox.pending_count())
+            except Exception:
+                outbox_pending = 0
+        return {
+            "scope": "single_device_local",
+            "device_id": self.device_id,
+            "device_did": self.device_did,
+            "crypto_suite": self.device_keypair.suite_id,
+            "enforcement_mode": self.enforcement_mode,
+            "policy_version": self.policy_version,
+            "kill_switches": self.kill_switch_status(),
+            "a2a": {
+                "configured": self.a2a_client is not None,
+                "cloud_did": self.cloud_did,
+                "outbox_pending": outbox_pending,
+            },
+            "frozen_count": sum(1 for item in frozen if item["state"] == "stopped"),
+            "pending_hitl_count": len(pending_hitl),
+            "cloud_console_url": self.cloud_console_url,
+        }
+
+
+def _render_cockpit_html(token: str, cloud_url: str) -> bytes:
+    safe_token = html.escape(token, quote=True)
+    safe_cloud = html.escape(cloud_url, quote=True)
+    doc = f"""<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Xibalba Shield · Local Device Cockpit</title>
+  <style>
+    * {{ box-sizing: border-box; border-radius: 0 !important; }}
+    body {{ margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; background: #0a0d12; color: #e2e8f0; padding: 24px; }}
+    header {{ display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #1e293b; padding-bottom: 12px; margin-bottom: 20px; }}
+    .grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }}
+    .card {{ background: #11161f; border: 1px solid #1e293b; padding: 16px; }}
+    h1 {{ font-size: 16px; margin: 0; letter-spacing: 0.08em; text-transform: uppercase; }}
+    h2 {{ font-size: 12px; color: #94a3b8; margin: 0 0 12px 0; text-transform: uppercase; letter-spacing: 0.08em; }}
+    button {{ background: #1e293b; color: #f8fafc; border: 1px solid #334155; padding: 6px 12px; cursor: pointer; font-family: inherit; font-size: 12px; }}
+    button.danger {{ border-color: #ef4444; color: #fca5a5; }}
+    button.ok {{ border-color: #10b981; color: #6ee7b7; }}
+    a {{ color: #38bdf8; text-decoration: none; font-size: 12px; }}
+    .row {{ display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-top: 1px solid #1e293b; gap: 8px; }}
+    .muted {{ color: #64748b; font-size: 12px; }}
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Xibalba Shield · Local Device Cockpit</h1>
+      <div id="did" class="muted">Connecting to local daemon...</div>
+    </div>
+    <div style="display:flex;gap:12px;align-items:center;">
+      <a href="{safe_cloud}" target="_blank" rel="noopener">Open Cloud Fleet Console ↗</a>
+      <button onclick="refreshAll()">Refresh</button>
+    </div>
+  </header>
+  <section class="grid">
+    <div class="card">
+      <h2>Local Posture &amp; Kill Switches</h2>
+      <div id="status-body" class="muted">Loading...</div>
+    </div>
+    <div class="card">
+      <h2>OS-Verified Frozen Processes</h2>
+      <div id="frozen-body" class="muted">None</div>
+    </div>
+    <div class="card">
+      <h2>Pending Local HITL Approvals</h2>
+      <div id="hitl-body" class="muted">None</div>
+    </div>
+  </section>
+  <script>
+    window.__SHIELD_LOCAL_API__ = {{ baseUrl: '', token: '{safe_token}' }};
+    const headers = {{ 'Authorization': 'Bearer {safe_token}', 'Content-Type': 'application/json' }};
+    async function api(path, opts = {{}}) {{
+      const res = await fetch(path, {{ ...opts, headers: {{ ...headers, ...(opts.headers || {{}}) }} }});
+      return res.json();
+    }}
+    async function toggleKill(key, val) {{
+      await api('/local/kill-switch', {{ method: 'POST', body: JSON.stringify({{ [key]: val }}) }});
+      await refreshAll();
+    }}
+    async function resumePid(pid) {{
+      await api('/local/frozen/' + pid + '/resume', {{ method: 'POST', body: '{{}}' }});
+      await refreshAll();
+    }}
+    async function decideHitl(id, decision) {{
+      await api('/local/hitl/' + encodeURIComponent(id) + '/decide', {{
+        method: 'POST',
+        body: JSON.stringify({{ decision, approver: 'local-operator' }})
+      }});
+      await refreshAll();
+    }}
+    async function refreshAll() {{
+      const [st, fr, hl] = await Promise.all([api('/local/status'), api('/local/frozen'), api('/local/hitl/pending')]);
+      document.getElementById('did').textContent = st.device_id + ' · ' + st.device_did;
+      const ks = st.kill_switches || {{}};
+      document.getElementById('status-body').innerHTML =
+        '<div class="row"><span>Mode</span><strong>' + st.enforcement_mode + '</strong></div>' +
+        '<div class="row"><span>A2A Outbox Pending</span><strong>' + (st.a2a ? st.a2a.outbox_pending : 0) + '</strong></div>' +
+        '<div class="row"><span>Tier 3 Kill Switch</span><button class="danger" onclick="toggleKill(\\'tier3_disabled\\',' + (!ks.tier3_disabled) + ')">' + (ks.tier3_disabled ? 'DISABLED (Re-enable)' : 'ACTIVE (Kill)') + '</button></div>' +
+        '<div class="row"><span>Remote Cmd Kill Switch</span><button class="danger" onclick="toggleKill(\\'remote_commands_disabled\\',' + (!ks.remote_commands_disabled) + ')">' + (ks.remote_commands_disabled ? 'DISABLED (Re-enable)' : 'ACTIVE (Kill)') + '</button></div>';
+      const frozen = fr.frozen || [];
+      document.getElementById('frozen-body').innerHTML = frozen.length ? frozen.map(f =>
+        '<div class="row"><span>PID ' + f.pid + ' (' + f.state + ') · ' + f.name + '</span><button class="ok" onclick="resumePid(' + f.pid + ')">Resume</button></div>'
+      ).join('') : '<div class="muted">No frozen processes</div>';
+      const hitl = hl.pending || [];
+      document.getElementById('hitl-body').innerHTML = hitl.length ? hitl.map(h =>
+        '<div class="row"><span>' + h.tool_name + ' · ' + h.reason + '</span><span><button class="ok" onclick="decideHitl(\\'' + h.request_id + '\\',\\'approve\\')">Approve</button> <button class="danger" onclick="decideHitl(\\'' + h.request_id + '\\',\\'deny\\')">Deny</button></span></div>'
+      ).join('') : '<div class="muted">No pending approvals</div>';
+    }}
+    refreshAll();
+    setInterval(refreshAll, 5000);
+  </script>
+</body>
+</html>"""
+    return doc.encode("utf-8")
+
+
+def create_local_cockpit_server(
+    state: LocalCockpitState,
+    *,
+    host: str = "127.0.0.1",
+    port: int = 0,
+    bearer_token: str | None = None,
+    token_path: Path | None = None,
+) -> tuple[ThreadingHTTPServer, str]:
+    """Create a loopback-only HTTP server for the Small Local Console.
+
+    Refuses any non-loopback host fail-closed.
+    """
+    if host not in LOOPBACK_HOSTS:
+        raise ValueError(f"local cockpit must bind only to loopback, got {host!r}")
+
+    token = bearer_token or secrets.token_urlsafe(32)
+    if token_path is not None:
+        tp = Path(token_path)
+        tp.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(str(tp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        try:
+            os.write(fd, (token + "\n").encode("utf-8"))
+        finally:
+            os.close(fd)
+
+    class LocalCockpitHandler(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+            return
+
+        def _authorized(self) -> bool:
+            auth = self.headers.get("Authorization") or ""
+            if not auth.startswith("Bearer "):
+                self._send_json({"error": "unauthorized"}, status=HTTPStatus.UNAUTHORIZED)
+                return False
+            provided = auth[len("Bearer ") :].strip()
+            if not hmac.compare_digest(provided, token):
+                self._send_json({"error": "unauthorized"}, status=HTTPStatus.UNAUTHORIZED)
+                return False
+            return True
+
+        def _send_json(self, payload: dict[str, Any], *, status: HTTPStatus = HTTPStatus.OK) -> None:
+            raw = json.dumps(payload, sort_keys=True).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def _read_json(self) -> dict[str, Any] | None:
+            length = int(self.headers.get("Content-Length") or 0)
+            if length == 0:
+                return {}
+            try:
+                data = json.loads(self.rfile.read(length).decode("utf-8"))
+                return data if isinstance(data, dict) else None
+            except (ValueError, UnicodeDecodeError):
+                return None
+
+        def do_GET(self) -> None:
+            path = urlparse(self.path).path
+            if path == "/":
+                raw = _render_cockpit_html(token, state.cloud_console_url)
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(raw)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(raw)
+                return
+
+            if path == "/.well-known/agent.json":
+                card = build_agent_card(
+                    agent_id="shield.local",
+                    name=f"Xibalba Shield Local Agent ({state.device_id})",
+                    description="Local thin enforcement agent and break-glass cockpit.",
+                    did=state.device_did,
+                    endpoint_url=f"http://{host}:{self.server.server_address[1]}",
+                    public_key_multibase=state.device_keypair.public_key_multibase(),
+                    supported_suites=DEFAULT_SUPPORTED_SUITES,
+                    default_suite=state.device_keypair.suite_id or DEFAULT_CRYPTO_SUITE,
+                    capabilities=["local_gate", "break_glass_resume", "local_hitl", "signed_a2a_v1"],
+                )
+                self._send_json(card)
+                return
+
+            if not self._authorized():
+                return
+
+            if path == "/local/status":
+                self._send_json(state.status_snapshot())
+                return
+            if path == "/local/frozen":
+                self._send_json({"frozen": state.list_frozen()})
+                return
+            if path == "/local/hitl/pending":
+                self._send_json({"pending": state.list_hitl_pending()})
+                return
+            self._send_json({"error": "not found"}, status=HTTPStatus.NOT_FOUND)
+
+        def do_POST(self) -> None:
+            if not self._authorized():
+                return
+            path = urlparse(self.path).path
+            body = self._read_json()
+            if body is None:
+                self._send_json({"error": "invalid json body"}, status=HTTPStatus.BAD_REQUEST)
+                return
+
+            if path == "/local/kill-switch":
+                t3 = body.get("tier3_disabled")
+                rc = body.get("remote_commands_disabled")
+                ks = state.set_kill_switches(
+                    tier3_disabled=bool(t3) if t3 is not None else None,
+                    remote_commands_disabled=bool(rc) if rc is not None else None,
+                )
+                self._send_json({"kill_switches": ks})
+                return
+
+            if path.startswith("/local/frozen/") and path.endswith("/resume"):
+                pid_str = path[len("/local/frozen/") : -len("/resume")]
+                try:
+                    pid = int(pid_str)
+                except ValueError:
+                    self._send_json({"error": "invalid pid"}, status=HTTPStatus.BAD_REQUEST)
+                    return
+                res = state.resume_frozen(pid)
+                status = HTTPStatus.OK if res.get("ok") else HTTPStatus.CONFLICT
+                self._send_json(res, status=status)
+                return
+
+            if path.startswith("/local/hitl/") and path.endswith("/decide"):
+                req_id = path[len("/local/hitl/") : -len("/decide")]
+                try:
+                    res = state.decide_hitl(
+                        request_id=req_id,
+                        decision=str(body.get("decision") or ""),
+                        approver=str(body.get("approver") or ""),
+                    )
+                except KeyError as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.NOT_FOUND)
+                    return
+                except ValueError as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
+                    return
+                self._send_json(res)
+                return
+
+            self._send_json({"error": "not found"}, status=HTTPStatus.NOT_FOUND)
+
+    server = ThreadingHTTPServer((host, int(port)), LocalCockpitHandler)
+    return server, token
