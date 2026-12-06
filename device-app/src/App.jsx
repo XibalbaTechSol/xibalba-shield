@@ -4,6 +4,87 @@ import { EXPORT_LABEL, STATE_LABEL, canResume, formatMs } from './format'
 
 const POLL_MS = 5000
 
+function ActivityGraph({ title, eyebrow, buckets, series }) {
+  const width = 520
+  const height = 140
+  const padL = 28
+  const padR = 12
+  const padT = 12
+  const padB = 24
+  const plotW = width - padL - padR
+  const plotH = height - padT - padB
+  const maxVal = Math.max(
+    1,
+    ...buckets.flatMap((b) => series.map((s) => Number(b[s.key] || 0))),
+  )
+  const stepX = buckets.length > 1 ? plotW / (buckets.length - 1) : plotW
+
+  return (
+    <div className="frame">
+      <div className="card-header">
+        <div>
+          <p className="eyebrow">{eyebrow}</p>
+          <h2>{title}</h2>
+        </div>
+        <div className="actions" style={{ gap: 10 }}>
+          {series.map((s) => (
+            <span key={s.key} className="mono" style={{ fontSize: 11, color: s.color }}>
+              ■ {s.label} ({buckets.reduce((acc, b) => acc + Number(b[s.key] || 0), 0)})
+            </span>
+          ))}
+        </div>
+      </div>
+      <svg viewBox={`0 0 ${width} ${height}`} style={{ width: '100%', height: 150, display: 'block', marginTop: 8 }}>
+        {[0, 0.5, 1].map((f) => {
+          const y = padT + plotH * (1 - f)
+          return (
+            <g key={f}>
+              <line x1={padL} y1={y} x2={width - padR} y2={y} stroke="#1e293b" strokeWidth="1" />
+              <text x={padL - 6} y={y + 3} textAnchor="end" fill="#64748b" fontSize="9" fontFamily="monospace">
+                {Math.round(maxVal * f)}
+              </text>
+            </g>
+          )
+        })}
+        {series.map((s) => {
+          const pts = buckets.map((b, i) => {
+            const x = padL + i * stepX
+            const y = padT + plotH * (1 - Number(b[s.key] || 0) / maxVal)
+            return `${x.toFixed(1)},${y.toFixed(1)}`
+          })
+          const areaPts = `${padL},${padT + plotH} ${pts.join(' ')} ${(padL + (buckets.length - 1) * stepX).toFixed(1)},${padT + plotH}`
+          return (
+            <g key={s.key}>
+              <polygon points={areaPts} fill={s.color} fillOpacity="0.12" />
+              <polyline fill="none" stroke={s.color} strokeWidth="2" points={pts.join(' ')} />
+              {buckets.map((b, i) => {
+                const x = padL + i * stepX
+                const y = padT + plotH * (1 - Number(b[s.key] || 0) / maxVal)
+                return <rect key={i} x={x - 2} y={y - 2} width="4" height="4" fill={s.color} />
+              })}
+            </g>
+          )
+        })}
+        {buckets.map((b, i) => (
+          (i % 2 === 0 || i === buckets.length - 1) ? (
+            <text
+              key={b.label + i}
+              x={padL + i * stepX}
+              y={height - 6}
+              textAnchor="middle"
+              fill="#64748b"
+              fontSize="9"
+              fontFamily="monospace"
+            >
+              {b.label}
+            </text>
+          ) : null
+        ))}
+      </svg>
+    </div>
+  )
+}
+
 export function App() {
   // Resolved once: whether we are inside the device app does not change while it runs.
   const bridge = useRef(resolveBridge()).current
@@ -467,6 +548,98 @@ export function App() {
                       >
                         Quarantine Agent
                       </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </section>
+      )}
+
+      {overview?.activity_series?.buckets && (
+        <section className="grid-2" aria-label="Live Activity Graphs">
+          <ActivityGraph
+            eyebrow="REAL-TIME ENFORCEMENT TELEMETRY"
+            title="Agent Activity & Blocks"
+            buckets={overview.activity_series.buckets}
+            series={[
+              { key: 'allowed', label: 'Allowed', color: '#38bdf8' },
+              { key: 'blocked', label: 'Blocked', color: '#ef4444' },
+              { key: 'redactions', label: 'Secrets Scrubbed', color: '#f59e0b' },
+            ]}
+          />
+          <ActivityGraph
+            eyebrow="SOCKET & EGRESS TELEMETRY"
+            title="Network Flows Over Time"
+            buckets={overview.activity_series.buckets}
+            series={[
+              { key: 'network_flows', label: 'Network Flows', color: '#10b981' },
+              { key: 'blocked', label: 'Blocked Events', color: '#ef4444' },
+            ]}
+          />
+        </section>
+      )}
+
+      {overview?.ports_monitor && (
+        <section className="frame" aria-labelledby="ports-monitor-title">
+          <div className="card-header">
+            <div>
+              <p className="eyebrow">HOST SOCKET SURFACE (/proc/net/tcp)</p>
+              <h2 id="ports-monitor-title">Network Port Monitor</h2>
+            </div>
+            <div className="actions">
+              <span className="badge accent">{overview.ports_monitor.listening_count || 0} Listening</span>
+              <span className={`badge ${(overview.ports_monitor.exposed_count || 0) > 0 ? 'warning' : 'success'}`}>
+                {overview.ports_monitor.exposed_count || 0} LAN Exposed
+              </span>
+            </div>
+          </div>
+          {(!overview.ports_monitor.ports || overview.ports_monitor.ports.length === 0) ? (
+            <p className="empty">No listening ports detected.</p>
+          ) : (
+            <table>
+              <thead>
+                <tr>
+                  <th>Port / Proto</th>
+                  <th>Bind Address</th>
+                  <th>Exposure</th>
+                  <th>Process / PID</th>
+                  <th>Status</th>
+                  <th><span className="sr">Action</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {overview.ports_monitor.ports.slice(0, 12).map((p) => (
+                  <tr key={`${p.protocol}:${p.bind_address}:${p.port}`}>
+                    <td className="mono">{p.port} / {p.protocol}</td>
+                    <td className="mono">{p.bind_address}</td>
+                    <td>
+                      <span className={`badge ${p.exposure === 'LAN_EXPOSED' || p.suspicious ? 'warning' : 'success'}`}>
+                        {p.suspicious ? 'SUSPICIOUS PORT' : p.exposure}
+                      </span>
+                    </td>
+                    <td className="mono">{p.process_name} ({p.pid || '—'})</td>
+                    <td>
+                      <span className={`action ${p.blocked ? 'deny' : 'allow'}`}>
+                        {p.blocked ? 'BLOCKED' : p.state}
+                      </span>
+                    </td>
+                    <td className="actions">
+                      {!p.blocked && (
+                        <button
+                          type="button"
+                          className="secondary"
+                          onClick={() => blockFlow({
+                            dst_ip: p.bind_address,
+                            dst_port: p.port,
+                            dst_host: p.bind_address,
+                            agent_id: p.process_name,
+                          })}
+                        >
+                          Block Port
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}

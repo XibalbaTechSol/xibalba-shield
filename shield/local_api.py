@@ -45,6 +45,7 @@ from .a2a import (
 )
 from .canonical import canonical_bytes
 from .inventory import _posture as read_host_posture
+from .sensors.network import ProcNetTcpSensor, SUSPICIOUS_OUTBOUND_PORTS
 
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 VALID_EGRESS_PROFILES = frozenset({"llm_apis_only", "air_gapped", "standard"})
@@ -164,6 +165,140 @@ class LocalCockpitState:
         }
         self._secret_redactions: list[dict[str, Any]] = []
         self._air_gapped: bool = False
+        self._recorded_ports: list[dict[str, Any]] = []
+        self._activity_buckets: list[dict[str, Any]] = [
+            {
+                "label": f"-{(11 - i) * 5}m" if i < 11 else "now",
+                "allowed": 0,
+                "blocked": 0,
+                "network_flows": 0,
+                "redactions": 0,
+            }
+            for i in range(12)
+        ]
+
+    def record_activity_bucket(
+        self,
+        *,
+        label: str | None = None,
+        allowed: int = 0,
+        blocked: int = 0,
+        network_flows: int = 0,
+        redactions: int = 0,
+    ) -> None:
+        """Append a rolling telemetry bucket (or increment the current 'now' bucket if label is None)."""
+        with self._lock:
+            if label is None:
+                cur = self._activity_buckets[-1]
+                cur["allowed"] += int(allowed)
+                cur["blocked"] += int(blocked)
+                cur["network_flows"] += int(network_flows)
+                cur["redactions"] += int(redactions)
+            else:
+                self._activity_buckets.append(
+                    {
+                        "label": label,
+                        "allowed": int(allowed),
+                        "blocked": int(blocked),
+                        "network_flows": int(network_flows),
+                        "redactions": int(redactions),
+                    }
+                )
+                if len(self._activity_buckets) > 12:
+                    self._activity_buckets = self._activity_buckets[-12:]
+
+    def activity_series_snapshot(self) -> dict[str, Any]:
+        with self._lock:
+            buckets = [dict(b) for b in self._activity_buckets]
+        return {
+            "buckets": buckets,
+            "totals": {
+                "allowed": sum(b["allowed"] for b in buckets),
+                "blocked": sum(b["blocked"] for b in buckets),
+                "network_flows": sum(b["network_flows"] for b in buckets),
+                "redactions": sum(b["redactions"] for b in buckets),
+            },
+        }
+
+    def record_monitored_port(
+        self,
+        *,
+        port: int,
+        bind_address: str = "127.0.0.1",
+        protocol: str = "TCP",
+        state: str = "LISTEN",
+        pid: int = 0,
+        process_name: str = "unknown",
+    ) -> dict[str, Any]:
+        is_loopback = bind_address in {"127.0.0.1", "::1", "localhost"}
+        exposure = "LOOPBACK" if is_loopback else "LAN_EXPOSED"
+        dest_key = f"{bind_address}:{int(port)}"
+        entry = {
+            "port": int(port),
+            "bind_address": bind_address,
+            "protocol": protocol.upper(),
+            "exposure": exposure,
+            "state": state.upper(),
+            "pid": int(pid),
+            "process_name": process_name,
+            "suspicious": int(port) in SUSPICIOUS_OUTBOUND_PORTS,
+            "blocked": dest_key in self._blocked_destinations,
+        }
+        with self._lock:
+            self._recorded_ports = [
+                p for p in self._recorded_ports
+                if not (p["port"] == entry["port"] and p["bind_address"] == entry["bind_address"])
+            ]
+            self._recorded_ports.append(entry)
+        return entry
+
+    def ports_snapshot(self, *, include_live_os: bool = True, limit: int = 40) -> dict[str, Any]:
+        seen: dict[tuple[str, int, str], dict[str, Any]] = {}
+        with self._lock:
+            blocked_set = set(self._blocked_destinations)
+            for p in self._recorded_ports:
+                row = dict(p)
+                row["blocked"] = f"{row['bind_address']}:{row['port']}" in blocked_set
+                seen[(row["bind_address"], row["port"], row["protocol"])] = row
+
+        if include_live_os and Path("/proc/net/tcp").exists():
+            try:
+                sensor = ProcNetTcpSensor(device_id=self.device_id)
+                sensor._refresh_socket_pid_cache(max_age_sec=0.0)
+                for proto, path in (("TCP", Path("/proc/net/tcp")), ("TCP6", Path("/proc/net/tcp6"))):
+                    for sock in sensor._read_sockets_from_file(path):
+                        if not sock["is_listen"]:
+                            continue
+                        ip = sock["src_ip"]
+                        port = int(sock["src_port"])
+                        key = (ip, port, proto)
+                        if key in seen:
+                            continue
+                        pid, comm, _exe = sensor._socket_pid_cache.get(sock["inode"], (0, "system", "system"))
+                        is_loopback = ip in {"127.0.0.1", "::1"}
+                        seen[key] = {
+                            "port": port,
+                            "bind_address": ip,
+                            "protocol": proto,
+                            "exposure": "LOOPBACK" if is_loopback else "LAN_EXPOSED",
+                            "state": "LISTEN",
+                            "pid": pid,
+                            "process_name": comm,
+                            "suspicious": port in SUSPICIOUS_OUTBOUND_PORTS,
+                            "blocked": f"{ip}:{port}" in blocked_set,
+                        }
+            except Exception:
+                pass
+
+        ports = sorted(
+            seen.values(),
+            key=lambda x: (not x["suspicious"], x["exposure"] != "LAN_EXPOSED", x["port"]),
+        )[: max(1, int(limit))]
+        return {
+            "ports": ports,
+            "listening_count": len(ports),
+            "exposed_count": sum(1 for p in ports if p["exposure"] == "LAN_EXPOSED"),
+        }
 
     def register_agent(
         self,
@@ -259,6 +394,7 @@ class LocalCockpitState:
             self._secret_redactions.insert(0, rec)
             if len(self._secret_redactions) > 200:
                 self._secret_redactions = self._secret_redactions[:200]
+            self._activity_buckets[-1]["redactions"] += 1
         return rec
 
     def vault_snapshot(self) -> dict[str, Any]:
@@ -364,6 +500,9 @@ class LocalCockpitState:
             self._agent_network_flows.insert(0, entry)
             if len(self._agent_network_flows) > 200:
                 self._agent_network_flows = self._agent_network_flows[:200]
+            self._activity_buckets[-1]["network_flows"] += 1
+            if eff_verdict == "ALLOWED":
+                self._activity_buckets[-1]["allowed"] += 1
         return entry
 
     def list_agent_network_flows(self, *, limit: int = 50) -> list[dict[str, Any]]:
@@ -468,6 +607,7 @@ class LocalCockpitState:
             self._malicious_tasks.insert(0, entry)
             if len(self._malicious_tasks) > 200:
                 self._malicious_tasks = self._malicious_tasks[:200]
+            self._activity_buckets[-1]["blocked"] += 1
         return entry
 
     def list_malicious_tasks(self, *, limit: int = 50) -> list[dict[str, Any]]:
@@ -894,6 +1034,12 @@ def create_local_cockpit_server(
                 return
             if path == "/local/posture":
                 self._send_json(state.posture_snapshot())
+                return
+            if path == "/local/ports":
+                self._send_json(state.ports_snapshot())
+                return
+            if path == "/local/activity-series":
+                self._send_json(state.activity_series_snapshot())
                 return
             if path == "/local/audit-export":
                 signed_bundle = state.export_signed_audit_bundle()

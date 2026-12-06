@@ -274,6 +274,24 @@ def test_local_cockpit_offline_break_glass_hitl_and_kill_switches(tmp_path):
         assert exported["bundle"]["vault"]["total_redactions"] == 1
         assert exported["signer_public_key"] == kp.public_key_multibase()
         assert len(exported["signature"]) > 20
+
+        # 10. Network port monitor & live activity graphs series
+        state.record_monitored_port(
+            port=4444, bind_address="0.0.0.0", protocol="TCP", state="LISTEN", pid=5188, process_name="node"
+        )
+        ports_req = urllib.request.Request(f"http://127.0.0.1:{port}/local/ports", headers=auth_headers)
+        with urllib.request.urlopen(ports_req, timeout=5) as resp:
+            ports_data = json.loads(resp.read().decode("utf-8"))
+        assert ports_data["listening_count"] >= 1
+        assert any(p["port"] == 4444 and p["suspicious"] is True for p in ports_data["ports"])
+
+        act_req = urllib.request.Request(f"http://127.0.0.1:{port}/local/activity-series", headers=auth_headers)
+        with urllib.request.urlopen(act_req, timeout=5) as resp:
+            act_data = json.loads(resp.read().decode("utf-8"))
+        assert len(act_data["buckets"]) == 12
+        assert act_data["totals"]["blocked"] >= 1
+        assert act_data["totals"]["network_flows"] >= 1
+        assert act_data["totals"]["redactions"] >= 1
     finally:
         server.shutdown()
         server.server_close()
