@@ -28,12 +28,15 @@ function createLoopbackBridge(cfg) {
   return {
     transport: 'loopback',
     overview: async () => {
-      const [status, frozen, hitl, malicious, agentNet] = await Promise.all([
+      const [status, frozen, hitl, malicious, agentNet, agents, vault, posture] = await Promise.all([
         req('/local/status'),
         req('/local/frozen'),
         req('/local/hitl/pending'),
         req('/local/malicious-tasks'),
         req('/local/agent-network'),
+        req('/local/agents'),
+        req('/local/vault'),
+        req('/local/posture'),
       ])
       return {
         device_info: {
@@ -63,6 +66,9 @@ function createLoopbackBridge(cfg) {
           flows: agentNet.flows || [],
           blocked_destinations: agentNet.blocked_destinations || [],
         },
+        agents: agents.agents || [],
+        vault,
+        posture,
         frozen: (frozen.frozen || []).map((f) => ({
           ...f,
           since: f.since || (f.recorded_at ? new Date(f.recorded_at * 1000).toISOString() : '—'),
@@ -91,6 +97,22 @@ function createLoopbackBridge(cfg) {
         method: 'POST',
         body: JSON.stringify({ dst_ip: dstIp, dst_port: dstPort, agent_id: agentId, reason }),
       }),
+    setAgentEgressProfile: (agentId, egressProfile) =>
+      req('/local/agents/egress-profile', {
+        method: 'POST',
+        body: JSON.stringify({ agent_id: agentId, egress_profile: egressProfile }),
+      }),
+    toggleProtectedPath: (path, locked) =>
+      req('/local/vault/toggle', {
+        method: 'POST',
+        body: JSON.stringify({ path, locked }),
+      }),
+    setAirGapped: (enabled) =>
+      req('/local/air-gap', {
+        method: 'POST',
+        body: JSON.stringify({ enabled }),
+      }),
+    exportAuditBundle: () => req('/local/audit-export'),
   }
 }
 

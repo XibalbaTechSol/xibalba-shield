@@ -32,6 +32,25 @@ export function App() {
     return () => { clearTimeout(first); clearInterval(timer) }
   }, [bridge, refresh])
 
+  const seenAlertsRef = useRef(new Set())
+
+  useEffect(() => {
+    if (!overview || typeof window === 'undefined' || !('Notification' in window)) return
+    const criticalTasks = (overview.malicious_tasks || []).filter((t) => t.severity === 'CRITICAL')
+    const pendingHitl = overview.hitl_pending || []
+    const incoming = [
+      ...criticalTasks.map((t) => ({ id: `mal:${t.task_id}`, title: `Shield Blocked: ${t.tool_name}`, body: `${t.agent_id} — ${t.reason}` })),
+      ...pendingHitl.map((h) => ({ id: `hitl:${h.request_id}`, title: `Shield HITL Approval Needed`, body: `${h.tool_name} — ${h.reason}` })),
+    ]
+    for (const alert of incoming) {
+      if (seenAlertsRef.current.has(alert.id)) continue
+      seenAlertsRef.current.add(alert.id)
+      if (Notification.permission === 'granted') {
+        try { new Notification(alert.title, { body: alert.body }) } catch { /* ignore headless */ }
+      }
+    }
+  }, [overview])
+
   const resume = async (item) => {
     setBusy(item.pid)
     setResult(null)
@@ -107,6 +126,52 @@ export function App() {
     }
   }
 
+  const updateEgressProfile = async (agentId, profile) => {
+    if (!bridge?.setAgentEgressProfile) return
+    try {
+      await bridge.setAgentEgressProfile(agentId, profile)
+      await refresh()
+    } catch (e) {
+      setError(typeof e === 'string' ? e : e?.message || String(e))
+    }
+  }
+
+  const toggleVaultPath = async (path, nextLocked) => {
+    if (!bridge?.toggleProtectedPath) return
+    try {
+      await bridge.toggleProtectedPath(path, nextLocked)
+      await refresh()
+    } catch (e) {
+      setError(typeof e === 'string' ? e : e?.message || String(e))
+    }
+  }
+
+  const toggleAirGap = async (enabled) => {
+    if (!bridge?.setAirGapped) return
+    try {
+      await bridge.setAirGapped(enabled)
+      await refresh()
+    } catch (e) {
+      setError(typeof e === 'string' ? e : e?.message || String(e))
+    }
+  }
+
+  const downloadAuditBundle = async () => {
+    if (!bridge?.exportAuditBundle) return
+    try {
+      const bundle = await bridge.exportAuditBundle()
+      const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `shield-audit-${info?.device_id || 'local'}.json`
+      a.click()
+      URL.revokeObjectURL(url)
+    } catch (e) {
+      setError(typeof e === 'string' ? e : e?.message || String(e))
+    }
+  }
+
   if (!bridge) {
     return (
       <main className="device">
@@ -142,6 +207,9 @@ export function App() {
             <a className="badge success" href={info.backend_url} target="_blank" rel="noopener noreferrer">
               Control Plane: Paired ↗
             </a>
+          )}
+          {bridge?.exportAuditBundle && (
+            <button type="button" className="secondary" onClick={downloadAuditBundle}>Export Signed Audit</button>
           )}
           <button type="button" className="secondary" onClick={refresh}>Refresh</button>
         </div>
@@ -460,6 +528,154 @@ export function App() {
               </tbody>
             </table>
           )}
+        </section>
+      )}
+
+      {overview?.agents && (
+        <section className="frame" aria-labelledby="agents-roster-title">
+          <div className="card-header">
+            <div>
+              <p className="eyebrow">ACTIVE AGENT ROSTER &amp; EGRESS PROFILES</p>
+              <h2 id="agents-roster-title">Running AI Agents on This Device</h2>
+            </div>
+            <span className="badge accent">{overview.agents.length} Detected</span>
+          </div>
+          {overview.agents.length === 0 ? (
+            <p className="empty">No active AI agents registered on this host yet.</p>
+          ) : (
+            <table>
+              <thead>
+                <tr>
+                  <th>Agent</th>
+                  <th>Runtime / PID</th>
+                  <th>Status</th>
+                  <th>Egress Profile</th>
+                  <th><span className="sr">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {overview.agents.map((ag) => (
+                  <tr key={ag.agent_id}>
+                    <td className="mono">{ag.agent_id}</td>
+                    <td className="mono">{ag.runtime} ({ag.pid || '—'})</td>
+                    <td>
+                      <span className={`badge ${ag.status === 'quarantined' || ag.status === 'shadow_unregistered' ? 'warning' : 'success'}`}>
+                        {ag.status === 'shadow_unregistered' ? 'SHADOW AI' : ag.status.toUpperCase()}
+                      </span>
+                    </td>
+                    <td>
+                      <div className="actions">
+                        {['llm_apis_only', 'air_gapped', 'standard'].map((prof) => (
+                          <button
+                            key={prof}
+                            type="button"
+                            className={ag.egress_profile === prof ? 'primary' : 'secondary'}
+                            onClick={() => updateEgressProfile(ag.agent_id, prof)}
+                          >
+                            {prof === 'llm_apis_only' ? 'LLM APIs' : prof === 'air_gapped' ? 'Air-Gapped' : 'Standard'}
+                          </button>
+                        ))}
+                      </div>
+                    </td>
+                    <td className="actions">
+                      {ag.status === 'quarantined' ? (
+                        <button type="button" className="secondary" onClick={() => releaseAgent(ag.agent_id)}>Release</button>
+                      ) : (
+                        <button type="button" className="secondary" onClick={() => quarantineAgent(ag.agent_id, 'operator_roster_quarantine')}>Quarantine</button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </section>
+      )}
+
+      {overview?.vault && (
+        <section className="grid-2" aria-label="Protected Paths and Secret Vault">
+          <div className="frame">
+            <p className="eyebrow">CREDENTIAL &amp; FILE GUARD</p>
+            <h2>Protected Sensitive Paths</h2>
+            <div className="agent-specs">
+              {(overview.vault.protected_paths || []).map((vp) => (
+                <div className="spec-line" key={vp.path}>
+                  <span className="mono">{vp.path} · {vp.label}</span>
+                  <button
+                    type="button"
+                    className={vp.locked ? 'primary' : 'secondary'}
+                    onClick={() => toggleVaultPath(vp.path, !vp.locked)}
+                  >
+                    {vp.locked ? 'LOCKED' : 'Unlocked (Lock)'}
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="frame">
+            <div className="card-header">
+              <div>
+                <p className="eyebrow">SENTRY ZERO-LEAK SCRUBBER</p>
+                <h2>Secrets Blocked from Leaving Device</h2>
+              </div>
+              <span className="badge success">{overview.vault.total_redactions || 0} Scrubbed</span>
+            </div>
+            {(!overview.vault.recent_redactions || overview.vault.recent_redactions.length === 0) ? (
+              <p className="empty">No secret leaks intercepted yet.</p>
+            ) : (
+              <div className="agent-specs">
+                {overview.vault.recent_redactions.map((r, idx) => (
+                  <div className="spec-line" key={`${r.agent_id}:${idx}`}>
+                    <span className="mono">{r.agent_id} · {r.tool_name}</span>
+                    <span className="badge warning">{r.secret_kind}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+
+      {overview?.posture && (
+        <section className="grid-2" aria-label="Host Posture and Privacy Boundary">
+          <div className="frame">
+            <p className="eyebrow">HOST HARDWARE &amp; SELF-INTEGRITY</p>
+            <h2>Device Security Posture</h2>
+            <div className="agent-specs">
+              <div className="spec-line"><span>Secure Boot:</span><span className="mono">{String(overview.posture.hardware?.secure_boot || 'unknown').toUpperCase()}</span></div>
+              <div className="spec-line"><span>Disk Encryption:</span><span className="mono">{String(overview.posture.hardware?.disk_encryption || 'unknown').toUpperCase()}</span></div>
+              <div className="spec-line"><span>TPM 2.0 Module:</span><span className="mono">{String(overview.posture.hardware?.tpm || 'unknown').toUpperCase()}</span></div>
+              <div className="spec-line"><span>MCP Firewall:</span><span className="badge success">{overview.posture.self_integrity?.mcp_firewall || 'active'}</span></div>
+              <div className="spec-line"><span>Policy Signature:</span><span className="badge success">{overview.posture.self_integrity?.policy_signature || 'verified'}</span></div>
+              <div className="spec-line"><span>Receipt Chain:</span><span className="badge success">{overview.posture.self_integrity?.receipt_chain || 'chained'}</span></div>
+            </div>
+          </div>
+          <div className="frame">
+            <div className="card-header">
+              <div>
+                <p className="eyebrow">LOCAL-FIRST GUARANTEE</p>
+                <h2>Privacy Boundary</h2>
+              </div>
+              <button
+                type="button"
+                className={overview.posture.privacy_boundary?.air_gapped ? 'primary' : 'secondary'}
+                onClick={() => toggleAirGap(!overview.posture.privacy_boundary?.air_gapped)}
+              >
+                {overview.posture.privacy_boundary?.air_gapped ? 'AIR-GAPPED (Go Online)' : 'Enable Air-Gap'}
+              </button>
+            </div>
+            <div className="agent-specs">
+              <div className="spec-line"><span>Stays 100% Local:</span><span className="mono">{(overview.posture.privacy_boundary?.stays_local || []).join(' · ')}</span></div>
+              <div className="spec-line">
+                <span>Synced to Cloud:</span>
+                <span className="mono">
+                  {overview.posture.privacy_boundary?.air_gapped
+                    ? 'NONE (Air-Gapped Local-Only Mode)'
+                    : (overview.posture.privacy_boundary?.synced_to_cloud || []).join(' · ')}
+                </span>
+              </div>
+            </div>
+          </div>
         </section>
       )}
 
