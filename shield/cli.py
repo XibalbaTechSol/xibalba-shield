@@ -1288,6 +1288,88 @@ def _entitlement_fetch(args: argparse.Namespace) -> int:
     return run(fetch, once=args.once, interval=args.interval)
 
 
+def _cockpit(args: argparse.Namespace) -> int:
+    """Launch the loopback-only Small Local Console (unified device-app UI)."""
+    import socket as _socket
+
+    from integrity_sdk.did import Keypair
+
+    from .local_api import LocalCockpitState, create_local_cockpit_server
+
+    device_id = args.device_id or _socket.gethostname()
+    keypair = Keypair.generate(suite=args.crypto_suite)
+    state = LocalCockpitState(
+        device_id=device_id,
+        device_keypair=keypair,
+        enforcement_mode=args.mode,
+        cloud_console_url=args.cloud_url,
+    )
+    server, _token = create_local_cockpit_server(
+        state,
+        host=args.host,
+        port=args.port,
+        token_path=args.token_file,
+        ui_dist_dir=args.ui_dist_dir,
+    )
+    actual_port = server.server_address[1]
+    print(f"Xibalba Shield Local Cockpit listening on http://{args.host}:{actual_port}/", flush=True)
+    if args.token_file:
+        print(f"Bearer token written (0600) to {args.token_file}", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+    return 0
+
+
+def _mcp_proxy(args: argparse.Namespace) -> int:
+    """Wrap a downstream stdio MCP server with local policy gating and secret scrubbing."""
+    import subprocess as _subprocess
+
+    from .mcp_proxy import DEFAULT_DENIED_TOOLS, MCPProxy, run_stdio_mcp_proxy
+
+    cmd = list(args.command or [])
+    if cmd and cmd[0] == "--":
+        cmd = cmd[1:]
+    if not cmd:
+        print("error: provide a downstream MCP server command after --", file=sys.stderr)
+        return 2
+
+    denied = set(DEFAULT_DENIED_TOOLS) | set(args.deny or [])
+    hitl = set(args.hitl or [])
+    proxy = MCPProxy(
+        device_id=args.device_id,
+        denied_tools=denied,
+        hitl_tools=hitl,
+        scrub_responses=not args.no_scrub,
+    )
+    proc = _subprocess.Popen(
+        cmd,
+        stdin=_subprocess.PIPE,
+        stdout=_subprocess.PIPE,
+        text=True,
+        bufsize=1,
+    )
+    assert proc.stdin is not None and proc.stdout is not None
+    try:
+        run_stdio_mcp_proxy(
+            proxy,
+            client_in=sys.stdin,
+            client_out=sys.stdout,
+            server_in=proc.stdin,
+            server_out=proc.stdout,
+        )
+    finally:
+        try:
+            proc.stdin.close()
+        except Exception:
+            pass
+        proc.wait(timeout=5)
+    return int(proc.returncode or 0)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="shield")
     parser.add_argument(
@@ -1666,6 +1748,25 @@ def main(argv: list[str] | None = None) -> int:
     p_install.add_argument("--loopback-port", type=int, default=8436, help="local loopback port for approval redirect")
     p_install.add_argument("--no-pair", action="store_true", help="initialize local directories without pairing")
     p_install.set_defaults(func=_install)
+
+    p_cockpit = sub.add_parser("cockpit", help="run the loopback-only Small Local Console (unified device-app UI)")
+    p_cockpit.add_argument("--host", default="127.0.0.1", help="loopback bind host (default: 127.0.0.1)")
+    p_cockpit.add_argument("--port", type=int, default=8788, help="loopback bind port (default: 8788)")
+    p_cockpit.add_argument("--device-id", default=None, help="device identifier (default: hostname)")
+    p_cockpit.add_argument("--mode", choices=["enforce", "observe", "quarantine"], default="enforce")
+    p_cockpit.add_argument("--cloud-url", default="https://shield.xibalba.solutions", help="Cloud Fleet Console URL")
+    p_cockpit.add_argument("--crypto-suite", default="ed25519", help="A2A signing suite (ed25519 or hybrid-ed25519-ml-dsa-65)")
+    p_cockpit.add_argument("--token-file", type=Path, default=None, help="optional 0600 file to persist bearer token")
+    p_cockpit.add_argument("--ui-dist-dir", type=Path, default=None, help="optional path to built device-app/dist")
+    p_cockpit.set_defaults(func=_cockpit)
+
+    p_mcp = sub.add_parser("mcp-proxy", help="wrap a local stdio MCP server with Shield policy gating and secret scrubbing")
+    p_mcp.add_argument("--device-id", default="local-device", help="local device identifier")
+    p_mcp.add_argument("--deny", action="append", default=[], help="tool name to deny locally (repeatable)")
+    p_mcp.add_argument("--hitl", action="append", default=[], help="tool name requiring local HITL approval (repeatable)")
+    p_mcp.add_argument("--no-scrub", action="store_true", help="disable secret/PII scrubbing on downstream responses")
+    p_mcp.add_argument("command", nargs=argparse.REMAINDER, help="downstream MCP server command (after --)")
+    p_mcp.set_defaults(func=_mcp_proxy)
 
     args = parser.parse_args(argv)
     return args.func(args)
