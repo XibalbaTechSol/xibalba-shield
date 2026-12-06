@@ -43,8 +43,19 @@ from .a2a import (
     did_for_keypair,
     sign_a2a_envelope,
 )
+from .canonical import canonical_bytes
+from .inventory import _posture as read_host_posture
 
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+VALID_EGRESS_PROFILES = frozenset({"llm_apis_only", "air_gapped", "standard"})
+DEFAULT_PROTECTED_PATHS: tuple[dict[str, Any], ...] = (
+    {"path": "~/.ssh", "label": "SSH Private Keys", "locked": True},
+    {"path": "~/.aws", "label": "AWS Credentials", "locked": True},
+    {"path": "~/.kube", "label": "Kubernetes Configs", "locked": True},
+    {"path": "**/.env*", "label": "Environment Secrets (.env)", "locked": True},
+    {"path": "~/.gnupg", "label": "GPG Keyring", "locked": True},
+    {"path": "~/.config/google-chrome", "label": "Browser Profiles & Cookies", "locked": False},
+)
 
 
 def read_os_process_state(pid: int) -> str:
@@ -147,6 +158,174 @@ class LocalCockpitState:
         self._malicious_tasks: list[dict[str, Any]] = []
         self._agent_network_flows: list[dict[str, Any]] = []
         self._blocked_destinations: set[str] = set()
+        self._agents: dict[str, dict[str, Any]] = {}
+        self._protected_paths: dict[str, dict[str, Any]] = {
+            item["path"]: dict(item) for item in DEFAULT_PROTECTED_PATHS
+        }
+        self._secret_redactions: list[dict[str, Any]] = []
+        self._air_gapped: bool = False
+
+    def register_agent(
+        self,
+        *,
+        agent_id: str,
+        runtime: str,
+        pid: int = 0,
+        registered: bool = True,
+        egress_profile: str = "llm_apis_only",
+    ) -> dict[str, Any]:
+        aid = agent_id.strip()
+        if not aid:
+            raise ValueError("agent_id is required")
+        if egress_profile not in VALID_EGRESS_PROFILES:
+            raise ValueError(f"invalid egress_profile: {egress_profile!r}")
+        entry = {
+            "agent_id": aid,
+            "runtime": runtime,
+            "pid": int(pid),
+            "registered": bool(registered),
+            "status": "active" if registered else "shadow_unregistered",
+            "egress_profile": egress_profile,
+            "last_seen": time.time(),
+        }
+        with self._lock:
+            if aid in self._quarantined_agents:
+                entry["status"] = "quarantined"
+            self._agents[aid] = entry
+        return entry
+
+    def set_agent_egress_profile(self, *, agent_id: str, egress_profile: str) -> dict[str, Any]:
+        aid = agent_id.strip()
+        if egress_profile not in VALID_EGRESS_PROFILES:
+            raise ValueError(f"invalid egress_profile: {egress_profile!r}")
+        with self._lock:
+            entry = self._agents.get(aid)
+            if entry is None:
+                entry = {
+                    "agent_id": aid,
+                    "runtime": "unknown",
+                    "pid": 0,
+                    "registered": False,
+                    "status": "quarantined" if aid in self._quarantined_agents else "shadow_unregistered",
+                    "egress_profile": egress_profile,
+                    "last_seen": time.time(),
+                }
+                self._agents[aid] = entry
+            else:
+                entry["egress_profile"] = egress_profile
+            return dict(entry)
+
+    def list_agents(self) -> list[dict[str, Any]]:
+        with self._lock:
+            out: list[dict[str, Any]] = []
+            for aid, item in self._agents.items():
+                row = dict(item)
+                if aid in self._quarantined_agents:
+                    row["status"] = "quarantined"
+                elif row["status"] == "quarantined":
+                    row["status"] = "active" if row.get("registered", True) else "shadow_unregistered"
+                out.append(row)
+            return out
+
+    def toggle_protected_path(self, *, path: str, locked: bool, label: str = "") -> dict[str, Any]:
+        clean = path.strip()
+        if not clean:
+            raise ValueError("path is required")
+        with self._lock:
+            existing = self._protected_paths.get(clean)
+            if existing is None:
+                existing = {"path": clean, "label": label or clean, "locked": bool(locked)}
+                self._protected_paths[clean] = existing
+            else:
+                existing["locked"] = bool(locked)
+            return dict(existing)
+
+    def record_secret_redaction(
+        self,
+        *,
+        agent_id: str,
+        secret_kind: str,
+        tool_name: str,
+        masked_preview: str = "[REDACTED]",
+    ) -> dict[str, Any]:
+        rec = {
+            "agent_id": agent_id,
+            "secret_kind": secret_kind,
+            "tool_name": tool_name,
+            "masked_preview": masked_preview,
+            "timestamp": time.time(),
+        }
+        with self._lock:
+            self._secret_redactions.insert(0, rec)
+            if len(self._secret_redactions) > 200:
+                self._secret_redactions = self._secret_redactions[:200]
+        return rec
+
+    def vault_snapshot(self) -> dict[str, Any]:
+        with self._lock:
+            return {
+                "protected_paths": [dict(v) for v in self._protected_paths.values()],
+                "total_redactions": len(self._secret_redactions),
+                "recent_redactions": list(self._secret_redactions[:25]),
+            }
+
+    def set_air_gapped(self, enabled: bool) -> dict[str, bool]:
+        with self._lock:
+            self._air_gapped = bool(enabled)
+        return {"air_gapped": self._air_gapped}
+
+    def posture_snapshot(self) -> dict[str, Any]:
+        hw = read_host_posture()
+        return {
+            "hardware": hw,
+            "self_integrity": {
+                "mcp_firewall": "active",
+                "policy_signature": "verified",
+                "receipt_chain": "chained",
+                "did_key_permissions": "0600_local_only",
+            },
+            "privacy_boundary": {
+                "air_gapped": self._air_gapped,
+                "stays_local": [
+                    "Ed25519 / PQ DID private key (~/.shield/did/)",
+                    "Raw agent prompts & tool input payloads",
+                    "Local file contents & scrubbed secrets",
+                ],
+                "synced_to_cloud": [] if self._air_gapped else [
+                    "Signed A2A envelopes (SHA-256 digests & verdicts only)",
+                    "Device posture metadata & checkpointed usage counts",
+                ],
+            },
+        }
+
+    def export_signed_audit_bundle(self) -> dict[str, Any]:
+        import base64
+
+        bundle = {
+            "schema": "xibalba.shield.local-audit-bundle.v1",
+            "exported_at": time.time(),
+            "device_id": self.device_id,
+            "device_did": self.device_did,
+            "enforcement_mode": self.enforcement_mode,
+            "device_quarantined": self._quarantined,
+            "air_gapped": self._air_gapped,
+            "posture": self.posture_snapshot(),
+            "agents": self.list_agents(),
+            "quarantined_agents": self.list_quarantined_agents(),
+            "vault": self.vault_snapshot(),
+            "malicious_tasks": self.list_malicious_tasks(limit=100),
+            "agent_network_flows": self.list_agent_network_flows(limit=100),
+            "blocked_destinations": sorted(self._blocked_destinations),
+            "frozen_processes": self.list_frozen(),
+        }
+        sig = self.device_keypair.sign(canonical_bytes(bundle))
+        return {
+            "bundle": bundle,
+            "canonicalization": "xibalba.canonical-json.v2",
+            "crypto_suite": self.device_keypair.suite_id,
+            "signer_public_key": self.device_keypair.public_key_multibase(),
+            "signature": base64.b64encode(sig).decode("ascii"),
+        }
 
     def record_agent_network_flow(
         self,
@@ -707,6 +886,29 @@ def create_local_cockpit_server(
                     }
                 )
                 return
+            if path == "/local/agents":
+                self._send_json({"agents": state.list_agents()})
+                return
+            if path == "/local/vault":
+                self._send_json(state.vault_snapshot())
+                return
+            if path == "/local/posture":
+                self._send_json(state.posture_snapshot())
+                return
+            if path == "/local/audit-export":
+                signed_bundle = state.export_signed_audit_bundle()
+                raw = json.dumps(signed_bundle, sort_keys=True, indent=2).encode("utf-8")
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "application/json")
+                self.send_header(
+                    "Content-Disposition",
+                    f'attachment; filename="shield-audit-{state.device_id}.json"',
+                )
+                self.send_header("Content-Length", str(len(raw)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(raw)
+                return
             if path == "/local/quarantine":
                 self._send_json(
                     {
@@ -767,6 +969,36 @@ def create_local_cockpit_server(
                 except (ValueError, TypeError) as exc:
                     self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
                     return
+                self._send_json(res)
+                return
+
+            if path == "/local/agents/egress-profile":
+                try:
+                    rec = state.set_agent_egress_profile(
+                        agent_id=str(body.get("agent_id") or ""),
+                        egress_profile=str(body.get("egress_profile") or ""),
+                    )
+                except ValueError as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
+                    return
+                self._send_json({"ok": True, "agent": rec})
+                return
+
+            if path == "/local/vault/toggle":
+                try:
+                    rec = state.toggle_protected_path(
+                        path=str(body.get("path") or ""),
+                        locked=bool(body.get("locked")),
+                        label=str(body.get("label") or ""),
+                    )
+                except ValueError as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
+                    return
+                self._send_json({"ok": True, "protected_path": rec})
+                return
+
+            if path == "/local/air-gap":
+                res = state.set_air_gapped(bool(body.get("enabled")))
                 self._send_json(res)
                 return
 

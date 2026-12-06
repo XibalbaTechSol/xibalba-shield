@@ -235,6 +235,45 @@ def test_local_cockpit_offline_break_glass_hitl_and_kill_switches(tmp_path):
         assert blk["ok"] is True and blk["broker_applied"] is True
         assert broker.blocked_flows == [("198.51.100.42", 4444)]
         assert state.list_agent_network_flows()[0]["verdict"] == "BLOCKED"
+
+        # 9. Active agents roster, protected paths vault, posture, air-gap, and signed audit export
+        state.register_agent(agent_id="claude-worker-2", runtime="claude-code", pid=4242, registered=True)
+        state.record_secret_redaction(agent_id="claude-worker-2", secret_kind="AWS_KEY", tool_name="read_env")
+        eg_req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/local/agents/egress-profile",
+            data=json.dumps({"agent_id": "claude-worker-2", "egress_profile": "air_gapped"}).encode("utf-8"),
+            headers=auth_headers,
+            method="POST",
+        )
+        with urllib.request.urlopen(eg_req, timeout=5) as resp:
+            assert json.loads(resp.read().decode("utf-8"))["agent"]["egress_profile"] == "air_gapped"
+
+        vt_req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/local/vault/toggle",
+            data=json.dumps({"path": "~/.config/google-chrome", "locked": True}).encode("utf-8"),
+            headers=auth_headers,
+            method="POST",
+        )
+        with urllib.request.urlopen(vt_req, timeout=5) as resp:
+            assert json.loads(resp.read().decode("utf-8"))["protected_path"]["locked"] is True
+
+        ag_req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/local/air-gap",
+            data=json.dumps({"enabled": True}).encode("utf-8"),
+            headers=auth_headers,
+            method="POST",
+        )
+        with urllib.request.urlopen(ag_req, timeout=5) as resp:
+            assert json.loads(resp.read().decode("utf-8"))["air_gapped"] is True
+
+        exp_req = urllib.request.Request(f"http://127.0.0.1:{port}/local/audit-export", headers=auth_headers)
+        with urllib.request.urlopen(exp_req, timeout=5) as resp:
+            exported = json.loads(resp.read().decode("utf-8"))
+        assert exported["bundle"]["schema"] == "xibalba.shield.local-audit-bundle.v1"
+        assert exported["bundle"]["air_gapped"] is True
+        assert exported["bundle"]["vault"]["total_redactions"] == 1
+        assert exported["signer_public_key"] == kp.public_key_multibase()
+        assert len(exported["signature"]) > 20
     finally:
         server.shutdown()
         server.server_close()
