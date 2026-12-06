@@ -47,6 +47,56 @@ export function App() {
     }
   }
 
+  const toggleKillSwitch = async (key, nextVal) => {
+    if (!bridge?.setKillSwitch) return
+    try {
+      await bridge.setKillSwitch({ [key]: nextVal })
+      await refresh()
+    } catch (e) {
+      setError(typeof e === 'string' ? e : e?.message || String(e))
+    }
+  }
+
+  const decideHitl = async (requestId, decision) => {
+    if (!bridge?.hitlDecide) return
+    try {
+      await bridge.hitlDecide(requestId, decision, 'local-operator')
+      await refresh()
+    } catch (e) {
+      setError(typeof e === 'string' ? e : e?.message || String(e))
+    }
+  }
+
+  const changeProtectionMode = async (mode) => {
+    if (!bridge?.setProtectionMode) return
+    try {
+      await bridge.setProtectionMode(mode)
+      await refresh()
+    } catch (e) {
+      setError(typeof e === 'string' ? e : e?.message || String(e))
+    }
+  }
+
+  const quarantineAgent = async (agentId, reason) => {
+    if (!bridge?.quarantineAgent) return
+    try {
+      await bridge.quarantineAgent(agentId, reason)
+      await refresh()
+    } catch (e) {
+      setError(typeof e === 'string' ? e : e?.message || String(e))
+    }
+  }
+
+  const releaseAgent = async (agentId) => {
+    if (!bridge?.releaseAgentQuarantine) return
+    try {
+      await bridge.releaseAgentQuarantine(agentId)
+      await refresh()
+    } catch (e) {
+      setError(typeof e === 'string' ? e : e?.message || String(e))
+    }
+  }
+
   if (!bridge) {
     return (
       <main className="device">
@@ -78,7 +128,11 @@ export function App() {
           </p>
         </div>
         <div className="header-actions">
-          {info?.backend_url && <span className="badge success">Control Plane: Paired</span>}
+          {info?.backend_url && (
+            <a className="badge success" href={info.backend_url} target="_blank" rel="noopener noreferrer">
+              Control Plane: Paired ↗
+            </a>
+          )}
           <button type="button" className="secondary" onClick={refresh}>Refresh</button>
         </div>
       </header>
@@ -250,6 +304,152 @@ export function App() {
             </div>
           </section>
         </>
+      )}
+
+      {overview?.protection && (
+        <section className="frame" aria-label="Device Protection and Quarantine">
+          <div className="card-header">
+            <div>
+              <p className="eyebrow">DEVICE PROTECTION &amp; QUARANTINE</p>
+              <h2>
+                {overview.protection.device_quarantined
+                  ? 'DEVICE QUARANTINED — All new agent execution locked'
+                  : `Protection Mode: ${String(overview.protection.mode || 'enforce').toUpperCase()}`}
+              </h2>
+            </div>
+            <div className="actions">
+              <button
+                type="button"
+                className={overview.protection.mode === 'enforce' ? 'primary' : 'secondary'}
+                onClick={() => changeProtectionMode('enforce')}
+              >
+                Enforce
+              </button>
+              <button
+                type="button"
+                className={overview.protection.mode === 'observe' ? 'primary' : 'secondary'}
+                onClick={() => changeProtectionMode('observe')}
+              >
+                Observe
+              </button>
+              <button
+                type="button"
+                className={overview.protection.device_quarantined ? 'primary' : 'secondary'}
+                onClick={() => changeProtectionMode(overview.protection.device_quarantined ? 'enforce' : 'quarantine')}
+              >
+                {overview.protection.device_quarantined ? 'Release Quarantine' : 'Quarantine Device'}
+              </button>
+            </div>
+          </div>
+          {overview.protection.quarantined_agents?.length > 0 && (
+            <div className="agent-specs" style={{ marginTop: 12 }}>
+              {overview.protection.quarantined_agents.map((qa) => (
+                <div className="spec-line" key={qa.agent_id}>
+                  <span className="mono">QUARANTINED AGENT: {qa.agent_id} ({qa.reason})</span>
+                  <button type="button" className="secondary" onClick={() => releaseAgent(qa.agent_id)}>
+                    Release Agent
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {overview?.malicious_tasks && (
+        <section className="frame" aria-labelledby="malicious-title">
+          <h2 id="malicious-title">Malicious &amp; Blocked Agent Tasks</h2>
+          {overview.malicious_tasks.length === 0 ? (
+            <p className="empty">No malicious or blocked agent tasks recorded.</p>
+          ) : (
+            <table>
+              <thead>
+                <tr>
+                  <th>Agent</th>
+                  <th>Tool</th>
+                  <th>Severity</th>
+                  <th>Action</th>
+                  <th>Reason</th>
+                  <th><span className="sr">Quarantine</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {overview.malicious_tasks.map((t) => (
+                  <tr key={t.task_id}>
+                    <td className="mono">{t.agent_id}</td>
+                    <td className="mono">{t.tool_name}</td>
+                    <td><span className="badge warning">{t.severity}</span></td>
+                    <td><span className="action deny">{t.action_taken}</span></td>
+                    <td>{t.reason}</td>
+                    <td className="actions">
+                      <button
+                        type="button"
+                        className="secondary"
+                        onClick={() => quarantineAgent(t.agent_id, `${t.tool_name}: ${t.reason}`)}
+                      >
+                        Quarantine Agent
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </section>
+      )}
+
+      {(overview?.kill_switches || overview?.hitl_pending) && (
+        <section className="grid-2" aria-label="A2A Kill Switches and Local HITL">
+          <div className="frame">
+            <h2>A2A Kill Switches (Offline-Safe)</h2>
+            <div className="agent-specs">
+              <div className="spec-line">
+                <span>A2A Outbox Pending:</span>
+                <span className="mono">{overview?.a2a?.outbox_pending ?? 0}</span>
+              </div>
+              <div className="spec-line">
+                <span>Tier 3 Autonomous Release:</span>
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={!bridge?.setKillSwitch}
+                  onClick={() => toggleKillSwitch('tier3_disabled', !overview.kill_switches?.tier3_disabled)}
+                >
+                  {overview.kill_switches?.tier3_disabled ? 'DISABLED (Re-enable)' : 'ACTIVE (Kill)'}
+                </button>
+              </div>
+              <div className="spec-line">
+                <span>Remote A2A Commands:</span>
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={!bridge?.setKillSwitch}
+                  onClick={() => toggleKillSwitch('remote_commands_disabled', !overview.kill_switches?.remote_commands_disabled)}
+                >
+                  {overview.kill_switches?.remote_commands_disabled ? 'DISABLED (Re-enable)' : 'ACTIVE (Kill)'}
+                </button>
+              </div>
+            </div>
+          </div>
+          <div className="frame">
+            <h2>Pending Local HITL Approvals</h2>
+            {(!overview.hitl_pending || overview.hitl_pending.length === 0) ? (
+              <p className="empty">No pending approvals.</p>
+            ) : (
+              <div className="agent-specs">
+                {overview.hitl_pending.map((h) => (
+                  <div className="spec-line" key={h.request_id}>
+                    <span className="mono">{h.tool_name} · {h.reason}</span>
+                    <span className="actions">
+                      <button type="button" className="primary" onClick={() => decideHitl(h.request_id, 'approve')}>Approve</button>
+                      <button type="button" className="secondary" onClick={() => decideHitl(h.request_id, 'deny')}>Deny</button>
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
       )}
 
       <section className="frame" aria-labelledby="frozen-title">

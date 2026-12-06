@@ -28,7 +28,12 @@ function createLoopbackBridge(cfg) {
   return {
     transport: 'loopback',
     overview: async () => {
-      const [status, frozen] = await Promise.all([req('/local/status'), req('/local/frozen')])
+      const [status, frozen, hitl, malicious] = await Promise.all([
+        req('/local/status'),
+        req('/local/frozen'),
+        req('/local/hitl/pending'),
+        req('/local/malicious-tasks'),
+      ])
       return {
         device_info: {
           device_id: status.device_id,
@@ -36,9 +41,29 @@ function createLoopbackBridge(cfg) {
           endpoint_identity: status.device_id,
           device_role: status.enforcement_mode,
           backend_url: status.cloud_console_url,
+          tenant_id: status.tenant_id || 'local-sovereign',
+          network: {
+            loopback_port: Number(window.location.port) || 8788,
+            egress_confined: true,
+            cloud_egress_url: '/api/a2a/messages',
+          },
         },
         status,
-        frozen: frozen.frozen || [],
+        protection: {
+          mode: status.enforcement_mode,
+          device_quarantined: Boolean(status.device_quarantined),
+          quarantined_agents: status.quarantined_agents || [],
+        },
+        kill_switches: status.kill_switches || {},
+        a2a: status.a2a || {},
+        hitl_pending: hitl.pending || [],
+        malicious_tasks: malicious.tasks || [],
+        frozen: (frozen.frozen || []).map((f) => ({
+          ...f,
+          since: f.since || (f.recorded_at ? new Date(f.recorded_at * 1000).toISOString() : '—'),
+        })),
+        recent_decisions: [],
+        notes: [],
       }
     },
     resume: (pid) => req(`/local/frozen/${encodeURIComponent(pid)}/resume`, { method: 'POST', body: '{}' }),
@@ -50,6 +75,12 @@ function createLoopbackBridge(cfg) {
       }),
     setKillSwitch: (payload) =>
       req('/local/kill-switch', { method: 'POST', body: JSON.stringify(payload) }),
+    setProtectionMode: (mode, reason = 'operator_console') =>
+      req('/local/protection-mode', { method: 'POST', body: JSON.stringify({ mode, reason }) }),
+    quarantineAgent: (agentId, reason = 'malicious_task_detected') =>
+      req('/local/quarantine/agent', { method: 'POST', body: JSON.stringify({ agent_id: agentId, reason }) }),
+    releaseAgentQuarantine: (agentId) =>
+      req('/local/quarantine/release', { method: 'POST', body: JSON.stringify({ agent_id: agentId }) }),
   }
 }
 
