@@ -59,40 +59,213 @@ DEFAULT_PROTECTED_PATHS: tuple[dict[str, Any], ...] = (
 )
 
 
+_HOST_IO_DELTA_LOCK = threading.Lock()
+_HOST_IO_LAST: dict[str, float] = {}
+
+
+def _read_linux_tcp_states() -> tuple[int, int, int]:
+    estab = listen = wait = 0
+    for tcp_file in ("/proc/net/tcp", "/proc/net/tcp6"):
+        p = Path(tcp_file)
+        if not p.exists():
+            continue
+        try:
+            for line in p.read_text(encoding="utf-8", errors="ignore").splitlines()[1:]:
+                cols = line.split()
+                if len(cols) >= 4:
+                    st = cols[3].upper()
+                    if st == "01":
+                        estab += 1
+                    elif st == "0A":
+                        listen += 1
+                    elif st in {"06", "08"}:
+                        wait += 1
+        except OSError:
+            pass
+    return estab, listen, wait
+
+
+def _read_linux_hwmon_temps() -> tuple[float, float]:
+    cpu_t = gpu_t = fallback_t = 0.0
+    hwmon = Path("/sys/class/hwmon")
+    if hwmon.is_dir():
+        try:
+            for entry in hwmon.iterdir():
+                name_p = entry / "name"
+                temp_p = entry / "temp1_input"
+                if not temp_p.exists():
+                    continue
+                name = name_p.read_text(encoding="utf-8", errors="ignore").strip().lower() if name_p.exists() else ""
+                milli = float(temp_p.read_text(encoding="utf-8", errors="ignore").strip() or 0.0)
+                if milli <= 0:
+                    continue
+                deg = round(milli / 1000.0, 1)
+                if any(k in name for k in ("k10temp", "coretemp", "zenpower", "cpu", "pkg")):
+                    cpu_t = deg
+                elif any(k in name for k in ("amdgpu", "nouveau", "gpu")):
+                    gpu_t = deg
+                elif fallback_t == 0.0:
+                    fallback_t = deg
+        except (OSError, ValueError):
+            pass
+    return (cpu_t or fallback_t), gpu_t
+
+
 def sample_host_resources() -> dict[str, float | int]:
-    """Read real host CPU %, RAM %, used/total GiB, core count, and Shield RSS MB."""
+    """Read comprehensive real-time PC telemetry across CPU, RAM/Swap, Load, Net I/O, Disk I/O, TCP states, Thermals, and Scheduler."""
+    cores = int(os.cpu_count() or 1)
+    load_1m = load_5m = load_15m = 0.0
+    try:
+        l1, l5, l15 = os.getloadavg()
+        load_1m, load_5m, load_15m = round(l1, 2), round(l5, 2), round(l15, 2)
+    except OSError:
+        pass
+
+    threads_total = 0
+    la_path = Path("/proc/loadavg")
+    if la_path.exists():
+        try:
+            parts = la_path.read_text(encoding="utf-8", errors="ignore").split()
+            if len(parts) >= 4 and "/" in parts[3]:
+                threads_total = int(parts[3].split("/", 1)[1])
+        except (OSError, ValueError):
+            pass
+
+    tcp_estab, tcp_listen, tcp_wait = _read_linux_tcp_states()
+    cpu_temp_c, gpu_temp_c = _read_linux_hwmon_temps()
+
     try:
         import psutil  # type: ignore[import-not-found]
 
         cpu_pct = round(float(psutil.cpu_percent(interval=None)), 1)
+        cpu_ghz = 0.0
+        try:
+            freq = psutil.cpu_freq()
+            if freq and freq.current:
+                cpu_ghz = round(float(freq.current) / 1000.0, 2)
+        except Exception:
+            pass
+
         vm = psutil.virtual_memory()
         ram_pct = round(float(vm.percent), 1)
         ram_total_gb = round(vm.total / (1024 ** 3), 1)
         ram_used_gb = round((vm.total - vm.available) / (1024 ** 3), 1)
+
+        sw = psutil.swap_memory()
+        swap_pct = round(float(sw.percent), 1)
+        swap_total_gb = round(sw.total / (1024 ** 3), 1)
+        swap_used_gb = round(sw.used / (1024 ** 3), 1)
+
         shield_rss_mb = round(psutil.Process(os.getpid()).memory_info().rss / (1024 ** 2), 1)
-        cores = int(os.cpu_count() or 1)
+
+        net_rx_bytes = net_tx_bytes = 0
+        try:
+            for iface, nic in psutil.net_io_counters(pernic=True).items():
+                if iface == "lo":
+                    continue
+                net_rx_bytes += int(nic.bytes_recv)
+                net_tx_bytes += int(nic.bytes_sent)
+        except Exception:
+            pass
+
+        disk_read_bytes = disk_write_bytes = 0
+        try:
+            dio = psutil.disk_io_counters()
+            if dio:
+                disk_read_bytes = int(dio.read_bytes)
+                disk_write_bytes = int(dio.write_bytes)
+        except Exception:
+            pass
+
+        ctxt_count = intr_count = 0
+        try:
+            cs = psutil.cpu_stats()
+            ctxt_count = int(cs.ctx_switches)
+            intr_count = int(cs.interrupts)
+        except Exception:
+            pass
+
+        now_mono = time.monotonic()
+        net_rx_kbps = net_tx_kbps = disk_read_kbps = disk_write_kbps = ctxt_kps = intr_kps = 0.0
+        with _HOST_IO_DELTA_LOCK:
+            if _HOST_IO_LAST:
+                dt = max(0.05, now_mono - _HOST_IO_LAST.get("at", now_mono))
+                net_rx_kbps = round(max(0.0, net_rx_bytes - _HOST_IO_LAST.get("net_rx", net_rx_bytes)) / 1024.0 / dt, 1)
+                net_tx_kbps = round(max(0.0, net_tx_bytes - _HOST_IO_LAST.get("net_tx", net_tx_bytes)) / 1024.0 / dt, 1)
+                disk_read_kbps = round(max(0.0, disk_read_bytes - _HOST_IO_LAST.get("disk_r", disk_read_bytes)) / 1024.0 / dt, 1)
+                disk_write_kbps = round(max(0.0, disk_write_bytes - _HOST_IO_LAST.get("disk_w", disk_write_bytes)) / 1024.0 / dt, 1)
+                ctxt_kps = round(max(0.0, ctxt_count - _HOST_IO_LAST.get("ctxt", ctxt_count)) / 1000.0 / dt, 1)
+                intr_kps = round(max(0.0, intr_count - _HOST_IO_LAST.get("intr", intr_count)) / 1000.0 / dt, 1)
+            _HOST_IO_LAST.update(
+                {
+                    "at": now_mono,
+                    "net_rx": float(net_rx_bytes),
+                    "net_tx": float(net_tx_bytes),
+                    "disk_r": float(disk_read_bytes),
+                    "disk_w": float(disk_write_bytes),
+                    "ctxt": float(ctxt_count),
+                    "intr": float(intr_count),
+                }
+            )
+
         return {
             "cpu_pct": cpu_pct,
+            "cpu_cores": cores,
+            "cpu_ghz": cpu_ghz,
             "ram_pct": ram_pct,
             "ram_used_gb": ram_used_gb,
             "ram_total_gb": ram_total_gb,
-            "cpu_cores": cores,
+            "swap_pct": swap_pct,
+            "swap_used_gb": swap_used_gb,
+            "swap_total_gb": swap_total_gb,
+            "load_1m": load_1m,
+            "load_5m": load_5m,
+            "load_15m": load_15m,
+            "threads_total": threads_total,
+            "net_rx_kbps": net_rx_kbps,
+            "net_tx_kbps": net_tx_kbps,
+            "net_rx_total_mb": round(net_rx_bytes / (1024 ** 2), 1),
+            "net_tx_total_mb": round(net_tx_bytes / (1024 ** 2), 1),
+            "disk_read_kbps": disk_read_kbps,
+            "disk_write_kbps": disk_write_kbps,
+            "tcp_established": tcp_estab,
+            "tcp_listen": tcp_listen,
+            "tcp_time_wait": tcp_wait,
+            "cpu_temp_c": cpu_temp_c,
+            "gpu_temp_c": gpu_temp_c,
+            "ctxt_kps": ctxt_kps,
+            "intr_kps": intr_kps,
             "shield_rss_mb": shield_rss_mb,
         }
     except Exception:
-        cores = int(os.cpu_count() or 1)
-        cpu_pct = 0.0
-        try:
-            load1 = os.getloadavg()[0]
-            cpu_pct = round(min(100.0, (load1 / max(1, cores)) * 100.0), 1)
-        except OSError:
-            pass
+        cpu_pct = round(min(100.0, (load_1m / max(1, cores)) * 100.0), 1)
         return {
             "cpu_pct": cpu_pct,
+            "cpu_cores": cores,
+            "cpu_ghz": 0.0,
             "ram_pct": 0.0,
             "ram_used_gb": 0.0,
             "ram_total_gb": 0.0,
-            "cpu_cores": cores,
+            "swap_pct": 0.0,
+            "swap_used_gb": 0.0,
+            "swap_total_gb": 0.0,
+            "load_1m": load_1m,
+            "load_5m": load_5m,
+            "load_15m": load_15m,
+            "threads_total": threads_total,
+            "net_rx_kbps": 0.0,
+            "net_tx_kbps": 0.0,
+            "net_rx_total_mb": 0.0,
+            "net_tx_total_mb": 0.0,
+            "disk_read_kbps": 0.0,
+            "disk_write_kbps": 0.0,
+            "tcp_established": tcp_estab,
+            "tcp_listen": tcp_listen,
+            "tcp_time_wait": tcp_wait,
+            "cpu_temp_c": cpu_temp_c,
+            "gpu_temp_c": gpu_temp_c,
+            "ctxt_kps": 0.0,
+            "intr_kps": 0.0,
             "shield_rss_mb": 0.0,
         }
 
@@ -217,9 +390,8 @@ class LocalCockpitState:
         initial_res = sample_host_resources()
         self._resource_buckets: list[dict[str, Any]] = [
             {
+                **initial_res,
                 "label": f"-{(11 - i) * 5}s" if i < 11 else "now",
-                "cpu_pct": float(initial_res["cpu_pct"]),
-                "ram_pct": float(initial_res["ram_pct"]),
             }
             for i in range(12)
         ]
@@ -230,15 +402,15 @@ class LocalCockpitState:
         label: str = "now",
         cpu_pct: float,
         ram_pct: float,
+        **extra: Any,
     ) -> None:
+        base = dict(self._resource_buckets[-1]) if self._resource_buckets else sample_host_resources()
+        base.update(extra)
+        base["label"] = label
+        base["cpu_pct"] = round(max(0.0, min(100.0, float(cpu_pct))), 1)
+        base["ram_pct"] = round(max(0.0, min(100.0, float(ram_pct))), 1)
         with self._lock:
-            self._resource_buckets.append(
-                {
-                    "label": label,
-                    "cpu_pct": round(max(0.0, min(100.0, float(cpu_pct))), 1),
-                    "ram_pct": round(max(0.0, min(100.0, float(ram_pct))), 1),
-                }
-            )
+            self._resource_buckets.append(base)
             if len(self._resource_buckets) > 12:
                 self._resource_buckets = self._resource_buckets[-12:]
 
@@ -250,9 +422,8 @@ class LocalCockpitState:
                     b["label"] = f"-{(len(self._resource_buckets) - i) * 5}s"
                 self._resource_buckets.append(
                     {
+                        **current,
                         "label": "now",
-                        "cpu_pct": float(current["cpu_pct"]),
-                        "ram_pct": float(current["ram_pct"]),
                     }
                 )
                 if len(self._resource_buckets) > 12:

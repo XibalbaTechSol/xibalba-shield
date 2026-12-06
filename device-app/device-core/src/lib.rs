@@ -526,77 +526,509 @@ pub fn load_device_info(home: Option<&str>) -> Option<DeviceInfo> {
     })
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, PartialEq, Default)]
 pub struct ResourceSample {
     pub cpu_pct: f64,
+    pub cpu_cores: u32,
+    pub cpu_ghz: f64,
     pub ram_pct: f64,
     pub ram_used_gb: f64,
     pub ram_total_gb: f64,
+    pub swap_pct: f64,
+    pub swap_used_gb: f64,
+    pub swap_total_gb: f64,
+    pub load_1m: f64,
+    pub load_5m: f64,
+    pub load_15m: f64,
+    pub threads_total: u64,
+    pub net_rx_kbps: f64,
+    pub net_tx_kbps: f64,
+    pub net_rx_total_mb: f64,
+    pub net_tx_total_mb: f64,
+    pub disk_read_kbps: f64,
+    pub disk_write_kbps: f64,
+    pub tcp_established: u64,
+    pub tcp_listen: u64,
+    pub tcp_time_wait: u64,
+    pub cpu_temp_c: f64,
+    pub gpu_temp_c: f64,
+    pub ctxt_kps: f64,
+    pub intr_kps: f64,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct ResourceBucket {
+    pub label: String,
+    #[serde(flatten)]
+    pub sample: ResourceSample,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct SystemResources {
     pub current: ResourceSample,
+    pub buckets: Vec<ResourceBucket>,
 }
 
-static LAST_CPU_TICKS: std::sync::Mutex<Option<(u64, u64)>> = std::sync::Mutex::new(None);
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct ActivityBucket {
+    pub label: String,
+    pub allowed: u64,
+    pub blocked: u64,
+    pub network_flows: u64,
+    pub redactions: u64,
+}
 
-/// Read real CPU % (delta from `<proc_root>/stat`) and RAM % (`<proc_root>/meminfo`).
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct ActivitySeries {
+    pub buckets: Vec<ActivityBucket>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct PortRow {
+    pub port: u16,
+    pub bind_address: String,
+    pub protocol: String,
+    pub exposure: String,
+    pub state: String,
+    pub pid: u32,
+    pub process_name: String,
+    pub suspicious: bool,
+    pub blocked: bool,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct PortsMonitor {
+    pub ports: Vec<PortRow>,
+    pub listening_count: usize,
+    pub exposed_count: usize,
+}
+
+struct TelemetryDeltaState {
+    proc_root: PathBuf,
+    at: std::time::Instant,
+    cpu_total: u64,
+    cpu_idle: u64,
+    ctxt: u64,
+    intr: u64,
+    net_rx_bytes: u64,
+    net_tx_bytes: u64,
+    disk_read_sectors: u64,
+    disk_write_sectors: u64,
+    buckets: Vec<ResourceSample>,
+}
+
+static TELEMETRY_STATE: std::sync::Mutex<Option<TelemetryDeltaState>> = std::sync::Mutex::new(None);
+
+fn round1(v: f64) -> f64 {
+    (v * 10.0).round() / 10.0
+}
+
+fn round2(v: f64) -> f64 {
+    (v * 100.0).round() / 100.0
+}
+
+fn read_hwmon_temps() -> (f64, f64) {
+    let hwmon_root = Path::new("/sys/class/hwmon");
+    let mut cpu_temp = 0.0_f64;
+    let mut gpu_temp = 0.0_f64;
+    let mut fallback_temp = 0.0_f64;
+    if let Ok(entries) = std::fs::read_dir(hwmon_root) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            let name = std::fs::read_to_string(p.join("name"))
+                .unwrap_or_default()
+                .trim()
+                .to_ascii_lowercase();
+            let milli = std::fs::read_to_string(p.join("temp1_input"))
+                .ok()
+                .and_then(|s| s.trim().parse::<f64>().ok())
+                .unwrap_or(0.0);
+            if milli <= 0.0 {
+                continue;
+            }
+            let c = round1(milli / 1000.0);
+            if name.contains("k10temp")
+                || name.contains("coretemp")
+                || name.contains("zenpower")
+                || name.contains("cpu")
+                || name.contains("pkg")
+            {
+                cpu_temp = c;
+            } else if name.contains("amdgpu") || name.contains("nouveau") || name.contains("gpu") {
+                gpu_temp = c;
+            } else if fallback_temp == 0.0 {
+                fallback_temp = c;
+            }
+        }
+    }
+    if cpu_temp == 0.0 {
+        cpu_temp = fallback_temp;
+    }
+    (cpu_temp, gpu_temp)
+}
+
+fn parse_proc_net_tcp_file(path: &Path, proto: &str, ports_out: &mut Vec<PortRow>) -> (u64, u64, u64) {
+    let mut estab = 0_u64;
+    let mut listen = 0_u64;
+    let mut wait = 0_u64;
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return (0, 0, 0);
+    };
+    for line in text.lines().skip(1) {
+        let cols: Vec<&str> = line.split_whitespace().collect();
+        if cols.len() < 4 {
+            continue;
+        }
+        let state_hex = cols[3];
+        match state_hex {
+            "01" => estab += 1,
+            "0A" | "0a" => {
+                listen += 1;
+                if let Some((addr_hex, port_hex)) = cols[1].split_once(':') {
+                    if let Ok(port) = u16::from_str_radix(port_hex, 16) {
+                        let bind_ip = if addr_hex.len() == 8 {
+                            if let Ok(raw) = u32::from_str_radix(addr_hex, 16) {
+                                let b = raw.to_le_bytes();
+                                format!("{}.{}.{}.{}", b[0], b[1], b[2], b[3])
+                            } else {
+                                addr_hex.to_string()
+                            }
+                        } else if addr_hex == "00000000000000000000000001000000"
+                            || addr_hex.ends_with("00000001")
+                        {
+                            "::1".to_string()
+                        } else {
+                            "::".to_string()
+                        };
+                        let is_loopback = bind_ip == "127.0.0.1" || bind_ip == "::1";
+                        let suspicious = matches!(port, 4444 | 1337 | 5555 | 6667 | 9001 | 31337);
+                        if !ports_out.iter().any(|r| r.port == port && r.bind_address == bind_ip) {
+                            ports_out.push(PortRow {
+                                port,
+                                bind_address: bind_ip,
+                                protocol: proto.to_string(),
+                                exposure: if is_loopback { "LOOPBACK".into() } else { "LAN_EXPOSED".into() },
+                                state: "LISTEN".into(),
+                                pid: 0,
+                                process_name: "host".into(),
+                                suspicious,
+                                blocked: false,
+                            });
+                        }
+                    }
+                }
+            }
+            "06" | "08" => wait += 1,
+            _ => {}
+        }
+    }
+    (estab, listen, wait)
+}
+
+pub fn read_ports_and_tcp_counts(proc_root: &Path) -> (PortsMonitor, u64, u64, u64) {
+    let mut ports = Vec::new();
+    let (e4, l4, w4) = parse_proc_net_tcp_file(&proc_root.join("net/tcp"), "TCP", &mut ports);
+    let (e6, l6, w6) = parse_proc_net_tcp_file(&proc_root.join("net/tcp6"), "TCP6", &mut ports);
+    ports.sort_by(|a, b| {
+        b.suspicious
+            .cmp(&a.suspicious)
+            .then_with(|| (a.exposure != "LAN_EXPOSED").cmp(&(b.exposure != "LAN_EXPOSED")))
+            .then_with(|| a.port.cmp(&b.port))
+    });
+    ports.truncate(40);
+    let listening_count = ports.len();
+    let exposed_count = ports.iter().filter(|p| p.exposure == "LAN_EXPOSED").count();
+    (
+        PortsMonitor {
+            ports,
+            listening_count,
+            exposed_count,
+        },
+        e4 + e6,
+        l4 + l6,
+        w4 + w6,
+    )
+}
+
+fn build_activity_series(decisions: &[Value]) -> ActivitySeries {
+    let mut buckets: Vec<ActivityBucket> = (0..12)
+        .map(|i| ActivityBucket {
+            label: if i < 11 { format!("-{}m", (11 - i) * 5) } else { "now".to_string() },
+            allowed: 0,
+            blocked: 0,
+            network_flows: 0,
+            redactions: 0,
+        })
+        .collect();
+    if !decisions.is_empty() {
+        let chunk = (decisions.len() / 12).max(1);
+        for (idx, d) in decisions.iter().enumerate() {
+            let b_idx = (idx / chunk).min(11);
+            let act = d
+                .get("decision")
+                .and_then(|x| x.get("action"))
+                .and_then(Value::as_str)
+                .unwrap_or("allow");
+            if act == "allow" || act == "observe" {
+                buckets[b_idx].allowed += 1;
+            } else {
+                buckets[b_idx].blocked += 1;
+            }
+            if d.get("dst_ip").is_some() || d.get("network").is_some() {
+                buckets[b_idx].network_flows += 1;
+            }
+        }
+    }
+    ActivitySeries { buckets }
+}
+
+/// Read full PC time-series telemetry from `<proc_root>`.
 /// Returns `None` when `<proc_root>/meminfo` is absent (e.g. synthetic unit-test proc roots).
 pub fn read_system_resources(proc_root: &Path) -> Option<SystemResources> {
     let mem_text = std::fs::read_to_string(proc_root.join("meminfo")).ok()?;
     let mut mem_total_kb: u64 = 0;
     let mut mem_avail_kb: u64 = 0;
+    let mut swap_total_kb: u64 = 0;
+    let mut swap_free_kb: u64 = 0;
     for line in mem_text.lines() {
         if let Some(rest) = line.strip_prefix("MemTotal:") {
             mem_total_kb = rest.split_whitespace().next().and_then(|s| s.parse().ok()).unwrap_or(0);
         } else if let Some(rest) = line.strip_prefix("MemAvailable:") {
             mem_avail_kb = rest.split_whitespace().next().and_then(|s| s.parse().ok()).unwrap_or(0);
+        } else if let Some(rest) = line.strip_prefix("SwapTotal:") {
+            swap_total_kb = rest.split_whitespace().next().and_then(|s| s.parse().ok()).unwrap_or(0);
+        } else if let Some(rest) = line.strip_prefix("SwapFree:") {
+            swap_free_kb = rest.split_whitespace().next().and_then(|s| s.parse().ok()).unwrap_or(0);
         }
     }
     if mem_total_kb == 0 {
         return None;
     }
     let used_kb = mem_total_kb.saturating_sub(mem_avail_kb);
-    let ram_pct = ((used_kb as f64 / mem_total_kb as f64) * 1000.0).round() / 10.0;
-    let ram_total_gb = ((mem_total_kb as f64 / (1024.0 * 1024.0)) * 10.0).round() / 10.0;
-    let ram_used_gb = ((used_kb as f64 / (1024.0 * 1024.0)) * 10.0).round() / 10.0;
+    let ram_pct = round1((used_kb as f64 / mem_total_kb as f64) * 100.0);
+    let ram_total_gb = round1(mem_total_kb as f64 / (1024.0 * 1024.0));
+    let ram_used_gb = round1(used_kb as f64 / (1024.0 * 1024.0));
 
-    let mut cpu_pct = 0.0;
-    if let Ok(stat_text) = std::fs::read_to_string(proc_root.join("stat")) {
-        if let Some(first_line) = stat_text.lines().next() {
-            if let Some(rest) = first_line.strip_prefix("cpu ") {
-                let vals: Vec<u64> = rest
-                    .split_whitespace()
-                    .filter_map(|v| v.parse::<u64>().ok())
-                    .collect();
-                if vals.len() >= 4 {
-                    let idle = vals[3] + vals.get(4).copied().unwrap_or(0);
-                    let total: u64 = vals.iter().sum();
-                    if let Ok(mut prev) = LAST_CPU_TICKS.lock() {
-                        if let Some((prev_total, prev_idle)) = *prev {
-                            let d_total = total.saturating_sub(prev_total);
-                            let d_idle = idle.saturating_sub(prev_idle);
-                            if d_total > 0 {
-                                let busy = d_total.saturating_sub(d_idle);
-                                cpu_pct = ((busy as f64 / d_total as f64) * 1000.0).round() / 10.0;
-                            }
-                        }
-                        *prev = Some((total, idle));
+    let swap_used_kb = swap_total_kb.saturating_sub(swap_free_kb);
+    let swap_pct = if swap_total_kb > 0 {
+        round1((swap_used_kb as f64 / swap_total_kb as f64) * 100.0)
+    } else {
+        0.0
+    };
+    let swap_total_gb = round1(swap_total_kb as f64 / (1024.0 * 1024.0));
+    let swap_used_gb = round1(swap_used_kb as f64 / (1024.0 * 1024.0));
+
+    // Load average & total threads (/proc/loadavg)
+    let mut load_1m = 0.0;
+    let mut load_5m = 0.0;
+    let mut load_15m = 0.0;
+    let mut threads_total: u64 = 0;
+    if let Ok(la_text) = std::fs::read_to_string(proc_root.join("loadavg")) {
+        let parts: Vec<&str> = la_text.split_whitespace().collect();
+        if parts.len() >= 4 {
+            load_1m = round2(parts[0].parse::<f64>().unwrap_or(0.0));
+            load_5m = round2(parts[1].parse::<f64>().unwrap_or(0.0));
+            load_15m = round2(parts[2].parse::<f64>().unwrap_or(0.0));
+            if let Some((_, tot)) = parts[3].split_once('/') {
+                threads_total = tot.parse::<u64>().unwrap_or(0);
+            }
+        }
+    }
+
+    // CPU clock GHz (/proc/cpuinfo)
+    let mut mhz_sum = 0.0_f64;
+    let mut mhz_cnt = 0_u32;
+    if let Ok(ci_text) = std::fs::read_to_string(proc_root.join("cpuinfo")) {
+        for line in ci_text.lines() {
+            if line.starts_with("cpu MHz") {
+                if let Some((_, rhs)) = line.split_once(':') {
+                    if let Ok(mhz) = rhs.trim().parse::<f64>() {
+                        mhz_sum += mhz;
+                        mhz_cnt += 1;
                     }
                 }
             }
         }
     }
+    let cpu_ghz = if mhz_cnt > 0 {
+        round2((mhz_sum / mhz_cnt as f64) / 1000.0)
+    } else {
+        0.0
+    };
 
-    Some(SystemResources {
-        current: ResourceSample {
+    // CPU ticks, core count, context switches, and interrupts (/proc/stat)
+    let mut cpu_total: u64 = 0;
+    let mut cpu_idle: u64 = 0;
+    let mut cpu_cores: u32 = 0;
+    let mut ctxt_total: u64 = 0;
+    let mut intr_total: u64 = 0;
+    if let Ok(stat_text) = std::fs::read_to_string(proc_root.join("stat")) {
+        for line in stat_text.lines() {
+            if let Some(rest) = line.strip_prefix("cpu ") {
+                let vals: Vec<u64> = rest.split_whitespace().filter_map(|v| v.parse().ok()).collect();
+                if vals.len() >= 4 {
+                    cpu_idle = vals[3] + vals.get(4).copied().unwrap_or(0);
+                    cpu_total = vals.iter().sum();
+                }
+            } else if line.starts_with("cpu") && line.as_bytes().get(3).map(|b| b.is_ascii_digit()).unwrap_or(false) {
+                cpu_cores += 1;
+            } else if let Some(rest) = line.strip_prefix("ctxt ") {
+                ctxt_total = rest.trim().parse().unwrap_or(0);
+            } else if let Some(rest) = line.strip_prefix("intr ") {
+                intr_total = rest.split_whitespace().next().and_then(|s| s.parse().ok()).unwrap_or(0);
+            }
+        }
+    }
+    if cpu_cores == 0 {
+        cpu_cores = mhz_cnt.max(1);
+    }
+
+    // Network RX/TX bytes across non-loopback interfaces (/proc/net/dev)
+    let mut net_rx_bytes: u64 = 0;
+    let mut net_tx_bytes: u64 = 0;
+    if let Ok(nd_text) = std::fs::read_to_string(proc_root.join("net/dev")) {
+        for line in nd_text.lines().skip(2) {
+            if let Some((iface, rest)) = line.split_once(':') {
+                let name = iface.trim();
+                if name == "lo" {
+                    continue;
+                }
+                let cols: Vec<u64> = rest.split_whitespace().filter_map(|v| v.parse().ok()).collect();
+                if cols.len() >= 9 {
+                    net_rx_bytes = net_rx_bytes.saturating_add(cols[0]);
+                    net_tx_bytes = net_tx_bytes.saturating_add(cols[8]);
+                }
+            }
+        }
+    }
+    let net_rx_total_mb = round1(net_rx_bytes as f64 / (1024.0 * 1024.0));
+    let net_tx_total_mb = round1(net_tx_bytes as f64 / (1024.0 * 1024.0));
+
+    // Disk Read/Write sectors across whole-disk block devices (/proc/diskstats)
+    let mut disk_read_sectors: u64 = 0;
+    let mut disk_write_sectors: u64 = 0;
+    if let Ok(ds_text) = std::fs::read_to_string(proc_root.join("diskstats")) {
+        for line in ds_text.lines() {
+            let cols: Vec<&str> = line.split_whitespace().collect();
+            if cols.len() >= 10 {
+                let dev = cols[2];
+                let is_whole_disk = (dev.starts_with("sd") && dev.len() == 3)
+                    || (dev.starts_with("vd") && dev.len() == 3)
+                    || (dev.starts_with("nvme") && !dev.contains('p'))
+                    || (dev.starts_with("mmcblk") && !dev.contains('p'));
+                if is_whole_disk {
+                    disk_read_sectors = disk_read_sectors.saturating_add(cols[5].parse().unwrap_or(0));
+                    disk_write_sectors = disk_write_sectors.saturating_add(cols[9].parse().unwrap_or(0));
+                }
+            }
+        }
+    }
+
+    let (_, tcp_established, tcp_listen, tcp_time_wait) = read_ports_and_tcp_counts(proc_root);
+    let (cpu_temp_c, gpu_temp_c) = if proc_root == Path::new("/proc") {
+        read_hwmon_temps()
+    } else {
+        (0.0, 0.0)
+    };
+
+    let now = std::time::Instant::now();
+    let mut cpu_pct = 0.0;
+    let mut net_rx_kbps = 0.0;
+    let mut net_tx_kbps = 0.0;
+    let mut disk_read_kbps = 0.0;
+    let mut disk_write_kbps = 0.0;
+    let mut ctxt_kps = 0.0;
+    let mut intr_kps = 0.0;
+    let mut history: Vec<ResourceSample> = Vec::new();
+
+    if let Ok(mut guard) = TELEMETRY_STATE.lock() {
+        if let Some(prev) = guard.as_mut() {
+            if prev.proc_root == proc_root {
+                let dt = now.duration_since(prev.at).as_secs_f64().max(0.05);
+                let d_total = cpu_total.saturating_sub(prev.cpu_total);
+                let d_idle = cpu_idle.saturating_sub(prev.cpu_idle);
+                if d_total > 0 {
+                    let busy = d_total.saturating_sub(d_idle);
+                    cpu_pct = round1((busy as f64 / d_total as f64) * 100.0);
+                }
+                net_rx_kbps = round1((net_rx_bytes.saturating_sub(prev.net_rx_bytes) as f64 / 1024.0) / dt);
+                net_tx_kbps = round1((net_tx_bytes.saturating_sub(prev.net_tx_bytes) as f64 / 1024.0) / dt);
+                disk_read_kbps = round1((disk_read_sectors.saturating_sub(prev.disk_read_sectors) as f64 * 0.5) / dt);
+                disk_write_kbps = round1((disk_write_sectors.saturating_sub(prev.disk_write_sectors) as f64 * 0.5) / dt);
+                ctxt_kps = round1((ctxt_total.saturating_sub(prev.ctxt) as f64 / 1000.0) / dt);
+                intr_kps = round1((intr_total.saturating_sub(prev.intr) as f64 / 1000.0) / dt);
+                history = prev.buckets.clone();
+            }
+        }
+
+        let current_sample = ResourceSample {
             cpu_pct,
+            cpu_cores,
+            cpu_ghz,
             ram_pct,
             ram_used_gb,
             ram_total_gb,
-        },
-    })
+            swap_pct,
+            swap_used_gb,
+            swap_total_gb,
+            load_1m,
+            load_5m,
+            load_15m,
+            threads_total,
+            net_rx_kbps,
+            net_tx_kbps,
+            net_rx_total_mb,
+            net_tx_total_mb,
+            disk_read_kbps,
+            disk_write_kbps,
+            tcp_established,
+            tcp_listen,
+            tcp_time_wait,
+            cpu_temp_c,
+            gpu_temp_c,
+            ctxt_kps,
+            intr_kps,
+        };
+
+        if history.is_empty() {
+            history = vec![current_sample.clone(); 12];
+        } else {
+            history.push(current_sample.clone());
+            if history.len() > 12 {
+                history.drain(..history.len() - 12);
+            }
+        }
+
+        *guard = Some(TelemetryDeltaState {
+            proc_root: proc_root.to_path_buf(),
+            at: now,
+            cpu_total,
+            cpu_idle,
+            ctxt: ctxt_total,
+            intr: intr_total,
+            net_rx_bytes,
+            net_tx_bytes,
+            disk_read_sectors,
+            disk_write_sectors,
+            buckets: history.clone(),
+        });
+
+        let buckets: Vec<ResourceBucket> = history
+            .into_iter()
+            .enumerate()
+            .map(|(i, sample)| ResourceBucket {
+                label: if i < 11 { format!("-{}s", (11 - i) * 5) } else { "now".to_string() },
+                sample,
+            })
+            .collect();
+
+        return Some(SystemResources {
+            current: current_sample,
+            buckets,
+        });
+    }
+
+    None
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -609,6 +1041,10 @@ pub struct Overview {
     pub device_info: Option<DeviceInfo>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub resources: Option<SystemResources>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub activity_series: Option<ActivitySeries>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ports_monitor: Option<PortsMonitor>,
 }
 
 pub fn overview(paths: &Paths, proc_root: &Path, decision_limit: usize) -> Overview {
@@ -654,12 +1090,21 @@ pub fn overview(paths: &Paths, proc_root: &Path, decision_limit: usize) -> Overv
     recent.reverse();
     let home = std::env::var("HOME").ok().or_else(|| std::env::var("USERPROFILE").ok());
     let device_info = load_device_info(home.as_deref());
+    let resources = read_system_resources(proc_root);
+    let (activity_series, ports_monitor) = if resources.is_some() {
+        let (pm, _, _, _) = read_ports_and_tcp_counts(proc_root);
+        (Some(build_activity_series(&decisions)), Some(pm))
+    } else {
+        (None, None)
+    };
     Overview {
         frozen: frozen_processes(&outcomes, proc_root),
         recent_decisions: recent,
         notes,
         device_info,
-        resources: read_system_resources(proc_root),
+        resources,
+        activity_series,
+        ports_monitor,
     }
 }
 
@@ -891,27 +1336,53 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let proc_root = dir.path().join("proc");
         assert!(read_system_resources(&proc_root).is_none());
-        std::fs::create_dir_all(&proc_root).unwrap();
+        std::fs::create_dir_all(proc_root.join("net")).unwrap();
 
         write(
             &proc_root.join("meminfo"),
-            "MemTotal:       16777216 kB\nMemAvailable:    8388608 kB\n",
+            "MemTotal:       16777216 kB\nMemAvailable:    8388608 kB\nSwapTotal:       8388608 kB\nSwapFree:        6291456 kB\n",
         );
+        write(&proc_root.join("loadavg"), "2.50 1.75 1.25 3/420 9999\n");
         write(
             &proc_root.join("stat"),
-            "cpu  1000 0 500 8500 0 0 0 0 0 0\ncpu0 500 0 250 4250 0 0 0 0 0 0\ncpu1 500 0 250 4250 0 0 0 0 0 0\n",
+            "cpu  1000 0 500 8500 0 0 0 0 0 0\ncpu0 500 0 250 4250 0 0 0 0 0 0\ncpu1 500 0 250 4250 0 0 0 0 0 0\nctxt 10000\nintr 20000 1 2\n",
         );
-        let first = read_system_resources(&proc_root).expect("resources present");
-        assert!((first.current.ram_pct - 50.0).abs() < 0.2);
-        assert!((first.current.ram_used_gb - 8.0).abs() < 0.05);
-        assert!((first.current.ram_total_gb - 16.0).abs() < 0.05);
+        write(
+            &proc_root.join("net/dev"),
+            "Inter-|\n face |\n    lo: 99999 1 0 0 0 0 0 0 99999 1 0 0 0 0 0 0\n  eth0: 102400 10 0 0 0 0 0 0 51200 5 0 0 0 0 0 0\n",
+        );
+        write(&proc_root.join("diskstats"), "   8       0 sda 10 0 200 0 5 0 100 0 0 0 0\n");
+        write(
+            &proc_root.join("net/tcp"),
+            "  sl  local_address rem_address   st tx_queue rx_queue\n   0: 0100007F:1F90 00000000:0000 0A 00000000:00000000\n   1: 0100007F:C350 0100007F:01BB 01 00000000:00000000\n",
+        );
 
-        // Advance CPU ticks by +1000 total with +750 idle => 25.0% active CPU delta
+        let first = read_system_resources(&proc_root).expect("resources present");
+        assert_eq!(first.buckets.len(), 12);
+        assert_eq!(first.current.cpu_cores, 2);
+        assert!((first.current.ram_pct - 50.0).abs() < 0.2);
+        assert!((first.current.swap_pct - 25.0).abs() < 0.2);
+        assert!((first.current.load_1m - 2.5).abs() < 0.05);
+        assert_eq!(first.current.threads_total, 420);
+        assert_eq!(first.current.tcp_listen, 1);
+        assert_eq!(first.current.tcp_established, 1);
+
+        // Advance CPU ticks (+1000 total, +750 idle => 25.0%), net bytes, disk sectors, and ctxt
         write(
             &proc_root.join("stat"),
-            "cpu  1200 0 550 9250 0 0 0 0 0 0\ncpu0 600 0 275 4625 0 0 0 0 0 0\ncpu1 600 0 275 4625 0 0 0 0 0 0\n",
+            "cpu  1200 0 550 9250 0 0 0 0 0 0\ncpu0 600 0 275 4625 0 0 0 0 0 0\ncpu1 600 0 275 4625 0 0 0 0 0 0\nctxt 15000\nintr 25000 1 2\n",
         );
+        write(
+            &proc_root.join("net/dev"),
+            "Inter-|\n face |\n    lo: 99999 1 0 0 0 0 0 0 99999 1 0 0 0 0 0 0\n  eth0: 204800 20 0 0 0 0 0 0 102400 10 0 0 0 0 0 0\n",
+        );
+        write(&proc_root.join("diskstats"), "   8       0 sda 20 0 400 0 10 0 200 0 0 0 0\n");
+
         let second = read_system_resources(&proc_root).expect("resources present");
         assert!((second.current.cpu_pct - 25.0).abs() < 0.2);
+        assert!(second.current.net_rx_kbps > 0.0);
+        assert!(second.current.disk_read_kbps > 0.0);
+        assert!(second.current.ctxt_kps > 0.0);
+        assert_eq!(second.buckets.last().unwrap().label, "now");
     }
 }
