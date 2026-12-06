@@ -7,7 +7,7 @@ const POLL_MS = 5000
 function ActivityGraph({ title, eyebrow, buckets, series, maxOverride = null, unit = '', badgeText = '' }) {
   const width = 520
   const height = 140
-  const padL = 32
+  const padL = 44
   const padR = 12
   const padT = 12
   const padB = 24
@@ -18,6 +18,11 @@ function ActivityGraph({ title, eyebrow, buckets, series, maxOverride = null, un
     ...buckets.flatMap((b) => series.map((s) => Number(b[s.key] || 0))),
   )
   const stepX = buckets.length > 1 ? plotW / (buckets.length - 1) : plotW
+  const formatTick = (val) => {
+    if (val === 0) return `0${unit}`
+    if (maxVal < 10 && !Number.isInteger(maxVal)) return `${val.toFixed(1)}${unit}`
+    return `${Math.round(val)}${unit}`
+  }
 
   return (
     <div className="frame">
@@ -38,6 +43,15 @@ function ActivityGraph({ title, eyebrow, buckets, series, maxOverride = null, un
           )}
         </div>
       </div>
+      {badgeText && series.length > 1 && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginTop: 4 }}>
+          {series.map((s) => (
+            <span key={s.key} className="mono" style={{ fontSize: 11, color: s.color }}>
+              ■ {s.label}
+            </span>
+          ))}
+        </div>
+      )}
       <svg viewBox={`0 0 ${width} ${height}`} style={{ width: '100%', height: 150, display: 'block', marginTop: 8 }}>
         {[0, 0.5, 1].map((f) => {
           const y = padT + plotH * (1 - f)
@@ -45,7 +59,7 @@ function ActivityGraph({ title, eyebrow, buckets, series, maxOverride = null, un
             <g key={f}>
               <line x1={padL} y1={y} x2={width - padR} y2={y} stroke="#1e293b" strokeWidth="1" />
               <text x={padL - 6} y={y + 3} textAnchor="end" fill="#64748b" fontSize="9" fontFamily="monospace">
-                {`${Math.round(maxVal * f)}${unit}`}
+                {formatTick(maxVal * f)}
               </text>
             </g>
           )
@@ -53,7 +67,8 @@ function ActivityGraph({ title, eyebrow, buckets, series, maxOverride = null, un
         {series.map((s) => {
           const pts = buckets.map((b, i) => {
             const x = padL + i * stepX
-            const y = padT + plotH * (1 - Number(b[s.key] || 0) / maxVal)
+            const ratio = Math.min(1, Math.max(0, Number(b[s.key] || 0) / maxVal))
+            const y = padT + plotH * (1 - ratio)
             return `${x.toFixed(1)},${y.toFixed(1)}`
           })
           const areaPts = `${padL},${padT + plotH} ${pts.join(' ')} ${(padL + (buckets.length - 1) * stepX).toFixed(1)},${padT + plotH}`
@@ -63,7 +78,8 @@ function ActivityGraph({ title, eyebrow, buckets, series, maxOverride = null, un
               <polyline fill="none" stroke={s.color} strokeWidth="2" points={pts.join(' ')} />
               {buckets.map((b, i) => {
                 const x = padL + i * stepX
-                const y = padT + plotH * (1 - Number(b[s.key] || 0) / maxVal)
+                const ratio = Math.min(1, Math.max(0, Number(b[s.key] || 0) / maxVal))
+                const y = padT + plotH * (1 - ratio)
                 return <rect key={i} x={x - 2} y={y - 2} width="4" height="4" fill={s.color} />
               })}
             </g>
@@ -107,13 +123,12 @@ export function App() {
         const cur = next.resources.current
         const prev = tauriResHistoryRef.current
         const seeded = prev.length > 0 ? prev : Array.from({ length: 11 }, (_, i) => ({
+          ...cur,
           label: `-${(11 - i) * 5}s`,
-          cpu_pct: cur.cpu_pct,
-          ram_pct: cur.ram_pct,
         }))
         const updated = [
           ...seeded.slice(-11).map((b, idx, arr) => ({ ...b, label: `-${(arr.length - idx) * 5}s` })),
-          { label: 'now', cpu_pct: cur.cpu_pct, ram_pct: cur.ram_pct },
+          { ...cur, label: 'now' },
         ]
         tauriResHistoryRef.current = updated
         next.resources = { ...next.resources, buckets: updated }
@@ -579,30 +594,109 @@ export function App() {
       )}
 
       {overview?.resources?.buckets && (
-        <section className="grid-2" aria-label="CPU and RAM Resource Graphs">
-          <ActivityGraph
-            eyebrow="HOST COMPUTE TELEMETRY"
-            title="CPU Utilization"
-            buckets={overview.resources.buckets}
-            maxOverride={100}
-            unit="%"
-            badgeText={`${overview.resources.current?.cpu_pct ?? 0}%${overview.resources.current?.cpu_cores ? ` · ${overview.resources.current.cpu_cores} Cores` : ''}`}
-            series={[
-              { key: 'cpu_pct', label: 'CPU %', color: '#38bdf8' },
-            ]}
-          />
-          <ActivityGraph
-            eyebrow="HOST MEMORY TELEMETRY"
-            title="RAM Utilization"
-            buckets={overview.resources.buckets}
-            maxOverride={100}
-            unit="%"
-            badgeText={`${overview.resources.current?.ram_pct ?? 0}% (${overview.resources.current?.ram_used_gb ?? 0} / ${overview.resources.current?.ram_total_gb ?? 0} GB)${overview.resources.current?.shield_rss_mb ? ` · Shield ${overview.resources.current.shield_rss_mb} MB` : ''}`}
-            series={[
-              { key: 'ram_pct', label: 'RAM %', color: '#a78bfa' },
-            ]}
-          />
-        </section>
+        <>
+          <section className="grid-2" aria-label="CPU and RAM Resource Graphs">
+            <ActivityGraph
+              eyebrow="HOST COMPUTE TELEMETRY"
+              title="CPU Utilization"
+              buckets={overview.resources.buckets}
+              maxOverride={100}
+              unit="%"
+              badgeText={`${overview.resources.current?.cpu_pct ?? 0}%${overview.resources.current?.cpu_cores ? ` · ${overview.resources.current.cpu_cores} Cores` : ''}${overview.resources.current?.cpu_ghz ? ` · ${overview.resources.current.cpu_ghz} GHz` : ''}`}
+              series={[
+                { key: 'cpu_pct', label: 'CPU %', color: '#38bdf8' },
+              ]}
+            />
+            <ActivityGraph
+              eyebrow="HOST MEMORY & SWAP TELEMETRY"
+              title="RAM & Swap Utilization"
+              buckets={overview.resources.buckets}
+              maxOverride={100}
+              unit="%"
+              badgeText={`RAM ${overview.resources.current?.ram_pct ?? 0}% (${overview.resources.current?.ram_used_gb ?? 0}/${overview.resources.current?.ram_total_gb ?? 0} GB) · Swap ${overview.resources.current?.swap_pct ?? 0}%`}
+              series={[
+                { key: 'ram_pct', label: 'RAM %', color: '#a78bfa' },
+                { key: 'swap_pct', label: 'Swap %', color: '#f59e0b' },
+              ]}
+            />
+          </section>
+
+          <section className="grid-2" aria-label="System Load and Network Throughput Graphs">
+            <ActivityGraph
+              eyebrow="KERNEL RUN-QUEUE TELEMETRY"
+              title="System Load Average"
+              buckets={overview.resources.buckets}
+              badgeText={`${overview.resources.current?.load_1m ?? 0} / ${overview.resources.current?.load_5m ?? 0} / ${overview.resources.current?.load_15m ?? 0}${overview.resources.current?.threads_total ? ` · ${overview.resources.current.threads_total} Threads` : ''}`}
+              series={[
+                { key: 'load_1m', label: 'Load 1m', color: '#38bdf8' },
+                { key: 'load_5m', label: 'Load 5m', color: '#818cf8' },
+                { key: 'load_15m', label: 'Load 15m', color: '#64748b' },
+              ]}
+            />
+            <ActivityGraph
+              eyebrow="PHYSICAL NIC TELEMETRY (/proc/net/dev)"
+              title="Network Interface Throughput"
+              buckets={overview.resources.buckets}
+              unit=" KB/s"
+              badgeText={`RX ${overview.resources.current?.net_rx_kbps ?? 0} KB/s · TX ${overview.resources.current?.net_tx_kbps ?? 0} KB/s`}
+              series={[
+                { key: 'net_rx_kbps', label: 'Download (RX KB/s)', color: '#34d399' },
+                { key: 'net_tx_kbps', label: 'Upload (TX KB/s)', color: '#60a5fa' },
+              ]}
+            />
+          </section>
+
+          <section className="grid-2" aria-label="Disk IO and TCP Socket Graphs">
+            <ActivityGraph
+              eyebrow="STORAGE BLOCK I/O (/proc/diskstats)"
+              title="Disk I/O Throughput"
+              buckets={overview.resources.buckets}
+              unit=" KB/s"
+              badgeText={`Read ${overview.resources.current?.disk_read_kbps ?? 0} KB/s · Write ${overview.resources.current?.disk_write_kbps ?? 0} KB/s`}
+              series={[
+                { key: 'disk_read_kbps', label: 'Disk Read (KB/s)', color: '#2dd4bf' },
+                { key: 'disk_write_kbps', label: 'Disk Write (KB/s)', color: '#fb923c' },
+              ]}
+            />
+            <ActivityGraph
+              eyebrow="KERNEL SOCKET TABLE (/proc/net/tcp)"
+              title="TCP Socket States"
+              buckets={overview.resources.buckets}
+              badgeText={`${overview.resources.current?.tcp_established ?? 0} Estab · ${overview.resources.current?.tcp_listen ?? 0} Listen · ${overview.resources.current?.tcp_time_wait ?? 0} Wait`}
+              series={[
+                { key: 'tcp_established', label: 'Established', color: '#38bdf8' },
+                { key: 'tcp_listen', label: 'Listening', color: '#34d399' },
+                { key: 'tcp_time_wait', label: 'Time-Wait / Closing', color: '#f59e0b' },
+              ]}
+            />
+          </section>
+
+          <section className="grid-2" aria-label="Hardware Thermals and Scheduler Graphs">
+            <ActivityGraph
+              eyebrow="SILICON SENSORS (/sys/class/hwmon)"
+              title="Hardware Thermals"
+              buckets={overview.resources.buckets}
+              maxOverride={100}
+              unit="°C"
+              badgeText={`CPU ${overview.resources.current?.cpu_temp_c ?? 0}°C${overview.resources.current?.gpu_temp_c ? ` · GPU ${overview.resources.current.gpu_temp_c}°C` : ''}`}
+              series={[
+                { key: 'cpu_temp_c', label: 'CPU Temp (°C)', color: '#f87171' },
+                { key: 'gpu_temp_c', label: 'GPU Temp (°C)', color: '#fbbf24' },
+              ]}
+            />
+            <ActivityGraph
+              eyebrow="KERNEL SCHEDULER (/proc/stat)"
+              title="Context Switches & Interrupts"
+              buckets={overview.resources.buckets}
+              unit=" k/s"
+              badgeText={`${overview.resources.current?.ctxt_kps ?? 0}k ctxt/s · ${overview.resources.current?.intr_kps ?? 0}k intr/s`}
+              series={[
+                { key: 'ctxt_kps', label: 'Context Switches (k/s)', color: '#c084fc' },
+                { key: 'intr_kps', label: 'Interrupts (k/s)', color: '#22d3ee' },
+              ]}
+            />
+          </section>
+        </>
       )}
 
       {overview?.activity_series?.buckets && (
@@ -674,7 +768,7 @@ export function App() {
                       </span>
                     </td>
                     <td className="actions">
-                      {!p.blocked && (
+                      {!p.blocked && bridge?.blockNetworkFlow && (
                         <button
                           type="button"
                           className="secondary"
