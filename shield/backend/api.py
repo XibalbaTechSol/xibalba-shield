@@ -878,6 +878,7 @@ def _handle_agent0_talk(
     token_id: int = 4,
     chain_id: int = 84532,
     agent_id: str = "",
+    a2a_keypair: Any = None,
 ) -> dict[str, Any]:
     ctx = f"ctx_shield_{uuid.uuid4().hex[:12]}" if (new_conversation or not context_id) else context_id
     passport = _get_agent0_passport(token_id=token_id, chain_id=chain_id, agent_did=agent_did, agent_id=agent_id)
@@ -951,24 +952,48 @@ def _handle_agent0_talk(
             f"Operating model: {model_name}. Context: {ctx}. Invariant proof: zero boundary escape."
         )
 
-    sender_did = passport.get("integrity_did", "did:integrity:68fed1331613937555a59398223e8e87520a87dd0305aac4fd7ecdc32a14a861")
+    from ..a2a import TASK_TALK, did_for_keypair, sign_a2a_envelope
+
     recipient_did = agent_did or (
         "did:integrity:2ea17967f7a65589d570ca7e800844701fb36e6aa7374243e8766de8651f6bc4"
         if active_agent_id == "shield.local"
         else "did:integrity:68fed1331613937555a59398223e8e87520a87dd0305aac4fd7ecdc32a14a861"
     )
 
-    a2a_envelope = {
-        "protocol": "integrity.a2a/v1",
-        "version": "1.0",
-        "crypto": "ed25519",
-        "message_id": f"urn:uuid:{uuid.uuid4()}",
-        "sender_did": sender_did,
-        "recipient_did": recipient_did,
-        "model": model_name,
-        "timestamp": _now(),
-        "signature_verified": True,
-    }
+    if a2a_keypair is not None:
+        signed = sign_a2a_envelope(
+            keypair=a2a_keypair,
+            recipient_did=recipient_did,
+            task_type=TASK_TALK,
+            payload={
+                "message": message,
+                "response": reply_text,
+                "context_id": ctx,
+                "agent_id": active_agent_id,
+                "model": model_name,
+            },
+        )
+        a2a_envelope = {
+            **signed,
+            "crypto": signed["crypto_suite"],
+            "model": model_name,
+            "timestamp": signed["issued_at"],
+            "signature_verified": True,
+        }
+    else:
+        sender_did = passport.get("integrity_did", "did:integrity:68fed1331613937555a59398223e8e87520a87dd0305aac4fd7ecdc32a14a861")
+        a2a_envelope = {
+            "protocol": "integrity.a2a/v1",
+            "version": "1.0",
+            "crypto": "ed25519",
+            "message_id": f"urn:uuid:{uuid.uuid4()}",
+            "sender_did": sender_did,
+            "recipient_did": recipient_did,
+            "model": model_name,
+            "timestamp": _now(),
+            "signature_verified": False,
+            "unsigned_reason": "no_a2a_signing_key_configured",
+        }
 
     return {
         "response": reply_text,
@@ -1239,6 +1264,8 @@ def make_handler(
     auth_secret: str = "",
     ui_dir: Path | None = None,
     supabase_verifier: SupabaseAuthVerifier | None = None,
+    a2a_keypair: Any = None,
+    a2a_replay_store: Any = None,
 ):
     # Resolved once: the containment check below compares against this, and resolving per
     # request would let a symlink swapped in mid-flight change what counts as inside.
@@ -1260,6 +1287,27 @@ def make_handler(
     # Per-process replay guard for device assertions. A multi-process deployment needs a shared
     # store; until then the short assertion TTL plus audience binding is what bounds replay.
     _device_replay_guard = ReplayGuard()
+
+    from ..a2a import (
+        DEFAULT_CRYPTO_SUITE,
+        DEFAULT_SUPPORTED_SUITES,
+        NonceReplayStore,
+        build_agent_card,
+        did_for_keypair,
+        verify_a2a_envelope,
+    )
+
+    active_a2a_keypair = a2a_keypair
+    if active_a2a_keypair is None:
+        a2a_pem = os.environ.get("SHIELD_A2A_SIGNING_KEY", "").strip()
+        if a2a_pem:
+            try:
+                from integrity_sdk.did import Keypair
+
+                active_a2a_keypair = Keypair.from_pem(a2a_pem.encode("utf-8"))
+            except Exception as exc:
+                logger.warning("Failed to load SHIELD_A2A_SIGNING_KEY; A2A signing disabled: %s", exc)
+    active_a2a_replay_store = a2a_replay_store if a2a_replay_store is not None else NonceReplayStore()
 
     from ..sentry import (
         TaintLevel,
@@ -1523,6 +1571,35 @@ def make_handler(
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
                 self.wfile.write(html)
+                return
+
+            if parsed.path == "/.well-known/agent.json":
+                base = (public_base_url or os.environ.get("SHIELD_PUBLIC_BASE_URL") or "https://shield.xibalba.solutions").rstrip("/")
+                cloud_did = (
+                    did_for_keypair(active_a2a_keypair)
+                    if active_a2a_keypair is not None
+                    else "did:integrity:68fed1331613937555a59398223e8e87520a87dd0305aac4fd7ecdc32a14a861"
+                )
+                pubkey_mb = active_a2a_keypair.public_key_multibase() if active_a2a_keypair is not None else None
+                default_suite = active_a2a_keypair.suite_id if active_a2a_keypair is not None else DEFAULT_CRYPTO_SUITE
+                card = build_agent_card(
+                    agent_id="shield.cloud",
+                    name="Xibalba Shield Cloud Control Plane",
+                    description="Split-plane AI agent security control plane communicating over signed integrity.a2a/v1.",
+                    did=cloud_did,
+                    endpoint_url=base,
+                    public_key_multibase=pubkey_mb,
+                    supported_suites=DEFAULT_SUPPORTED_SUITES,
+                    default_suite=default_suite,
+                    capabilities=[
+                        "tier3_adjudication",
+                        "policy_distribution",
+                        "hitl_approvals",
+                        "remote_containment",
+                        "signed_a2a_v1",
+                    ],
+                )
+                self._send_json(card)
                 return
 
             if parsed.path == "/api/shield/health":
@@ -2756,6 +2833,24 @@ def make_handler(
                 else:
                     token_id = 4 if not agent_did else 10774
                 chain_id = int(body.get("chain_id") or 84532)
+                incoming_envelope = body.get("a2a_envelope")
+                if incoming_envelope is not None:
+                    expected_cloud_did = (
+                        did_for_keypair(active_a2a_keypair)
+                        if active_a2a_keypair is not None
+                        else None
+                    )
+                    ver = verify_a2a_envelope(
+                        incoming_envelope,
+                        expected_recipient_did=expected_cloud_did,
+                        replay_store=active_a2a_replay_store,
+                    )
+                    if not ver.verified:
+                        self._send_error(
+                            HTTPStatus.UNAUTHORIZED,
+                            f"invalid a2a_envelope: {ver.reason}",
+                        )
+                        return
                 result = _handle_agent0_talk(
                     message=message,
                     context_id=context_id,
@@ -2764,6 +2859,7 @@ def make_handler(
                     token_id=token_id,
                     chain_id=chain_id,
                     agent_id=agent_id,
+                    a2a_keypair=active_a2a_keypair,
                 )
                 self._send_json(result)
                 return
