@@ -1309,12 +1309,16 @@ def make_handler(
             except Exception as exc:
                 logger.warning("Failed to load SHIELD_A2A_SIGNING_KEY; A2A signing disabled: %s", exc)
     active_a2a_replay_store = a2a_replay_store if a2a_replay_store is not None else NonceReplayStore()
-    from .a2a_gateway import A2AGateway, A2ARateLimitError
+    from .a2a_gateway import A2ARateLimitError
+    from .a2a_postgres import create_a2a_gateway
 
     active_a2a_gateway = (
         a2a_gateway
         if a2a_gateway is not None
-        else A2AGateway(replay_store=active_a2a_replay_store)
+        else create_a2a_gateway(
+            postgres_dsn=os.environ.get("SHIELD_A2A_POSTGRES_URL", "").strip() or None,
+            replay_store=active_a2a_replay_store,
+        )
     )
 
     from ..sentry import (

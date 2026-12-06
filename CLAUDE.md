@@ -141,9 +141,8 @@ judged by an escalating cascade, not one fixed decision path.
   legitimate agent tool call from an adversarial one that merely matches a benign-looking
   pattern. `slm_training/` holds the QLoRA fine-tuning pipeline and dataset used to produce this
   model; it is a real, runnable training path, not a mock.
-- **Tier 3 — cloud frontier escalation (`[PLANNED]`, no code yet).** The hardest cases would
-  escalate to a larger cloud model. Do not imply this tier is implemented in code or docs until
-  it exists — follow the "no silent mocks" rule above.
+- **Tier 3 — cloud frontier adjudication (`shield/agent_core/tier3_*.py` + `shield/a2a/`, Phase A & signed A2A transport shipping; Phase C1/C2 rule promotion `[PLANNED]`).** Off-path post-containment adjudication with strict `release`/`confirm`/`uncertain` verdicts, shadow-default mode, local kill switches, rolling caps, PID-reuse verification, and signed `integrity.a2a/v1` envelopes (`ed25519` default, `hybrid-ed25519-ml-dsa-65` agile) over device-dials-out long-poll (`shield/backend/a2a_gateway.py` & `a2a_postgres.py`).
+- **Sentry & Local MCP Proxy (`shield/sentry/`, `shield/mcp_proxy.py`, `shield/local_api.py`, shipping).** Commercial agent security middleware (`ShieldSentryClient`: lattice taint tracking, zero-width canary traps, deterministic secret/PII scrubbing, Proof-of-Justification tickets, HITL approvals, OCSF Class 6003), stdio JSON-RPC 2.0 MCP proxy, and a loopback-only Small Local Console ("Device Cockpit") shared with `device-app/`.
 
 Guardrail hooks (`guardrail_hooks/`) are the interception points where this cascade actually
 gets to act on an agent's own tool calls, not just on OS-level process/file/network events —
