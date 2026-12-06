@@ -28,11 +28,12 @@ function createLoopbackBridge(cfg) {
   return {
     transport: 'loopback',
     overview: async () => {
-      const [status, frozen, hitl, malicious] = await Promise.all([
+      const [status, frozen, hitl, malicious, agentNet] = await Promise.all([
         req('/local/status'),
         req('/local/frozen'),
         req('/local/hitl/pending'),
         req('/local/malicious-tasks'),
+        req('/local/agent-network'),
       ])
       return {
         device_info: {
@@ -58,6 +59,10 @@ function createLoopbackBridge(cfg) {
         a2a: status.a2a || {},
         hitl_pending: hitl.pending || [],
         malicious_tasks: malicious.tasks || [],
+        agent_network: {
+          flows: agentNet.flows || [],
+          blocked_destinations: agentNet.blocked_destinations || [],
+        },
         frozen: (frozen.frozen || []).map((f) => ({
           ...f,
           since: f.since || (f.recorded_at ? new Date(f.recorded_at * 1000).toISOString() : '—'),
@@ -81,6 +86,11 @@ function createLoopbackBridge(cfg) {
       req('/local/quarantine/agent', { method: 'POST', body: JSON.stringify({ agent_id: agentId, reason }) }),
     releaseAgentQuarantine: (agentId) =>
       req('/local/quarantine/release', { method: 'POST', body: JSON.stringify({ agent_id: agentId }) }),
+    blockNetworkFlow: (dstIp, dstPort, agentId = '', reason = 'operator_blocked_flow') =>
+      req('/local/agent-network/block', {
+        method: 'POST',
+        body: JSON.stringify({ dst_ip: dstIp, dst_port: dstPort, agent_id: agentId, reason }),
+      }),
   }
 }
 

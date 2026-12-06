@@ -97,6 +97,16 @@ export function App() {
     }
   }
 
+  const blockFlow = async (flow) => {
+    if (!bridge?.blockNetworkFlow) return
+    try {
+      await bridge.blockNetworkFlow(flow.dst_ip, flow.dst_port, flow.agent_id, `Blocked ${flow.dst_host}:${flow.dst_port}`)
+      await refresh()
+    } catch (e) {
+      setError(typeof e === 'string' ? e : e?.message || String(e))
+    }
+  }
+
   if (!bridge) {
     return (
       <main className="device">
@@ -386,6 +396,61 @@ export function App() {
                         type="button"
                         className="secondary"
                         onClick={() => quarantineAgent(t.agent_id, `${t.tool_name}: ${t.reason}`)}
+                      >
+                        Quarantine Agent
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </section>
+      )}
+
+      {overview?.agent_network && (
+        <section className="frame" aria-labelledby="agent-net-title">
+          <div className="card-header">
+            <div>
+              <p className="eyebrow">PER-AGENT EGRESS &amp; SOCKET TELEMETRY</p>
+              <h2 id="agent-net-title">Agent Network Traffic &amp; Flows</h2>
+            </div>
+            <span className="badge accent">
+              {overview.agent_network.blocked_destinations?.length || 0} Blocked Destinations
+            </span>
+          </div>
+          {overview.agent_network.flows.length === 0 ? (
+            <p className="empty">No active or flagged agent network flows recorded.</p>
+          ) : (
+            <table>
+              <thead>
+                <tr>
+                  <th>Agent / PID</th>
+                  <th>Destination</th>
+                  <th>Severity</th>
+                  <th>Verdict</th>
+                  <th>Reason</th>
+                  <th><span className="sr">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {overview.agent_network.flows.map((f) => (
+                  <tr key={f.flow_id}>
+                    <td className="mono">{f.agent_id} ({f.process_name} · {f.pid})</td>
+                    <td className="mono">{f.protocol} {f.dst_host}:{f.dst_port}</td>
+                    <td><span className={`badge ${f.severity === 'CRITICAL' || f.severity === 'HIGH' ? 'warning' : 'accent'}`}>{f.severity}</span></td>
+                    <td><span className={`action ${f.verdict === 'BLOCKED' ? 'deny' : 'allow'}`}>{f.verdict}</span></td>
+                    <td>{f.reason || '—'}</td>
+                    <td className="actions">
+                      {f.verdict !== 'BLOCKED' && (
+                        <button type="button" className="secondary" onClick={() => blockFlow(f)}>
+                          Block Flow
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="secondary"
+                        onClick={() => quarantineAgent(f.agent_id, `Network ${f.dst_host}:${f.dst_port}`)}
                       >
                         Quarantine Agent
                       </button>

@@ -18,9 +18,13 @@ from shield.local_api import LocalCockpitState, create_local_cockpit_server
 class _FakeBroker:
     def __init__(self) -> None:
         self.resumed: list[int] = []
+        self.blocked_flows: list[tuple[str, int]] = []
 
     def resume(self, pid: int) -> None:
         self.resumed.append(pid)
+
+    def block_flow(self, *, dst_ip: str, dst_port: int) -> None:
+        self.blocked_flows.append((dst_ip, dst_port))
 
 
 class _FakeOfflineA2AClient:
@@ -201,6 +205,36 @@ def test_local_cockpit_offline_break_glass_hitl_and_kill_switches(tmp_path):
         )
         with urllib.request.urlopen(rel_req, timeout=5) as resp:
             assert json.loads(resp.read().decode("utf-8"))["released"] is True
+
+        # 8. Agent network traffic visibility & 1-click flow block
+        state.record_agent_network_flow(
+            flow_id="flow-1",
+            agent_id="rogue-agent-7",
+            pid=4242,
+            process_name="python3",
+            dst_ip="198.51.100.42",
+            dst_port=4444,
+            dst_host="c2.evil.invalid",
+            severity="CRITICAL",
+            verdict="SUSPICIOUS",
+            reason="Outbound connection to known reverse-shell port 4444",
+        )
+        net_req = urllib.request.Request(f"http://127.0.0.1:{port}/local/agent-network", headers=auth_headers)
+        with urllib.request.urlopen(net_req, timeout=5) as resp:
+            net_data = json.loads(resp.read().decode("utf-8"))
+        assert len(net_data["flows"]) == 1 and net_data["flows"][0]["dst_port"] == 4444
+
+        blk_req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/local/agent-network/block",
+            data=json.dumps({"dst_ip": "198.51.100.42", "dst_port": 4444, "agent_id": "rogue-agent-7"}).encode("utf-8"),
+            headers=auth_headers,
+            method="POST",
+        )
+        with urllib.request.urlopen(blk_req, timeout=5) as resp:
+            blk = json.loads(resp.read().decode("utf-8"))
+        assert blk["ok"] is True and blk["broker_applied"] is True
+        assert broker.blocked_flows == [("198.51.100.42", 4444)]
+        assert state.list_agent_network_flows()[0]["verdict"] == "BLOCKED"
     finally:
         server.shutdown()
         server.server_close()
