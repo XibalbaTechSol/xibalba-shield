@@ -142,6 +142,78 @@ class LocalCockpitState:
         self._lock = threading.Lock()
         self._frozen_records: dict[int, dict[str, Any]] = {}
         self._hitl_items: dict[str, LocalHITLItem] = {}
+        self._quarantined: bool = enforcement_mode == "quarantine"
+        self._quarantined_agents: dict[str, dict[str, Any]] = {}
+        self._malicious_tasks: list[dict[str, Any]] = []
+
+    def set_protection_mode(self, mode: str, *, reason: str = "operator_action") -> dict[str, Any]:
+        if mode not in {"enforce", "observe", "quarantine"}:
+            raise ValueError("mode must be 'enforce', 'observe', or 'quarantine'")
+        with self._lock:
+            self.enforcement_mode = mode
+            self._quarantined = mode == "quarantine"
+        return {
+            "enforcement_mode": self.enforcement_mode,
+            "device_quarantined": self._quarantined,
+            "reason": reason,
+        }
+
+    def quarantine_agent(self, *, agent_id: str, reason: str = "malicious_activity") -> dict[str, Any]:
+        aid = agent_id.strip()
+        if not aid:
+            raise ValueError("agent_id is required")
+        record = {
+            "agent_id": aid,
+            "reason": reason.strip() or "malicious_activity",
+            "quarantined_at": time.time(),
+            "status": "quarantined",
+        }
+        with self._lock:
+            self._quarantined_agents[aid] = record
+        return record
+
+    def release_agent_quarantine(self, *, agent_id: str) -> dict[str, Any]:
+        aid = agent_id.strip()
+        with self._lock:
+            removed = self._quarantined_agents.pop(aid, None)
+        return {"ok": removed is not None, "agent_id": aid, "released": removed is not None}
+
+    def list_quarantined_agents(self) -> list[dict[str, Any]]:
+        with self._lock:
+            return list(self._quarantined_agents.values())
+
+    def record_malicious_task(
+        self,
+        *,
+        task_id: str,
+        agent_id: str,
+        tool_name: str,
+        severity: str,
+        action_taken: str,
+        reason: str,
+        params_hash: str = "",
+        pid: int | None = None,
+    ) -> dict[str, Any]:
+        entry = {
+            "task_id": task_id,
+            "agent_id": agent_id,
+            "tool_name": tool_name,
+            "severity": severity.upper(),
+            "action_taken": action_taken.upper(),
+            "reason": reason,
+            "params_hash": params_hash,
+            "pid": pid,
+            "timestamp": time.time(),
+        }
+        with self._lock:
+            self._malicious_tasks.insert(0, entry)
+            if len(self._malicious_tasks) > 200:
+                self._malicious_tasks = self._malicious_tasks[:200]
+        return entry
+
+    def list_malicious_tasks(self, *, limit: int = 50) -> list[dict[str, Any]]:
+        with self._lock:
+            return list(self._malicious_tasks[: max(1, int(limit))])
 
     def record_frozen_process(self, *, pid: int, name: str, reason: str, event_id: str = "") -> None:
         with self._lock:
@@ -285,6 +357,8 @@ class LocalCockpitState:
             "device_did": self.device_did,
             "crypto_suite": self.device_keypair.suite_id,
             "enforcement_mode": self.enforcement_mode,
+            "device_quarantined": self._quarantined,
+            "quarantined_agents": self.list_quarantined_agents(),
             "policy_version": self.policy_version,
             "kill_switches": self.kill_switch_status(),
             "a2a": {
@@ -294,6 +368,7 @@ class LocalCockpitState:
             },
             "frozen_count": sum(1 for item in frozen if item["state"] == "stopped"),
             "pending_hitl_count": len(pending_hitl),
+            "malicious_task_count": len(self.list_malicious_tasks(limit=200)),
             "cloud_console_url": self.cloud_console_url,
         }
 
@@ -539,6 +614,18 @@ def create_local_cockpit_server(
             if path == "/local/hitl/pending":
                 self._send_json({"pending": state.list_hitl_pending()})
                 return
+            if path == "/local/malicious-tasks":
+                self._send_json({"tasks": state.list_malicious_tasks()})
+                return
+            if path == "/local/quarantine":
+                self._send_json(
+                    {
+                        "device_quarantined": state._quarantined,
+                        "enforcement_mode": state.enforcement_mode,
+                        "agents": state.list_quarantined_agents(),
+                    }
+                )
+                return
             self._send_json({"error": "not found"}, status=HTTPStatus.NOT_FOUND)
 
         def do_POST(self) -> None:
@@ -548,6 +635,35 @@ def create_local_cockpit_server(
             body = self._read_json()
             if body is None:
                 self._send_json({"error": "invalid json body"}, status=HTTPStatus.BAD_REQUEST)
+                return
+
+            if path == "/local/protection-mode":
+                try:
+                    res = state.set_protection_mode(
+                        str(body.get("mode") or ""),
+                        reason=str(body.get("reason") or "operator_action"),
+                    )
+                except ValueError as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
+                    return
+                self._send_json(res)
+                return
+
+            if path == "/local/quarantine/agent":
+                try:
+                    rec = state.quarantine_agent(
+                        agent_id=str(body.get("agent_id") or ""),
+                        reason=str(body.get("reason") or "malicious_activity"),
+                    )
+                except ValueError as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
+                    return
+                self._send_json({"ok": True, "quarantine": rec})
+                return
+
+            if path == "/local/quarantine/release":
+                res = state.release_agent_quarantine(agent_id=str(body.get("agent_id") or ""))
+                self._send_json(res)
                 return
 
             if path == "/local/kill-switch":

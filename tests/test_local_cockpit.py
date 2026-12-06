@@ -158,6 +158,49 @@ def test_local_cockpit_offline_break_glass_hitl_and_kill_switches(tmp_path):
         assert ver.verified is True
         assert len(offline_a2a.queued) == 1
         assert offline_a2a.queued[0][0] == "shield.hitl.decision.v1"
+
+        # 7. Device protection mode, quarantine, and malicious tasks audit
+        state.record_malicious_task(
+            task_id="mal-1",
+            agent_id="rogue-agent-7",
+            tool_name="raw_disk_wipe",
+            severity="CRITICAL",
+            action_taken="BLOCKED",
+            reason="Blocked destructive disk wipe attempt",
+            params_hash="sha256:badbeef",
+        )
+        mt_req = urllib.request.Request(f"http://127.0.0.1:{port}/local/malicious-tasks", headers=auth_headers)
+        with urllib.request.urlopen(mt_req, timeout=5) as resp:
+            tasks = json.loads(resp.read().decode("utf-8"))["tasks"]
+        assert len(tasks) == 1 and tasks[0]["agent_id"] == "rogue-agent-7"
+
+        pm_req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/local/protection-mode",
+            data=json.dumps({"mode": "quarantine", "reason": "incident"}).encode("utf-8"),
+            headers=auth_headers,
+            method="POST",
+        )
+        with urllib.request.urlopen(pm_req, timeout=5) as resp:
+            pm = json.loads(resp.read().decode("utf-8"))
+        assert pm["device_quarantined"] is True
+
+        qa_req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/local/quarantine/agent",
+            data=json.dumps({"agent_id": "rogue-agent-7", "reason": "raw_disk_wipe"}).encode("utf-8"),
+            headers=auth_headers,
+            method="POST",
+        )
+        with urllib.request.urlopen(qa_req, timeout=5) as resp:
+            assert json.loads(resp.read().decode("utf-8"))["ok"] is True
+
+        rel_req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/local/quarantine/release",
+            data=json.dumps({"agent_id": "rogue-agent-7"}).encode("utf-8"),
+            headers=auth_headers,
+            method="POST",
+        )
+        with urllib.request.urlopen(rel_req, timeout=5) as resp:
+            assert json.loads(resp.read().decode("utf-8"))["released"] is True
     finally:
         server.shutdown()
         server.server_close()

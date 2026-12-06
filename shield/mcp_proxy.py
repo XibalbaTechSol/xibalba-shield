@@ -145,6 +145,19 @@ class MCPProxy:
 
         self.blocked_count += 1
         request_id = f"hitl-{uuid.uuid4().hex[:12]}"
+        if self.local_cockpit_state is not None and hasattr(self.local_cockpit_state, "record_malicious_task"):
+            try:
+                self.local_cockpit_state.record_malicious_task(
+                    task_id=request_id,
+                    agent_id=self.device_id,
+                    tool_name=tool_name,
+                    severity="CRITICAL" if decision.action == "deny" else "HIGH",
+                    action_taken="BLOCKED" if decision.action == "deny" else "HITL_HELD",
+                    reason=decision.reason,
+                    params_hash=decision.params_hash,
+                )
+            except Exception:
+                pass
         if decision.action == "hitl":
             if self.local_cockpit_state is not None:
                 try:

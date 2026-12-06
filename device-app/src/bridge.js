@@ -28,10 +28,11 @@ function createLoopbackBridge(cfg) {
   return {
     transport: 'loopback',
     overview: async () => {
-      const [status, frozen, hitl] = await Promise.all([
+      const [status, frozen, hitl, malicious] = await Promise.all([
         req('/local/status'),
         req('/local/frozen'),
         req('/local/hitl/pending'),
+        req('/local/malicious-tasks'),
       ])
       return {
         device_info: {
@@ -48,9 +49,15 @@ function createLoopbackBridge(cfg) {
           },
         },
         status,
+        protection: {
+          mode: status.enforcement_mode,
+          device_quarantined: Boolean(status.device_quarantined),
+          quarantined_agents: status.quarantined_agents || [],
+        },
         kill_switches: status.kill_switches || {},
         a2a: status.a2a || {},
         hitl_pending: hitl.pending || [],
+        malicious_tasks: malicious.tasks || [],
         frozen: (frozen.frozen || []).map((f) => ({
           ...f,
           since: f.since || (f.recorded_at ? new Date(f.recorded_at * 1000).toISOString() : '—'),
@@ -68,6 +75,12 @@ function createLoopbackBridge(cfg) {
       }),
     setKillSwitch: (payload) =>
       req('/local/kill-switch', { method: 'POST', body: JSON.stringify(payload) }),
+    setProtectionMode: (mode, reason = 'operator_console') =>
+      req('/local/protection-mode', { method: 'POST', body: JSON.stringify({ mode, reason }) }),
+    quarantineAgent: (agentId, reason = 'malicious_task_detected') =>
+      req('/local/quarantine/agent', { method: 'POST', body: JSON.stringify({ agent_id: agentId, reason }) }),
+    releaseAgentQuarantine: (agentId) =>
+      req('/local/quarantine/release', { method: 'POST', body: JSON.stringify({ agent_id: agentId }) }),
   }
 }
 

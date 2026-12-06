@@ -67,6 +67,36 @@ export function App() {
     }
   }
 
+  const changeProtectionMode = async (mode) => {
+    if (!bridge?.setProtectionMode) return
+    try {
+      await bridge.setProtectionMode(mode)
+      await refresh()
+    } catch (e) {
+      setError(typeof e === 'string' ? e : e?.message || String(e))
+    }
+  }
+
+  const quarantineAgent = async (agentId, reason) => {
+    if (!bridge?.quarantineAgent) return
+    try {
+      await bridge.quarantineAgent(agentId, reason)
+      await refresh()
+    } catch (e) {
+      setError(typeof e === 'string' ? e : e?.message || String(e))
+    }
+  }
+
+  const releaseAgent = async (agentId) => {
+    if (!bridge?.releaseAgentQuarantine) return
+    try {
+      await bridge.releaseAgentQuarantine(agentId)
+      await refresh()
+    } catch (e) {
+      setError(typeof e === 'string' ? e : e?.message || String(e))
+    }
+  }
+
   if (!bridge) {
     return (
       <main className="device">
@@ -274,6 +304,98 @@ export function App() {
             </div>
           </section>
         </>
+      )}
+
+      {overview?.protection && (
+        <section className="frame" aria-label="Device Protection and Quarantine">
+          <div className="card-header">
+            <div>
+              <p className="eyebrow">DEVICE PROTECTION &amp; QUARANTINE</p>
+              <h2>
+                {overview.protection.device_quarantined
+                  ? 'DEVICE QUARANTINED — All new agent execution locked'
+                  : `Protection Mode: ${String(overview.protection.mode || 'enforce').toUpperCase()}`}
+              </h2>
+            </div>
+            <div className="actions">
+              <button
+                type="button"
+                className={overview.protection.mode === 'enforce' ? 'primary' : 'secondary'}
+                onClick={() => changeProtectionMode('enforce')}
+              >
+                Enforce
+              </button>
+              <button
+                type="button"
+                className={overview.protection.mode === 'observe' ? 'primary' : 'secondary'}
+                onClick={() => changeProtectionMode('observe')}
+              >
+                Observe
+              </button>
+              <button
+                type="button"
+                className={overview.protection.device_quarantined ? 'primary' : 'secondary'}
+                onClick={() => changeProtectionMode(overview.protection.device_quarantined ? 'enforce' : 'quarantine')}
+              >
+                {overview.protection.device_quarantined ? 'Release Quarantine' : 'Quarantine Device'}
+              </button>
+            </div>
+          </div>
+          {overview.protection.quarantined_agents?.length > 0 && (
+            <div className="agent-specs" style={{ marginTop: 12 }}>
+              {overview.protection.quarantined_agents.map((qa) => (
+                <div className="spec-line" key={qa.agent_id}>
+                  <span className="mono">QUARANTINED AGENT: {qa.agent_id} ({qa.reason})</span>
+                  <button type="button" className="secondary" onClick={() => releaseAgent(qa.agent_id)}>
+                    Release Agent
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {overview?.malicious_tasks && (
+        <section className="frame" aria-labelledby="malicious-title">
+          <h2 id="malicious-title">Malicious &amp; Blocked Agent Tasks</h2>
+          {overview.malicious_tasks.length === 0 ? (
+            <p className="empty">No malicious or blocked agent tasks recorded.</p>
+          ) : (
+            <table>
+              <thead>
+                <tr>
+                  <th>Agent</th>
+                  <th>Tool</th>
+                  <th>Severity</th>
+                  <th>Action</th>
+                  <th>Reason</th>
+                  <th><span className="sr">Quarantine</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {overview.malicious_tasks.map((t) => (
+                  <tr key={t.task_id}>
+                    <td className="mono">{t.agent_id}</td>
+                    <td className="mono">{t.tool_name}</td>
+                    <td><span className="badge warning">{t.severity}</span></td>
+                    <td><span className="action deny">{t.action_taken}</span></td>
+                    <td>{t.reason}</td>
+                    <td className="actions">
+                      <button
+                        type="button"
+                        className="secondary"
+                        onClick={() => quarantineAgent(t.agent_id, `${t.tool_name}: ${t.reason}`)}
+                      >
+                        Quarantine Agent
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </section>
       )}
 
       {(overview?.kill_switches || overview?.hitl_pending) && (
