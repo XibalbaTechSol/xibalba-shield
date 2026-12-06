@@ -7,6 +7,11 @@ from .agent_card import (
     build_agent_card,
     negotiate_crypto_suite,
 )
+from .client import (
+    A2ADispatchOutcome,
+    A2AEdgeClient,
+    A2AOutbox,
+)
 from .envelope import (
     A2A_CANONICALIZATION,
     A2A_PROTOCOL,
@@ -36,6 +41,9 @@ __all__ = [
     "A2A_CANONICALIZATION",
     "A2A_PROTOCOL",
     "A2A_VERSION",
+    "A2ADispatchOutcome",
+    "A2AEdgeClient",
+    "A2AOutbox",
     "A2AVerificationResult",
     "DEFAULT_A2A_TTL_SECONDS",
     "DEFAULT_CRYPTO_SUITE",
