@@ -59,6 +59,44 @@ DEFAULT_PROTECTED_PATHS: tuple[dict[str, Any], ...] = (
 )
 
 
+def sample_host_resources() -> dict[str, float | int]:
+    """Read real host CPU %, RAM %, used/total GiB, core count, and Shield RSS MB."""
+    try:
+        import psutil  # type: ignore[import-not-found]
+
+        cpu_pct = round(float(psutil.cpu_percent(interval=None)), 1)
+        vm = psutil.virtual_memory()
+        ram_pct = round(float(vm.percent), 1)
+        ram_total_gb = round(vm.total / (1024 ** 3), 1)
+        ram_used_gb = round((vm.total - vm.available) / (1024 ** 3), 1)
+        shield_rss_mb = round(psutil.Process(os.getpid()).memory_info().rss / (1024 ** 2), 1)
+        cores = int(os.cpu_count() or 1)
+        return {
+            "cpu_pct": cpu_pct,
+            "ram_pct": ram_pct,
+            "ram_used_gb": ram_used_gb,
+            "ram_total_gb": ram_total_gb,
+            "cpu_cores": cores,
+            "shield_rss_mb": shield_rss_mb,
+        }
+    except Exception:
+        cores = int(os.cpu_count() or 1)
+        cpu_pct = 0.0
+        try:
+            load1 = os.getloadavg()[0]
+            cpu_pct = round(min(100.0, (load1 / max(1, cores)) * 100.0), 1)
+        except OSError:
+            pass
+        return {
+            "cpu_pct": cpu_pct,
+            "ram_pct": 0.0,
+            "ram_used_gb": 0.0,
+            "ram_total_gb": 0.0,
+            "cpu_cores": cores,
+            "shield_rss_mb": 0.0,
+        }
+
+
 def read_os_process_state(pid: int) -> str:
     """Return ground-truth OS process state: 'stopped', 'running', or 'exited'."""
     if not isinstance(pid, int) or pid <= 0:
@@ -176,6 +214,57 @@ class LocalCockpitState:
             }
             for i in range(12)
         ]
+        initial_res = sample_host_resources()
+        self._resource_buckets: list[dict[str, Any]] = [
+            {
+                "label": f"-{(11 - i) * 5}s" if i < 11 else "now",
+                "cpu_pct": float(initial_res["cpu_pct"]),
+                "ram_pct": float(initial_res["ram_pct"]),
+            }
+            for i in range(12)
+        ]
+
+    def record_resource_sample(
+        self,
+        *,
+        label: str = "now",
+        cpu_pct: float,
+        ram_pct: float,
+    ) -> None:
+        with self._lock:
+            self._resource_buckets.append(
+                {
+                    "label": label,
+                    "cpu_pct": round(max(0.0, min(100.0, float(cpu_pct))), 1),
+                    "ram_pct": round(max(0.0, min(100.0, float(ram_pct))), 1),
+                }
+            )
+            if len(self._resource_buckets) > 12:
+                self._resource_buckets = self._resource_buckets[-12:]
+
+    def resources_snapshot(self, *, sample_live: bool = True) -> dict[str, Any]:
+        current = sample_host_resources()
+        if sample_live:
+            with self._lock:
+                for i, b in enumerate(self._resource_buckets):
+                    b["label"] = f"-{(len(self._resource_buckets) - i) * 5}s"
+                self._resource_buckets.append(
+                    {
+                        "label": "now",
+                        "cpu_pct": float(current["cpu_pct"]),
+                        "ram_pct": float(current["ram_pct"]),
+                    }
+                )
+                if len(self._resource_buckets) > 12:
+                    self._resource_buckets = self._resource_buckets[-12:]
+                buckets = [dict(b) for b in self._resource_buckets]
+        else:
+            with self._lock:
+                buckets = [dict(b) for b in self._resource_buckets]
+        return {
+            "current": current,
+            "buckets": buckets,
+        }
 
     def record_activity_bucket(
         self,
@@ -1040,6 +1129,9 @@ def create_local_cockpit_server(
                 return
             if path == "/local/activity-series":
                 self._send_json(state.activity_series_snapshot())
+                return
+            if path == "/local/resources":
+                self._send_json(state.resources_snapshot())
                 return
             if path == "/local/audit-export":
                 signed_bundle = state.export_signed_audit_bundle()

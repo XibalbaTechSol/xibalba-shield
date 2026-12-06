@@ -292,6 +292,16 @@ def test_local_cockpit_offline_break_glass_hitl_and_kill_switches(tmp_path):
         assert act_data["totals"]["blocked"] >= 1
         assert act_data["totals"]["network_flows"] >= 1
         assert act_data["totals"]["redactions"] >= 1
+
+        # 11. Real host CPU & RAM resource telemetry series
+        res_req = urllib.request.Request(f"http://127.0.0.1:{port}/local/resources", headers=auth_headers)
+        with urllib.request.urlopen(res_req, timeout=5) as resp:
+            res_data = json.loads(resp.read().decode("utf-8"))
+        assert 0.0 <= res_data["current"]["cpu_pct"] <= 100.0
+        assert 0.0 < res_data["current"]["ram_pct"] <= 100.0
+        assert res_data["current"]["ram_total_gb"] > 0
+        assert res_data["current"]["shield_rss_mb"] > 0
+        assert len(res_data["buckets"]) == 12
     finally:
         server.shutdown()
         server.server_close()
