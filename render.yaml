@@ -29,6 +29,10 @@ services:
         generateValue: true
       - key: SHIELD_PUBLIC_BASE_URL
         sync: false
+      - key: AUTH0_DOMAIN
+        value: dev-2acdt0dlqgi0pqcu.us.auth0.com
+      - key: AUTH0_CLIENT_ID
+        value: Yj3RdbTXctEWUQPYc2gLvQ7OTQkL5t6u
       - key: DATABASE_URL
         sync: false
       # Native Supabase PostgreSQL DSN for the A2A Gateway (shield.a2a_messages & shield.a2a_seen_nonces).
