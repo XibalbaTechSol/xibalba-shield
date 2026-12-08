@@ -54,8 +54,6 @@ export function SignIn({ back, connect, initialMode = 'login' }) {
             }
             window.history.replaceState(null, '', window.location.pathname)
             const tenant = data.tenant_id
-            const api = new ShieldApi(DEFAULT_CONTROL_PLANE, tenant, '')
-            await api.dashboard()
             connect({
               tenant,
               token: '',
