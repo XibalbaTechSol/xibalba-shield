@@ -23,7 +23,7 @@ export default function App() {
       const hash = window.location.hash || ''
       if (isPairRoute()) return { view: 'pair', mode: 'login' }
       if (hash.startsWith('#signup')) return { view: 'signin', mode: 'signup' }
-      if (hash.startsWith('#signin') || hash.startsWith('#login')) return { view: 'signin', mode: 'login' }
+      if (hash.startsWith('#signin') || hash.startsWith('#login') || hash.includes('access_token=') || hash.includes('id_token=') || hash.includes('error=')) return { view: 'signin', mode: 'login' }
       if (hash.startsWith('#dashboard') || hash.startsWith('#console')) {
         return readSession('shield-session')
           ? { view: 'dashboard', mode: 'login' }

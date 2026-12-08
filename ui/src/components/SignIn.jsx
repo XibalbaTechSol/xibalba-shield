@@ -25,6 +25,14 @@ export function SignIn({ back, connect, initialMode = 'login' }) {
   useEffect(() => {
     removeSession('shield-auth-notice')
     const hash = window.location.hash || ''
+    if (hash && (hash.includes('error=') || hash.includes('error_description='))) {
+      const params = new URLSearchParams(hash.replace(/^#/, ''))
+      const msg = params.get('error_description') || params.get('error')
+      if (msg) {
+        setError(msg)
+        window.history.replaceState(null, '', window.location.pathname)
+      }
+    }
     if (hash && (hash.includes('access_token=') || hash.includes('id_token='))) {
       const params = new URLSearchParams(hash.replace(/^#/, ''))
       const accessToken = params.get('access_token')
@@ -201,7 +209,7 @@ export function SignIn({ back, connect, initialMode = 'login' }) {
                 )}
                 {providers.github && (
                   <a
-                    href={`/api/shield/auth/oauth/github/authorize?mode=${mode}`}
+                    href={`/api/shield/auth/oauth/github/authorize?mode=${mode}&redirect_to=${encodeURIComponent(window.location.origin + '/')}`}
                     className="google-sso-btn github-sso-btn"
                     id="github-sso-login-btn"
                   >
