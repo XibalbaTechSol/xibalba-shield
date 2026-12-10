@@ -3,6 +3,12 @@ import { HardDrive, X, ShieldCheck, Activity, Database, Save, FileCheck2, CheckC
 import { ActionForm, JsonRows, Resource } from './Common'
 import { ContainmentView } from './ContainmentView'
 import { OpaPoliciesView } from './OpaPoliciesView';
+import ScanningView from './ScanningView'
+import KnowledgeGraphView from './KnowledgeGraphView'
+import NetworkSecurityView from './NetworkSecurityView'
+import OpaStudioView from './OpaStudioView'
+import AgentFleetView from './AgentFleetView'
+import ResponseCenterView from './ResponseCenterView'
 
 
 
@@ -476,30 +482,23 @@ export function SettingsWorkspace({ initialTab = 'system', connection, logout, d
 }
 
 export function ResourceView({ view, data, api, refresh, connection, logout, timeRange, billingReturn }) {
-  if (view === 'policies' || view === 'decisions') {
-    return <PolicyStudioWorkspace data={data} api={api} refresh={refresh} />
+  if (view === 'scanning') {
+    return <ScanningView currentProfile={connection} onRefresh={refresh} />
+  }
+  if (view === 'graph') {
+    return <KnowledgeGraphView currentProfile={connection} onRefresh={refresh} />
   }
   if (view === 'network' || view === 'agent') {
-    return (
-      <NetworkWorkspace
-        data={data}
-        api={api}
-        refresh={refresh}
-        timeRange={timeRange}
-        initialTab={view === 'agent' ? 'mesh' : 'sensors'}
-      />
-    )
+    return <NetworkSecurityView currentProfile={connection} onRefresh={refresh} />
+  }
+  if (view === 'policies' || view === 'decisions') {
+    return <OpaStudioView currentProfile={connection} onDeploy={refresh} />
   }
   if (view === 'response') {
-    return (
-      <ResponseSurface
-        data={data}
-        api={api}
-        refresh={refresh}
-        timeRange={timeRange}
-        connection={connection}
-      />
-    )
+    return <ResponseCenterView currentProfile={connection} onRefresh={refresh} />
+  }
+  if (view === 'agents') {
+    return <AgentFleetView currentProfile={connection} onRefresh={refresh} />
   }
   if (view === 'settings' || view === 'billing' || view === 'commissioning' || view === 'evidence' || view === 'configuration') {
     const initialTab =

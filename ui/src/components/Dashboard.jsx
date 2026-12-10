@@ -15,6 +15,11 @@ import {
   FileSearch,
   ShieldAlert,
   CreditCard,
+  Radar,
+  Share2,
+  Wifi,
+  Users,
+  Code
 } from 'lucide-react'
 import { ShieldApi } from '../api'
 import { Brand } from './Brand'
@@ -49,11 +54,14 @@ async function fetchCortexNamespaces() {
 }
 
 const NAV = [
-  ['overview', Gauge, 'Posture & Mesh', 'COMMAND CENTER'],
-  ['policies', Sliders, 'Policy Studio', 'GOVERNANCE'],
-  ['network', Activity, 'Sensors & Network', 'OPERATIONS'],
-  ['response', ShieldAlert, 'Response & Containment', 'SECURITY'],
-  ['settings', Layers, 'System & Identity', 'SYSTEM'],
+  ['overview', Gauge, 'Command Center', 'COMMAND CENTER'],
+  ['scanning', Radar, 'Continuous Scanning', 'VULNERABILITY'],
+  ['graph', Share2, 'AI Knowledge Graph', 'TOPOLOGY'],
+  ['network', Wifi, 'Network & Sentinel', 'OPERATIONS'],
+  ['policies', Code, 'OPA / Rego Studio', 'GOVERNANCE'],
+  ['response', ShieldAlert, 'Response & Forensics', 'SECURITY'],
+  ['agents', Users, 'Agent Fleet & Roster', 'IDENTITY'],
+  ['settings', Layers, 'System & Audit SIEM', 'SYSTEM'],
 ]
 const VIEW_LABELS = Object.fromEntries(NAV.map(([id, , label]) => [id, label]))
 
@@ -256,7 +264,7 @@ export function Dashboard({ connection, logout, onUnauthorized }) {
         </header>
 
         <nav>
-          {['COMMAND CENTER', 'OPERATIONS', 'GOVERNANCE', 'SECURITY', 'SYSTEM'].map((section) => {
+          {['COMMAND CENTER', 'VULNERABILITY', 'TOPOLOGY', 'OPERATIONS', 'GOVERNANCE', 'SECURITY', 'IDENTITY', 'SYSTEM'].map((section) => {
             const items = NAV.filter(([, , , group]) => group === section)
             if (!items.length) return null
             return (
@@ -387,11 +395,14 @@ export function Dashboard({ connection, logout, onUnauthorized }) {
           </div>
           <nav className="command-nav" aria-label="Control plane navigation">
             {[
-              ['overview', 'Posture & Mesh'],
-              ['policies', 'Policy Studio'],
-              ['network', 'Sensors & Network'],
-              ['response', 'Response & Containment'],
-              ['settings', 'System & Identity'],
+              ['overview', 'Command Center'],
+              ['scanning', 'Scanning & Audits'],
+              ['graph', 'Knowledge Graph'],
+              ['network', 'Network Sentinel'],
+              ['policies', 'OPA Studio'],
+              ['response', 'Response & Forensics'],
+              ['agents', 'Agent Fleet'],
+              ['settings', 'System & Audit'],
             ].map(([id, label]) => (
               <button key={id} type="button" className={view === id ? 'active' : ''} onClick={() => openView(id)}>
                 {label}

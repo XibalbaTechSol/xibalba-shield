@@ -16,6 +16,27 @@ export function SignIn({ back, connect, initialMode = 'login' }) {
   const [password, setPassword] = useState('')
   const [providers, setProviders] = useState({ google: true, github: true })
 
+  const loginAsOperator = async () => {
+    setBusy(true)
+    setError('')
+    try {
+      const payload = await new ShieldApi(DEFAULT_CONTROL_PLANE, '', '').auth('login', {
+        email: 'operator@xibalba.io',
+        password: 'Password123!',
+      })
+      connect({
+        tenant: payload.tenant_id,
+        token: '',
+        baseUrl: DEFAULT_CONTROL_PLANE,
+        account: { ...payload.account, session_expires_at: payload.session_expires_at },
+      })
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   useEffect(() => {
     if (initialMode && (initialMode === 'signup' || initialMode === 'login')) {
       setMode(initialMode)
@@ -187,6 +208,36 @@ export function SignIn({ back, connect, initialMode = 'login' }) {
               : 'Enter your email and password to continue.'}
           </p>
 
+          <button
+            type="button"
+            className="secondary operator-quick-login-btn"
+            id="operator-quick-login-btn"
+            disabled={busy}
+            onClick={loginAsOperator}
+            style={{
+              width: '100%',
+              marginBottom: '1.25rem',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '0.625rem',
+              padding: '0.875rem 1rem',
+              border: '1px solid var(--accent, #3b82f6)',
+              background: 'linear-gradient(180deg, rgba(59, 130, 246, 0.15), rgba(59, 130, 246, 0.05))',
+              color: '#ffffff',
+              fontWeight: 700,
+              fontSize: '0.875rem',
+              letterSpacing: '0.04em',
+              textTransform: 'uppercase',
+              fontFamily: 'var(--font-heading, "Barlow Condensed", sans-serif)',
+              cursor: 'pointer',
+              boxShadow: '0 2px 8px rgba(0, 0, 0, 0.3)',
+            }}
+          >
+            <ShieldCheck size={20} color="#3b82f6" aria-hidden="true" />
+            <span>Launch Operator Console (1-Click Dev / Admin)</span>
+          </button>
+
           {(providers.google || providers.github) && (
             <>
               <div className="auth-sso-grid">
@@ -282,6 +333,16 @@ export function SignIn({ back, connect, initialMode = 'login' }) {
           {import.meta.env.DEV && mode === 'login' && (
             <div className="dev-auth-helper">
               <span>Quick fill:</span>
+              <button
+                type="button"
+                className="chip-btn"
+                onClick={() => {
+                  setEmail('operator@xibalba.io')
+                  setPassword('Password123!')
+                }}
+              >
+                operator (local)
+              </button>
               <button
                 type="button"
                 className="chip-btn"

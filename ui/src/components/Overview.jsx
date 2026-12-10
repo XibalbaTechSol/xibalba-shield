@@ -1,5 +1,24 @@
 import { useEffect, useState } from 'react'
-import { Activity, LockKeyhole, ShieldCheck, TriangleAlert, Unplug, Cpu, Database, MemoryStick, X } from 'lucide-react'
+import {
+  Activity,
+  LockKeyhole,
+  ShieldCheck,
+  TriangleAlert,
+  Unplug,
+  Cpu,
+  Database,
+  MemoryStick,
+  X,
+  Radar,
+  Radio,
+  Server,
+  Zap,
+  CheckCircle2,
+  AlertOctagon,
+  Ban,
+  ArrowUpRight,
+  Code
+} from 'lucide-react'
 import { Metric, PanelTitle } from './Common'
 import { OutcomeTable } from './OutcomeTable'
 
@@ -131,6 +150,78 @@ export function Overview({ data, protectedCount, openView, preview: _preview = f
 
   return (
     <>
+      {/* Unified Cloud Command Deck: Quick Modules & Architecture Overview */}
+      <section className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+        <div className="p-4 bg-[var(--surface-primary,#1b1f23)] border border-[var(--border,#262b30)] flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-xs font-mono font-bold uppercase text-[var(--accent-400,#8cb2d9)] flex items-center gap-1.5">
+                <Radar className="w-4 h-4" /> Continuous Scanning
+              </span>
+              <span className="px-1.5 py-0.2 text-[9px] font-mono bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+                ACTIVE
+              </span>
+            </div>
+            <p className="text-xs text-[var(--text-secondary,#8b949e)] mb-3">
+              Automated scans of MCP tools, Shadow AI, secret leaks, and Rego policy drift.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => openView('scanning')}
+            className="w-full py-1.5 text-xs font-mono font-bold uppercase bg-[var(--surface-secondary,#14171a)] hover:bg-[var(--surface-secondary,#262b30)] border border-[var(--border,#3b434c)] text-[var(--text-primary,#e6edf3)] transition-colors"
+          >
+            Open Scanner →
+          </button>
+        </div>
+
+        <div className="p-4 bg-[var(--surface-primary,#1b1f23)] border border-[var(--border,#262b30)] flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-xs font-mono font-bold uppercase text-[var(--accent-400,#8cb2d9)] flex items-center gap-1.5">
+                <Radio className="w-4 h-4" /> Network Sentinel
+              </span>
+              <span className="px-1.5 py-0.2 text-[9px] font-mono bg-cyan-500/20 text-cyan-400 border border-cyan-500/30">
+                /PROC/NET/TCP
+              </span>
+            </div>
+            <p className="text-xs text-[var(--text-secondary,#8b949e)] mb-3">
+              Live kernel socket tracking, per-agent egress confinement, and 1-click nftables drop.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => openView('network')}
+            className="w-full py-1.5 text-xs font-mono font-bold uppercase bg-[var(--surface-secondary,#14171a)] hover:bg-[var(--surface-secondary,#262b30)] border border-[var(--border,#3b434c)] text-[var(--text-primary,#e6edf3)] transition-colors"
+          >
+            Inspect Network →
+          </button>
+        </div>
+
+        <div className="p-4 bg-[var(--surface-primary,#1b1f23)] border border-[var(--border,#262b30)] flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-xs font-mono font-bold uppercase text-rose-400 flex items-center gap-1.5">
+                <AlertOctagon className="w-4 h-4" /> Containment Center
+              </span>
+              <span className="px-1.5 py-0.2 text-[9px] font-mono bg-rose-500/20 text-rose-400 border border-rose-500/30">
+                2 SUSPENDED
+              </span>
+            </div>
+            <p className="text-xs text-[var(--text-secondary,#8b949e)] mb-3">
+              SIGSTOP frozen process triage, memory dump forensics, and HITL approval queue.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => openView('response')}
+            className="w-full py-1.5 text-xs font-mono font-bold uppercase bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-300 transition-colors"
+          >
+            Review Incidents →
+          </button>
+        </div>
+      </section>
+
       <section className="welcome">
         <div>
           <p className="eyebrow">OPERATIONAL POSTURE</p>
