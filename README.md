@@ -174,7 +174,7 @@ cgroup v2 freeze, explicit `SIGKILL`, and destination-scoped nftables blocking. 
 responders require both an explicit startup flag and a fresh, root-owned, device-bound live-gate
 artifact; neither configuration nor the UI can unlock them alone.
 The broker does not make policy decisions; callers must supply the already-authorized action.
-The verification record is [`docs/audits/2026-08-07-action-broker.md`](docs/audits/2026-08-07-action-broker.md).
+The verification record is [`docs/archive/2026-audits-handoffs/2026-08-07-action-broker.md`](docs/archive/2026-audits-handoffs/2026-08-07-action-broker.md).
 Wired into the live enforcement loop as of 2026-08-12: `agent_core/router.py`'s `handle()` calls
 `ActionBroker.contain()` as its very first step for any `contain` decision on a process-related
 event — before any network call, so containment speed is never affected by evidence-export
@@ -972,7 +972,7 @@ Milestones, roughly in priority order (see `docs/archive/2026-08/IMPLEMENTATION_
 | [Wiki](../../wiki) (`docs/wiki/`) | Architecture concept pages, ecosystem role, compliance evidence trail |
 | `SECURITY.md` | Threat model, security posture, limitations |
 | `docs/archive/2026-08/IMPLEMENTATION_PLAN.md` | Archived implementation ledger |
-| `docs/audits/2026-08-06-status.md` | Current audit/status record |
+| `docs/archive/2026-audits-handoffs/2026-08-06-status.md` | Historical audit/status record |
 | `docs/design/signed-policy-bundles.md` | Signed policy bundle design and local hash-pin enforcement |
 | `docs/pilot-acceptance-metrics.md` | Pilot gates for resource use, false positives, export success, operator usability |
 | `docs/runbooks/linux-agent.md` | Install, diagnose, rollback, uninstall |
