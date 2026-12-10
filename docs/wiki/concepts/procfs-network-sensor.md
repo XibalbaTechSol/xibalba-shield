@@ -10,6 +10,12 @@ last_updated: 2026-11-20
 
 Xibalba Shield incorporates a zero-mock network telemetry and containment subsystem centered on real Linux kernel interfaces (`ProcNetTcpSensor` / `RealLinuxNetworkSensor`).
 
+## Table of contents
+
+- [Telemetry Ingestion via /proc/net/tcp](#telemetry-ingestion-via-proc-net-tcp)
+- [Threat Detection Heuristics](#threat-detection-heuristics)
+- [Real Containment Execution](#real-containment-execution)
+
 ## Telemetry Ingestion via `/proc/net/tcp`
 
 Rather than relying on mocked synthetic fixtures, Shield reads active socket tables directly from the host operating system:
