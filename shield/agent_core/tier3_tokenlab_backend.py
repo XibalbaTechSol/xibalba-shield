@@ -12,7 +12,12 @@ from shield.agent_core.tier3_backend import parse_verdict
 from shield.agent_core.tier3_evidence import build_evidence
 
 DEFAULT_TOKENLAB_ENDPOINT = "https://api.tokenlab.amd.com/v1/chat/completions"
-DEFAULT_TOKENLAB_MODEL = "qwen3.8-27b"
+# Case-EXACT model id from the live catalog (`GET https://api.tokenlab.amd.com/v1/models`).
+# The provider is case-sensitive: "qwen3.8-27b" returns 404 `model_not_found`, so a
+# lower-cased default meant every default-configured Tier-3 escalation failed closed to
+# `uncertain` (containment upheld, but no adjudication ever happened). Verified against the
+# live endpoint 2026-12-10. Do not "normalize" this value.
+DEFAULT_TOKENLAB_MODEL = "Qwen3.8-27B"
 
 SYSTEM_PROMPT = """You are a post-containment Tier-3 Security Adjudicator for Xibalba Shield.
 You analyze bounded, redacted evidence from an agent process that was contained by Tier-1/Tier-2 security policies on an endpoint.
