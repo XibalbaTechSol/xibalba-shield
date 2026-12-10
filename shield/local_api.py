@@ -3243,14 +3243,14 @@ def create_local_cockpit_server(
                 policy_id = str(body.get("policy_id") or "shield/policy")
                 rego_source = str(body.get("rego_source") or "")
                 deploy = bool(body.get("deploy", True))
-                res = state.save_opa_policy_action(policy_id=policy_id, rego_source=rego_source, deploy=deploy)
+                res = state.save_opa_policy_action(policy_id=policy_id, rego_content=rego_source, deploy=deploy)
                 self._send_json(res)
                 return
 
             if path == "/local/opa/evaluate":
                 input_data = body.get("input") or {}
                 policy_path = str(body.get("policy_path") or "shield/policy")
-                res = state.opa_evaluate_action(input_data=input_data, policy_path=policy_path)
+                res = state.opa_evaluate_action({"input": input_data, "policy_path": policy_path})
                 self._send_json(res)
                 return
 
