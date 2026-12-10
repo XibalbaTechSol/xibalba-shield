@@ -1,22 +1,43 @@
-/* Xibalba Console design tokens (dark only), from the design system's tokens.json:
-   graphite ground, border-led, square. Shield's product accent is the cool one. */
+/* Xibalba unified UI tokens — Cloud design language
+   Source of truth: integrity-console/integrity-dashboard/src/index.css
+   Do not add a second palette, do not add radii, do not add decorative gradients. */
 :root {
-  --ground: #14171a;
-  --elevated: #262b30;
-  --hairline: rgba(255, 255, 255, 0.14);
-  --hairline-strong: rgba(255, 255, 255, 0.35);
-  --hairline-faint: rgba(255, 255, 255, 0.08);
-  --frame-line: rgba(92, 100, 106, 0.28);
-  --ink: #eef0f1;
-  --ink-muted: #b7bcc1;
-  --ink-dim: #9aa1a8;
-  --ink-on-accent: #102027;
-  --shield-accent: #9fc3df;
-  --shield-accent-hover: #cfe4f3;
-  --status-review: #d7aa6c;
-  --status-conflict: #d88383;
-  --font-condensed: "Barlow Condensed", "Arial Narrow", system-ui, sans-serif;
-  --font-body: "Barlow", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --ground: #08111b;
+  --surface: #0d1824;
+  --surface-raised: #111f2d;
+  --surface-sunken: #0a1520;
+  --line: #213246;
+  --line-strong: #2d4361;
+
+  --ink: #eef5fb;
+  --ink-muted: #8ea1b4;
+  --ink-dim: #536b83;
+
+  --accent: #36a7ff;
+  --accent-hover: #5cb8ff;
+  --accent-press: #1b8cd4;
+  --accent-ink: #06111c;
+  --accent-wash: rgba(54, 167, 255, 0.12);
+  --accent-line: rgba(54, 167, 255, 0.38);
+
+  --success: #42d68b;
+  --success-wash: rgba(66, 214, 139, 0.12);
+  --warning: #f0b429;
+  --warning-wash: rgba(240, 180, 41, 0.12);
+  --danger: #ff6b7a;
+  --danger-wash: rgba(255, 107, 122, 0.12);
+
+  --series-1: #3987e5;
+  --series-2: #199e70;
+  --series-3: #9085e9;
+  --series-4: #d55181;
+
+  --font-ui: Inter, ui-sans-serif, system-ui, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
   color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+  border-radius: 0 !important;
 }

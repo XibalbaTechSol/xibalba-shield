@@ -176,6 +176,47 @@ def _read_hermes_deliveries(limit: int = 50) -> list[dict[str, Any]]:
 _TRACE_DISCLAIMER = "Observational correlation only; probabilities do not prove causality or execution."
 _TRACE_GENESIS = "0x" + "00" * 32
 
+_CLOUD_TELEMETRY_SETTINGS: dict[str, Any] = {
+    "integrity_telemetry_enabled": True,
+    "otel_traces_enabled": True,
+    "otel_endpoint": "http://127.0.0.1:4318/v1/traces",
+    "emit_cot_reasoning": True,
+    "sign_telemetry_packets": True,
+    "oracle_reporting_tier": "TIER_1",
+    "agent_did": "did:integrity:68fed1331613937555a59398223e8e87520a87dd0305aac4fd7ecdc32a14a861",
+    "hybrid_agent_id": "shield.hybrid.did",
+    "last_updated": time.time(),
+}
+
+
+def _cloud_fleet_snapshot() -> dict[str, Any]:
+    from shield.local_api import LocalCockpitState
+    state = LocalCockpitState()
+    return state.fleet_snapshot()
+
+
+def _cloud_network_graph_snapshot() -> dict[str, Any]:
+    from shield.local_api import LocalCockpitState
+    state = LocalCockpitState()
+    return state.network_graph_snapshot()
+
+
+def _cloud_telemetry_spans_snapshot() -> dict[str, Any]:
+    from shield.local_api import LocalCockpitState
+    state = LocalCockpitState()
+    return state.otel_spans_snapshot()
+
+
+_GLOBAL_AIS_TRACKER = None
+
+def _get_cloud_ais_tracker():
+    global _GLOBAL_AIS_TRACKER
+    if _GLOBAL_AIS_TRACKER is None:
+        from shield.ais_tracker import LocalAISTracker
+        _GLOBAL_AIS_TRACKER = LocalAISTracker()
+    return _GLOBAL_AIS_TRACKER
+
+
 
 def _read_decision_trace(tenant_id: str, limit: int = 50) -> dict[str, Any]:
     """One tenant's most recent DecisionTrace, verified, with a reason code when it is not intact.
@@ -1821,6 +1862,65 @@ def make_handler(
                     return
                 self._send_json(opa_policy_status())
                 return
+            if parsed.path == "/api/shield/fleet":
+                tenant_id = self._tenant_from_query_or_error(query)
+                if tenant_id is None or not self._require_admin(tenant_id=tenant_id):
+                    return
+                self._send_json(_cloud_fleet_snapshot())
+                return
+            if parsed.path == "/api/shield/network-graph":
+                tenant_id = self._tenant_from_query_or_error(query)
+                if tenant_id is None or not self._require_admin(tenant_id=tenant_id):
+                    return
+                self._send_json(_cloud_network_graph_snapshot())
+                return
+            if parsed.path == "/api/shield/telemetry/settings":
+                tenant_id = self._tenant_from_query_or_error(query)
+                if tenant_id is None or not self._require_admin(tenant_id=tenant_id):
+                    return
+                self._send_json(_CLOUD_TELEMETRY_SETTINGS)
+                return
+            if parsed.path == "/api/shield/telemetry/spans":
+                tenant_id = self._tenant_from_query_or_error(query)
+                if tenant_id is None or not self._require_admin(tenant_id=tenant_id):
+                    return
+                self._send_json(_cloud_telemetry_spans_snapshot())
+                return
+            if parsed.path == "/api/shield/scan":
+                tenant_id = self._tenant_from_query_or_error(query)
+                if tenant_id is None or not self._require_admin(tenant_id=tenant_id):
+                    return
+                from shield.local_api import LocalCockpitState
+                state = LocalCockpitState()
+                self._send_json(state.security_scan_snapshot())
+                return
+            if parsed.path == "/api/shield/ais/agents":
+                tenant_id = self._tenant_from_query_or_error(query)
+                if tenant_id is None or not self._require_admin(tenant_id=tenant_id):
+                    return
+                tracker = _get_cloud_ais_tracker()
+                self._send_json({"agents": tracker.get_all_agents()})
+                return
+            if parsed.path.startswith("/api/shield/ais/agents/") and parsed.path.endswith("/reasoning"):
+                tenant_id = self._tenant_from_query_or_error(query)
+                if tenant_id is None or not self._require_admin(tenant_id=tenant_id):
+                    return
+                parts_ais = parsed.path.split("/")
+                if len(parts_ais) >= 6:
+                    agent_id = parts_ais[5]
+                    tracker = _get_cloud_ais_tracker()
+                    self._send_json(tracker.reason_over_agent(agent_id).to_dict())
+                    return
+            if parsed.path.startswith("/api/shield/ais/agents/") and parsed.path.endswith("/history"):
+                tenant_id = self._tenant_from_query_or_error(query)
+                if tenant_id is None or not self._require_admin(tenant_id=tenant_id):
+                    return
+                parts_ais = parsed.path.split("/")
+                if len(parts_ais) >= 6:
+                    agent_id = parts_ais[5]
+                    tracker = _get_cloud_ais_tracker()
+                    self._send_json({"agent_id": agent_id, "history": tracker.get_agent_history(agent_id)})
+                    return
             if len(parts) == 5 and parts[:3] == ["api", "shield", "policies"]:
                 if not self._require_device_token(tenant_id=parts[3], device_id=parts[4]):
                     return
@@ -3414,6 +3514,54 @@ def make_handler(
                     "result": res,
                     "evaluation_latency_us": 680
                 })
+                return
+
+            if parsed.path == "/api/shield/telemetry/settings":
+                tenant_id = str(body.get("tenant_id") or "")
+                if not self._require_admin(tenant_id=tenant_id):
+                    return
+                for k in ("integrity_telemetry_enabled", "otel_traces_enabled", "emit_cot_reasoning", "sign_telemetry_packets"):
+                    if k in body:
+                        _CLOUD_TELEMETRY_SETTINGS[k] = bool(body[k])
+                if "otel_endpoint" in body:
+                    _CLOUD_TELEMETRY_SETTINGS["otel_endpoint"] = str(body["otel_endpoint"]).strip()
+                _CLOUD_TELEMETRY_SETTINGS["last_updated"] = time.time()
+                self._send_json({"ok": True, "settings": _CLOUD_TELEMETRY_SETTINGS})
+                return
+
+            if parsed.path == "/api/shield/scan":
+                tenant_id = str(body.get("tenant_id") or "")
+                if not self._require_admin(tenant_id=tenant_id):
+                    return
+                scan_type = str(body.get("scan_type") or "quick")
+                from shield.local_api import LocalCockpitState
+                state = LocalCockpitState()
+                res = state.run_security_scan(scan_type=scan_type)
+                self._send_json(res)
+                return
+
+            if parsed.path == "/api/shield/ais/record":
+                tenant_id = str(body.get("tenant_id") or "")
+                if not self._require_admin(tenant_id=tenant_id):
+                    return
+                agent_id = str(body.get("agent_id") or "agent:default")
+                compliance = float(body.get("compliance", 1.0))
+                grounding = float(body.get("grounding", 1.0))
+                anomaly_penalty = float(body.get("anomaly_penalty", 0.0))
+                hardware_posture = float(body.get("hardware_posture", 0.1))
+                reason = str(body.get("reason") or "Cloud telemetry event")
+                action_context = str(body.get("action_context") or "")
+                tracker = _get_cloud_ais_tracker()
+                reading = tracker.record_event(
+                    agent_id=agent_id,
+                    compliance=compliance,
+                    grounding=grounding,
+                    anomaly_penalty=anomaly_penalty,
+                    hardware_posture=hardware_posture,
+                    reason=reason,
+                    action_context=action_context,
+                )
+                self._send_json({"ok": True, "reading": reading.to_dict()})
                 return
 
             if len(parts) == 5 and parts[:3] == ["api", "shield", "policies"]:

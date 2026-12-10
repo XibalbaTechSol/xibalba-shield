@@ -1593,7 +1593,6 @@ def main(argv: list[str] | None = None) -> int:
                        help="Post-containment Tier-3 adjudication backend: 'none', 'http', 'tokenlab', 'gemini', or 'auto'")
     p_run.add_argument("--tier3-endpoint", default="")
     p_run.add_argument("--tier3-token", default="",
-    p_run.add_argument("--tier3-token", default="",
                        help="Bearer/API token for Tier-3 provider (or AMD_TOKENLAB_API_KEY / GEMINI_API_KEY)")
     p_run.add_argument("--tier3-model", default="",
                        help="Model id for Tier 3 cloud adjudicator, case-exact (e.g. 'Qwen3.8-27B' for Token Lab or 'gemini-2.5-flash')")

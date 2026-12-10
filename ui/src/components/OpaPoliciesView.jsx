@@ -20,6 +20,21 @@ export function OpaPoliciesView({ api }) {
   const [error, setError] = useState(null)
   const [isCreatingNew, setIsCreatingNew] = useState(false)
   const [newPolicyId, setNewPolicyId] = useState('')
+  const [evalInput, setEvalInput] = useState(
+    JSON.stringify(
+      {
+        event: {
+          agent: { agent_id: 'agent:agy', did: 'did:integrity:b1a72980e8e45e97c7b92982a89b1963e470b45fa955c9bd245f046e1e32e39a' },
+          process: { pid: 4120, exe_path: '/usr/bin/python3', cmdline: 'python -m shield.cli' },
+          network: { dest_ip: '127.0.0.1', dest_port: 8181, protocol: 'tcp' },
+        },
+      },
+      null,
+      2
+    )
+  )
+  const [evalResult, setEvalResult] = useState(null)
+  const [evaluating, setEvaluating] = useState(false)
 
   const fetchPolicies = async () => {
     try {
@@ -268,6 +283,66 @@ export function OpaPoliciesView({ api }) {
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.5rem', fontSize: '0.75rem', color: '#64748b' }}>
             <span>Target File: <code>{isCreatingNew ? `${newPolicyId || 'custom'}.rego` : selected.file}</code></span>
             <span>{editContent.length} characters · {editContent.split('\n').length} lines · Evaluator: Rego v1</span>
+          </div>
+
+          {/* Interactive Input Evaluator */}
+          <div style={{ marginTop: '1.25rem', paddingTop: '1rem', borderTop: '1px solid #1e293b' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+              <span style={{ fontSize: '0.8rem', fontWeight: 600, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                Interactive Input Payload &amp; Evaluation Tester
+              </span>
+              <button
+                type="button"
+                className="primary-btn"
+                onClick={async () => {
+                  if (!api?.evaluateOpa) return
+                  setEvaluating(true)
+                  try {
+                    const parsed = JSON.parse(evalInput)
+                    const res = await api.evaluateOpa(parsed, selected?.id || 'smb')
+                    setEvalResult(res)
+                  } catch (err) {
+                    setEvalResult({ error: `Evaluation error: ${err.message}` })
+                  } finally {
+                    setEvaluating(false)
+                  }
+                }}
+                disabled={evaluating}
+                style={{ padding: '0.35rem 0.85rem', fontSize: '0.8rem', background: '#38bdf8', color: '#0f172a', border: 'none', borderRadius: '4px', cursor: evaluating ? 'not-allowed' : 'pointer', fontWeight: 600 }}
+              >
+                {evaluating ? 'Evaluating…' : 'Evaluate Input Against Policy'}
+              </button>
+            </div>
+            <textarea
+              rows={7}
+              value={evalInput}
+              onChange={(e) => setEvalInput(e.target.value)}
+              placeholder='{"event": { ... }}'
+              spellCheck="false"
+              style={{
+                width: '100%',
+                padding: '0.6rem',
+                fontFamily: '"JetBrains Mono", Consolas, Monaco, monospace',
+                fontSize: '0.8rem',
+                lineHeight: '1.4',
+                background: '#040711',
+                color: '#94a3b8',
+                border: '1px solid #1e293b',
+                borderRadius: '4px',
+                resize: 'vertical',
+                boxSizing: 'border-box',
+              }}
+            />
+            {evalResult && (
+              <div style={{ marginTop: '0.75rem', padding: '0.75rem', background: '#050c14', border: '1px solid #1e293b', borderRadius: '4px' }}>
+                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', marginBottom: '0.35rem' }}>
+                  Live OPA Evaluation Result
+                </span>
+                <pre style={{ margin: 0, fontFamily: 'monospace', fontSize: '0.8rem', color: evalResult.decision === 'deny' || evalResult.action === 'deny' ? '#f87171' : '#34d399', overflowX: 'auto' }}>
+                  {JSON.stringify(evalResult, null, 2)}
+                </pre>
+              </div>
+            )}
           </div>
         </div>
       )}

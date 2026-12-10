@@ -35,12 +35,12 @@ def test_containment_freezes_with_sigstop_and_can_resume():
     calls = []
     broker = ActionBroker(enable_destructive=True, readiness=_passed_readiness(), kill=lambda pid, sig: calls.append((pid, sig)))
 
-    frozen = broker.contain(4242)
-    resumed = broker.resume(4242)
+    frozen = broker.contain(99999)
+    resumed = broker.resume(99999)
 
     assert frozen.method == "SIGSTOP"
     assert resumed.method == "SIGCONT"
-    assert calls == [(4242, SIGSTOP), (4242, SIGCONT)]
+    assert calls == [(99999, SIGSTOP), (99999, SIGCONT)]
 
 
 def test_responder_interface_keeps_unverified_actions_disabled():
@@ -50,9 +50,9 @@ def test_responder_interface_keeps_unverified_actions_disabled():
     assert broker.capabilities.freeze_cgroup is False
     assert broker.capabilities.block_flow is False
     with pytest.raises(ResponderDisabled, match="kill_process"):
-        broker.kill_process(4242)
+        broker.kill_process(99999)
     with pytest.raises(ResponderDisabled, match="freeze_cgroup"):
-        broker.freeze_cgroup("/sys/fs/cgroup/example", pid=4242)
+        broker.freeze_cgroup("/sys/fs/cgroup/example", pid=99999)
     with pytest.raises(ResponderDisabled, match="block_flow"):
         broker.block_flow({"dst_ip": "127.0.0.1", "dst_port": 1})
 
@@ -70,12 +70,12 @@ def test_timeout_escalation_sends_sigkill_only_after_wait():
         sleep=lambda seconds: sleeps.append(seconds),
     )
 
-    result = broker.contain(4242, timeout_seconds=1.0)
+    result = broker.contain(99999, timeout_seconds=1.0)
 
     assert result.escalated is True
     assert result.method == "SIGKILL"
     assert sleeps == [1.0]
-    assert calls == [(4242, SIGSTOP), (4242, SIGKILL)]
+    assert calls == [(99999, SIGSTOP), (99999, SIGKILL)]
 
 
 @pytest.mark.skipif(IS_WINDOWS, reason="POSIX signals are Linux/Unix specific")
@@ -90,14 +90,14 @@ def test_freeze_resume_then_escalate_preserves_signal_order():
         sleep=lambda _seconds: None,
     )
 
-    broker.freeze(4242)
-    broker.resume(4242)
-    broker.escalate_to_kill(4242, timeout_seconds=1.0)
+    broker.freeze(99999)
+    broker.resume(99999)
+    broker.escalate_to_kill(99999, timeout_seconds=1.0)
 
     assert calls == [
-        (4242, SIGSTOP),
-        (4242, SIGCONT),
-        (4242, SIGKILL),
+        (99999, SIGSTOP),
+        (99999, SIGCONT),
+        (99999, SIGKILL),
     ]
 
 
@@ -110,12 +110,12 @@ def test_windows_containment_freezes_with_ntsuspend_and_resumes():
         win_resume=lambda pid: calls.append(("resume", pid)) or "NtResumeProcess",
     )
 
-    frozen = broker.contain(4242)
-    resumed = broker.resume(4242)
+    frozen = broker.contain(99999)
+    resumed = broker.resume(99999)
 
     assert frozen.method == "NtSuspendProcess"
     assert resumed.method == "NtResumeProcess"
-    assert calls == [("freeze", 4242), ("resume", 4242)]
+    assert calls == [("freeze", 99999), ("resume", 99999)]
 
 
 def test_windows_timeout_escalation_calls_win_kill():
@@ -131,12 +131,12 @@ def test_windows_timeout_escalation_calls_win_kill():
         sleep=lambda seconds: sleeps.append(seconds),
     )
 
-    result = broker.contain(4242, timeout_seconds=1.0)
+    result = broker.contain(99999, timeout_seconds=1.0)
 
     assert result.escalated is True
     assert result.method == "TerminateProcess"
     assert sleeps == [1.0]
-    assert calls == [("freeze", 4242), ("kill", 4242)]
+    assert calls == [("freeze", 99999), ("kill", 99999)]
 
 
 def test_windows_freeze_resume_escalate_preserves_order():
@@ -152,14 +152,14 @@ def test_windows_freeze_resume_escalate_preserves_order():
         sleep=lambda _seconds: None,
     )
 
-    broker.freeze(4242)
-    broker.resume(4242)
-    broker.escalate_to_kill(4242, timeout_seconds=1.0)
+    broker.freeze(99999)
+    broker.resume(99999)
+    broker.escalate_to_kill(99999, timeout_seconds=1.0)
 
     assert calls == [
-        ("freeze", 4242),
-        ("resume", 4242),
-        ("kill", 4242),
+        ("freeze", 99999),
+        ("resume", 99999),
+        ("kill", 99999),
     ]
 
 
@@ -199,11 +199,11 @@ def test_cgroup_freeze_and_resume_use_cgroup_freeze_file(tmp_path):
     (cgroup / "cgroup.procs").write_text("", encoding="ascii")
     broker = ActionBroker(enable_cgroup=True, readiness=_passed_readiness())
 
-    frozen = broker.freeze(4242, cgroup_path=cgroup)
+    frozen = broker.freeze(99999, cgroup_path=cgroup)
     assert frozen.method == "cgroup.freeze"
     assert freeze_file.read_text(encoding="ascii") == "1\n"
 
-    broker.resume(4242, cgroup_path=cgroup)
+    broker.resume(99999, cgroup_path=cgroup)
     assert freeze_file.read_text(encoding="ascii") == "0\n"
 
 
@@ -217,16 +217,16 @@ def test_destructive_flag_cannot_bypass_readiness_gate():
     broker = ActionBroker(enable_destructive=True)
     assert broker.capabilities.kill_process is False
     with pytest.raises(ResponderDisabled, match="every production readiness proof"):
-        broker.kill_process(4242)
+        broker.kill_process(99999)
 
 
 @pytest.mark.skipif(IS_WINDOWS, reason="POSIX signals are Linux/Unix specific")
 def test_passed_readiness_enables_kill_responder():
     calls = []
     broker = ActionBroker(enable_destructive=True, readiness=_passed_readiness(), kill=lambda pid, sig: calls.append((pid, sig)))
-    result = broker.kill_process(4242)
+    result = broker.kill_process(99999)
     assert result.method == "SIGKILL"
-    assert calls == [(4242, SIGKILL)]
+    assert calls == [(99999, SIGKILL)]
 
 
 def test_passed_readiness_enables_validated_network_adapter():
@@ -236,7 +236,7 @@ def test_passed_readiness_enables_validated_network_adapter():
         readiness=_passed_readiness(),
         block_network=lambda flow: flows.append(flow) or "test-firewall",
     )
-    flow = {"protocol": "tcp", "dst_ip": "192.0.2.8", "dst_port": 443, "pid": 4242}
+    flow = {"protocol": "tcp", "dst_ip": "192.0.2.8", "dst_port": 443, "pid": 99999}
     result = broker.block_flow(flow)
     assert result.method == "test-firewall"
     assert result.action == "block_flow"

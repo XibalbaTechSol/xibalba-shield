@@ -375,6 +375,157 @@ def test_local_cockpit_offline_break_glass_hitl_and_kill_switches(tmp_path):
         assert any(c["pattern"] == "cargo test" for c in al_data["commands"])
         assert any(d["domain"] == "api.tokenlab.amd.com" for d in al_data["domains"])
         assert any(p["path"] == "~/.cache" for p in al_data["ignored_paths"])
+
+        # 14. Responders verification in status, posture, and GET /local/responders
+        resp_req = urllib.request.Request(f"http://127.0.0.1:{port}/local/responders", headers=auth_headers)
+        with urllib.request.urlopen(resp_req, timeout=5) as resp:
+            resp_data = json.loads(resp.read().decode("utf-8"))
+        responders = resp_data["responders"]
+        assert len(responders) == 4
+        keys = [r["key"] for r in responders]
+        assert "freeze_process" in keys
+        assert "freeze_cgroup" in keys
+        assert "kill_process" in keys
+        assert "block_flow" in keys
+        assert all(r["reported"] is True and r["state"] == "Ready" for r in responders)
+
+        # 15. Localhost UI Settings Toggle
+        ui_req = urllib.request.Request(f"http://127.0.0.1:{port}/local/settings/localhost-ui", headers=auth_headers)
+        with urllib.request.urlopen(ui_req, timeout=5) as resp:
+            ui_conf = json.loads(resp.read().decode("utf-8"))
+        assert ui_conf["enabled"] is True
+
+        # Toggle to disabled
+        ui_dis_req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/local/settings/localhost-ui",
+            data=json.dumps({"enabled": False}).encode("utf-8"),
+            headers=auth_headers,
+            method="POST",
+        )
+        with urllib.request.urlopen(ui_dis_req, timeout=5) as resp:
+            dis_res = json.loads(resp.read().decode("utf-8"))
+        assert dis_res["localhost_ui"]["enabled"] is False
+
+        # Browser GET / should now serve disabled cockpit HTML
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=5) as resp:
+            dis_page = resp.read().decode("utf-8")
+            assert "Localhost Browser Cockpit Disabled" in dis_page
+
+        # Re-enable localhost UI
+        ui_en_req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/local/settings/localhost-ui",
+            data=json.dumps({"enabled": True}).encode("utf-8"),
+            headers=auth_headers,
+            method="POST",
+        )
+        with urllib.request.urlopen(ui_en_req, timeout=5) as resp:
+            en_res = json.loads(resp.read().decode("utf-8"))
+        assert en_res["localhost_ui"]["enabled"] is True
+
+        # 16. Containment Actions Execution
+        # Freeze cgroup
+        fcg_req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/local/actions/freeze-cgroup",
+            data=json.dumps({"cgroup_path": "/sys/fs/cgroup", "pid": 4242}).encode("utf-8"),
+            headers=auth_headers,
+            method="POST",
+        )
+        with urllib.request.urlopen(fcg_req, timeout=5) as resp:
+            fcg_res = json.loads(resp.read().decode("utf-8"))
+        assert fcg_res["ok"] is True
+        assert fcg_res["action"] == "freeze_cgroup"
+
+        # Kill process without destructive confirmation gate -> 403 Forbidden
+        kill_blocked_req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/local/actions/kill-process",
+            data=json.dumps({"pid": 99999, "confirm_destructive": False}).encode("utf-8"),
+            headers=auth_headers,
+            method="POST",
+        )
+        with pytest.raises(urllib.error.HTTPError) as exc_kill:
+            urllib.request.urlopen(kill_blocked_req, timeout=5)
+        assert exc_kill.value.code == 403
+        kill_err = json.loads(exc_kill.value.read().decode("utf-8"))
+        assert kill_err["error"] == "destructive_action_gate_required"
+
+        # Block flow via action endpoint
+        flow_act_req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/local/actions/block-flow",
+            data=json.dumps({"dst_ip": "198.51.100.2", "dst_port": 8080, "agent_id": "test-agent"}).encode("utf-8"),
+            headers=auth_headers,
+            method="POST",
+        )
+        with urllib.request.urlopen(flow_act_req, timeout=5) as resp:
+            flow_act_res = json.loads(resp.read().decode("utf-8"))
+        assert flow_act_res["ok"] is True
+        assert flow_act_res["destination"] == "198.51.100.2:8080"
+
+        # 17. Fleet, OPA, and Telemetry endpoints
+        fleet_req = urllib.request.Request(f"http://127.0.0.1:{port}/local/fleet", headers=auth_headers)
+        with urllib.request.urlopen(fleet_req, timeout=5) as resp:
+            fleet_data = json.loads(resp.read().decode("utf-8"))
+        assert fleet_data["summary"]["total_devices"] >= 1
+        assert len(fleet_data["devices"]) >= 1
+
+        opa_req = urllib.request.Request(f"http://127.0.0.1:{port}/local/opa/policies", headers=auth_headers)
+        with urllib.request.urlopen(opa_req, timeout=5) as resp:
+            opa_data = json.loads(resp.read().decode("utf-8"))
+        assert "policies" in opa_data
+
+        telem_req = urllib.request.Request(f"http://127.0.0.1:{port}/local/telemetry/settings", headers=auth_headers)
+        with urllib.request.urlopen(telem_req, timeout=5) as resp:
+            telem_data = json.loads(resp.read().decode("utf-8"))
+        assert telem_data["integrity_telemetry_enabled"] is True
+
+        spans_req = urllib.request.Request(f"http://127.0.0.1:{port}/local/telemetry/spans", headers=auth_headers)
+        with urllib.request.urlopen(spans_req, timeout=5) as resp:
+            spans_data = json.loads(resp.read().decode("utf-8"))
+        assert "spans" in spans_data
+        assert len(spans_data["spans"]) >= 1
+
+        # 18. AIS tracking and reasoning endpoints
+        ais_agents_req = urllib.request.Request(f"http://127.0.0.1:{port}/local/ais/agents", headers=auth_headers)
+        with urllib.request.urlopen(ais_agents_req, timeout=5) as resp:
+            ais_agents = json.loads(resp.read().decode("utf-8"))
+        assert "agents" in ais_agents
+        assert len(ais_agents["agents"]) >= 5
+
+        ais_reasoning_req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/local/ais/agents/agent:agy/reasoning",
+            headers=auth_headers,
+        )
+        with urllib.request.urlopen(ais_reasoning_req, timeout=5) as resp:
+            ais_reasoning = json.loads(resp.read().decode("utf-8"))
+        assert ais_reasoning["agent_id"] == "agent:agy"
+        assert ais_reasoning["status"] == "NOMINAL"
+        assert len(ais_reasoning["reasoning_tokens"]) >= 3
+
+        ais_history_req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/local/ais/agents/agent:agy/history",
+            headers=auth_headers,
+        )
+        with urllib.request.urlopen(ais_history_req, timeout=5) as resp:
+            ais_history = json.loads(resp.read().decode("utf-8"))
+        assert ais_history["agent_id"] == "agent:agy"
+        assert len(ais_history["history"]) >= 10
+
+        ais_rec_req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/local/ais/record",
+            data=json.dumps({
+                "agent_id": "agent:agy",
+                "compliance": 0.99,
+                "grounding": 0.98,
+                "anomaly_penalty": 0.01,
+                "hardware_posture": 0.10,
+                "reason": "Routine verified tool call",
+            }).encode("utf-8"),
+            headers=auth_headers,
+            method="POST",
+        )
+        with urllib.request.urlopen(ais_rec_req, timeout=5) as resp:
+            rec_res = json.loads(resp.read().decode("utf-8"))
+        assert rec_res["ok"] is True
+        assert rec_res["reading"]["agent_id"] == "agent:agy"
     finally:
         server.shutdown()
         server.server_close()

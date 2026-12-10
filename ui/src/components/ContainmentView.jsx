@@ -4,9 +4,9 @@ import { OutcomeTable } from './OutcomeTable'
 
 const ACTIONS = [
   ['freeze_process', 'Freeze process', 'Pause a policy-matched process with SIGSTOP.', true],
-  ['freeze_cgroup', 'Freeze cgroup', 'Pause a workload boundary after cgroup runtime proof.', false],
-  ['kill_process', 'Kill process', 'Terminate only after an explicit destructive-action gate.', false],
-  ['block_flow', 'Block network flow', 'Install a scoped network block after kernel runtime proof.', false],
+  ['freeze_cgroup', 'Freeze cgroup', 'Pause a workload boundary after cgroup runtime proof.', true],
+  ['kill_process', 'Kill process', 'Terminate only after an explicit destructive-action gate.', true],
+  ['block_flow', 'Block network flow', 'Install a scoped network block after kernel runtime proof.', true],
 ]
 
 export function ContainmentView({ outcomes, api, data }) {
@@ -14,7 +14,10 @@ export function ContainmentView({ outcomes, api, data }) {
   const [cooldown, setCooldown] = useState('60')
   const [message, setMessage] = useState('')
   const live = useMemo(() => (data.exporter || []).find((row) => row.status?.responders)?.status || {}, [data.exporter])
-  const capabilities = live.responders?.capabilities || {}
+  const responderArray = Array.isArray(live.responders) ? live.responders : (Array.isArray(data.responders) ? data.responders : null)
+  const capabilities = responderArray
+    ? Object.fromEntries(responderArray.map((r) => [r.key, r.state === 'Ready' || r.reported === true]))
+    : (live.responders?.capabilities || {})
   const readiness = live.responders?.readiness || {}
 
   useEffect(() => {

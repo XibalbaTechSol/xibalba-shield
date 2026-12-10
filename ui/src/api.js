@@ -68,6 +68,13 @@ export class ShieldApi {
       tenant: false,
     })
   }
+  evaluateOpa(evalInput, policy = 'smb') {
+    return this.request('/api/shield/opa/evaluate', {
+      method: 'POST',
+      body: { tenant_id: this.tenantId, policy, input: evalInput },
+      tenant: false,
+    })
+  }
   commissioningMetrics(deviceId = '') { return this.request(`/api/shield/commissioning-metrics${deviceId ? `?device_id=${encodeURIComponent(deviceId)}` : ''}`) }
   enforcementOutcomes(deviceId = '') { return this.request(`/api/shield/enforcement-outcomes${deviceId ? `?device_id=${encodeURIComponent(deviceId)}` : ''}`) }
   deployPolicy(deviceId, policy) { return this.request(`/api/shield/policies/${encodeURIComponent(this.tenantId)}/${encodeURIComponent(deviceId)}`, { method: 'POST', body: policy, tenant: false }) }
@@ -183,4 +190,62 @@ export class ShieldApi {
       tenant: false,
     })
   }
+
+  fleet() {
+    return this.request('/api/shield/fleet')
+  }
+
+  networkGraph() {
+    return this.request('/api/shield/network-graph')
+  }
+
+  telemetrySettings() {
+    return this.request('/api/shield/telemetry/settings')
+  }
+
+  updateTelemetrySettings(settings) {
+    return this.request('/api/shield/telemetry/settings', {
+      method: 'POST',
+      body: { ...settings, tenant_id: this.tenantId },
+      tenant: false,
+    })
+  }
+
+  telemetrySpans() {
+    return this.request('/api/shield/telemetry/spans')
+  }
+
+  securityScan() {
+    return this.request('/api/shield/scan')
+  }
+
+  runSecurityScan(scanType = 'quick') {
+    return this.request('/api/shield/scan', {
+      method: 'POST',
+      body: { scan_type: scanType, tenant_id: this.tenantId },
+      tenant: false,
+    })
+  }
+
+  aisAgents() {
+    return this.request('/api/shield/ais/agents')
+  }
+
+  aisReasoning(agentId) {
+    return this.request(`/api/shield/ais/agents/${encodeURIComponent(agentId)}/reasoning`)
+  }
+
+  aisHistory(agentId) {
+    return this.request(`/api/shield/ais/agents/${encodeURIComponent(agentId)}/history`)
+  }
+
+  recordAisEvent(payload) {
+    return this.request('/api/shield/ais/record', {
+      method: 'POST',
+      body: { ...payload, tenant_id: this.tenantId },
+      tenant: false,
+    })
+  }
 }
+
+
