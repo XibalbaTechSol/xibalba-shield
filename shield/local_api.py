@@ -2087,8 +2087,8 @@ def create_local_cockpit_server(
 
         def do_GET(self) -> None:
             path = urlparse(self.path).path
-            if path == "/":
-                if dist_root is not None:
+            if path in ("/", "/cockpit.html", "/raw"):
+                if path == "/" and dist_root is not None:
                     index_html = (dist_root / "index.html").read_text(encoding="utf-8")
                     bootstrap = (
                         f"<script>window.__SHIELD_LOCAL_API__ = "
