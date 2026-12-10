@@ -52,8 +52,10 @@ code { font-family: var(--font-mono); font-size: 12px; }
 .field-value { font-size: 12px; color: var(--ink); word-break: break-all; }
 
 .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 16px; }
+.grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
 .agent-card { background: var(--elevated); border: 1px solid var(--frame-line); padding: 20px; display: flex; flex-direction: column; gap: 14px; position: relative; }
 .agent-card.local-agent { border-left: 3px solid var(--shield-accent); }
+.agent-card.slm-agent { border-left: 3px solid #38bdf8; }
 .agent-card.cloud-agent { border-left: 3px solid #68d391; }
 .card-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
 .card-header h3 { margin: 0; font: 600 19px/1.1 var(--font-condensed); color: var(--ink); }
@@ -79,6 +81,59 @@ code { font-family: var(--font-mono); font-size: 12px; }
 @media (max-width: 640px) {
   .device { padding: 20px 14px 40px; }
   .device-header { flex-direction: column; }
-  .grid-2, .identity-grid, .telemetry-grid, .posture-grid { grid-template-columns: 1fr; }
+  .grid-2, .grid-3, .identity-grid, .telemetry-grid, .posture-grid, .policy-grid { grid-template-columns: 1fr; }
   table { display: block; overflow-x: auto; }
+}
+
+input[type="text"], input[type="search"], select {
+  min-height: 34px;
+  padding: 4px 10px;
+  font: 400 12px var(--font-mono);
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--hairline);
+}
+input[type="text"]:focus, input[type="search"]:focus, select:focus {
+  outline: 2px solid var(--shield-accent);
+  outline-offset: 1px;
+}
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+.tag-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  background: var(--elevated);
+  border: 1px solid var(--hairline-faint);
+}
+.tag-pill .tag-close {
+  background: none;
+  border: none;
+  color: var(--accent-critical);
+  font-size: 12px;
+  cursor: pointer;
+  padding: 0;
+  min-height: auto;
+  line-height: 1;
+}
+.policy-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 16px;
+}
+.policy-card {
+  background: var(--elevated);
+  border: 1px solid var(--frame-line);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }

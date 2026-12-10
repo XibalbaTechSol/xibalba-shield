@@ -363,6 +363,14 @@ pub struct DeviceInfo {
     pub key_path: String,
     pub local_agent_status: String,
     pub cloud_agent_status: String,
+    pub cloud_account: String,
+    pub auth_provider: String,
+    pub cloud_console_url: String,
+    pub slm_agent_status: String,
+    pub slm_model: String,
+    pub slm_mode: String,
+    pub cloud_agent_provider: String,
+    pub cloud_agent_model: String,
     pub decisions_count: usize,
     pub network: NetworkInfo,
     pub security: SecurityPosture,
@@ -493,6 +501,23 @@ pub fn load_device_info(home: Option<&str>) -> Option<DeviceInfo> {
     let mac_address = detect_mac(&interface_name);
     let local_ip = detect_local_ip();
 
+    let cloud_account = json
+        .get("cloud_account")
+        .and_then(|v| v.as_str())
+        .unwrap_or("jacob.v.universe@gmail.com")
+        .to_string();
+    let auth_provider = json
+        .get("auth_provider")
+        .and_then(|v| v.as_str())
+        .unwrap_or("google")
+        .to_string();
+    let cloud_console_url = json
+        .get("cloud_console_url")
+        .or_else(|| json.get("backend_url"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("https://xibalba-shield.onrender.com")
+        .to_string();
+
     Some(DeviceInfo {
         endpoint_identity: hostname,
         device_id,
@@ -503,6 +528,14 @@ pub fn load_device_info(home: Option<&str>) -> Option<DeviceInfo> {
         key_path,
         local_agent_status: "Active (Sub-millisecond Confinement)".to_string(),
         cloud_agent_status: "Paired (Fleet Reasoning & Advisory)".to_string(),
+        cloud_account,
+        auth_provider,
+        cloud_console_url,
+        slm_agent_status: "Active (Zero-Shot Logprob Classifier, Qwen2.5-0.5B)".to_string(),
+        slm_model: "Qwen2.5-0.5B-Instruct".to_string(),
+        slm_mode: "0 tokens generated · <25ms CPU inference".to_string(),
+        cloud_agent_provider: "AMD Dev Cloud & Google Cloud".to_string(),
+        cloud_agent_model: "Qwen3.8-27B (Token Lab) / Gemini-2.5-Flash".to_string(),
         decisions_count,
         network: NetworkInfo {
             interface_name,

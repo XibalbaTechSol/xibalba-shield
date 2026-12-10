@@ -312,6 +312,56 @@ def test_local_cockpit_offline_break_glass_hitl_and_kill_switches(tmp_path):
             assert key in res_data["current"], f"missing current telemetry key {key}"
             assert key in res_data["buckets"][-1], f"missing bucket telemetry key {key}"
         assert len(res_data["buckets"]) == 12
+
+        # 12. Network flow block & unblock
+        unblock_req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/local/agent-network/unblock",
+            data=json.dumps({"dst_ip": "1.2.3.4", "dst_port": 443}).encode("utf-8"),
+            headers=auth_headers,
+            method="POST",
+        )
+        with urllib.request.urlopen(unblock_req, timeout=5) as resp:
+            unblock_data = json.loads(resp.read().decode("utf-8"))
+        assert unblock_data["ok"] is True
+        assert unblock_data["unblocked"] is True
+
+        # 13. Allowlists CRUD
+        cmd_add = urllib.request.Request(
+            f"http://127.0.0.1:{port}/local/allowlists/commands/add",
+            data=json.dumps({"pattern": "cargo test", "description": "Rust test suite"}).encode("utf-8"),
+            headers=auth_headers,
+            method="POST",
+        )
+        with urllib.request.urlopen(cmd_add, timeout=5) as resp:
+            cmd_rec = json.loads(resp.read().decode("utf-8"))
+        assert cmd_rec["command"]["pattern"] == "cargo test"
+
+        dom_add = urllib.request.Request(
+            f"http://127.0.0.1:{port}/local/allowlists/domains/add",
+            data=json.dumps({"domain": "api.tokenlab.amd.com", "description": "AMD Token Lab"}).encode("utf-8"),
+            headers=auth_headers,
+            method="POST",
+        )
+        with urllib.request.urlopen(dom_add, timeout=5) as resp:
+            dom_rec = json.loads(resp.read().decode("utf-8"))
+        assert dom_rec["domain"]["domain"] == "api.tokenlab.amd.com"
+
+        ign_add = urllib.request.Request(
+            f"http://127.0.0.1:{port}/local/allowlists/ignored-paths/add",
+            data=json.dumps({"path": "~/.cache", "target_type": "directory", "reason": "temp caches"}).encode("utf-8"),
+            headers=auth_headers,
+            method="POST",
+        )
+        with urllib.request.urlopen(ign_add, timeout=5) as resp:
+            ign_rec = json.loads(resp.read().decode("utf-8"))
+        assert ign_rec["ignored_path"]["path"] == "~/.cache"
+
+        al_req = urllib.request.Request(f"http://127.0.0.1:{port}/local/allowlists", headers=auth_headers)
+        with urllib.request.urlopen(al_req, timeout=5) as resp:
+            al_data = json.loads(resp.read().decode("utf-8"))
+        assert any(c["pattern"] == "cargo test" for c in al_data["commands"])
+        assert any(d["domain"] == "api.tokenlab.amd.com" for d in al_data["domains"])
+        assert any(p["path"] == "~/.cache" for p in al_data["ignored_paths"])
     finally:
         server.shutdown()
         server.server_close()

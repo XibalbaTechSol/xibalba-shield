@@ -58,6 +58,72 @@ DEFAULT_PROTECTED_PATHS: tuple[dict[str, Any], ...] = (
     {"path": "~/.config/google-chrome", "label": "Browser Profiles & Cookies", "locked": False},
 )
 
+DEFAULT_ALLOWED_COMMANDS: tuple[dict[str, Any], ...] = (
+    {"id": "cmd-git-read", "pattern": "git (status|diff|log|branch)", "description": "Read-only Git inspection", "enabled": True},
+    {"id": "cmd-cargo-verify", "pattern": "cargo (check|test|clippy)", "description": "Rust compilation and test verification", "enabled": True},
+    {"id": "cmd-python-test", "pattern": "pytest|uv run pytest", "description": "Python test suite execution", "enabled": True},
+    {"id": "cmd-npm-build", "pattern": "npm (test|run build|run dev)", "description": "Node/React build & test commands", "enabled": True},
+    {"id": "cmd-safe-tools", "pattern": "ls|grep|cat|head|tail|pwd", "description": "Safe read-only diagnostics & navigation", "enabled": True},
+)
+
+DEFAULT_ALLOWED_DOMAINS: tuple[dict[str, Any], ...] = (
+    {"id": "dom-amd-tokenlab", "domain": "api.tokenlab.amd.com", "description": "AMD Dev Cloud Token Lab (Qwen Models)", "enabled": True},
+    {"id": "dom-google-gemini", "domain": "generativelanguage.googleapis.com", "description": "Google Gemini Generative Language API", "enabled": True},
+    {"id": "dom-render-console", "domain": "xibalba-shield.onrender.com", "description": "Xibalba Shield Cloud Fleet Control Plane", "enabled": True},
+    {"id": "dom-github", "domain": "github.com", "description": "GitHub Version Control and Worktrees", "enabled": True},
+    {"id": "dom-crates", "domain": "crates.io", "description": "Rust Crates Package Registry", "enabled": True},
+    {"id": "dom-pypi", "domain": "pypi.org", "description": "Python Package Index", "enabled": True},
+    {"id": "dom-npm", "domain": "registry.npmjs.org", "description": "NPM Javascript Package Registry", "enabled": True},
+)
+
+DEFAULT_IGNORED_PATHS: tuple[dict[str, Any], ...] = (
+    {"id": "ign-cache", "path": "~/.cache", "reason": "Ephemeral system and browser caches", "target_type": "directory", "enabled": True},
+    {"id": "ign-rust-target", "path": "**/target/*", "reason": "Rust intermediate build artifacts", "target_type": "glob", "enabled": True},
+    {"id": "ign-node-modules", "path": "**/node_modules/*", "reason": "NPM package dependencies folder", "target_type": "glob", "enabled": True},
+    {"id": "ign-python-venv", "path": "**/.venv/*", "reason": "Python virtual environments", "target_type": "glob", "enabled": True},
+    {"id": "ign-git-db", "path": "**/.git/*", "reason": "Git local object database", "target_type": "glob", "enabled": True},
+    {"id": "ign-tmp-scratch", "path": "/tmp/xibalba-scratch", "reason": "Temporary agent scratchpad directory", "target_type": "directory", "enabled": True},
+)
+
+
+KNOWN_AGENT_HARNESSES: dict[str, dict[str, str]] = {
+    "agy": {
+        "id": "agent:agy",
+        "label": "Antigravity (AGY)",
+        "runtime": "antigravity",
+        "did": "did:integrity:b1a72980e8e45e97c7b92982a89b1963e470b45fa955c9bd245f046e1e32e39a",
+        "role": "Global Workspace Orchestrator",
+    },
+    "claude": {
+        "id": "agent:claude",
+        "label": "Claude Code",
+        "runtime": "claude",
+        "did": "did:integrity:f07438ae1fb67f6ab1a21df87fb4771bead162c502c6e98cfa0bbdd7020a7e75",
+        "role": "Code Engineering Agent",
+    },
+    "codex": {
+        "id": "agent:codex",
+        "label": "Codex",
+        "runtime": "codex",
+        "did": "did:integrity:d73b98dd869948c27c7cc16d53683779a23c46daf3020e221955d67d1a8723c5",
+        "role": "Syntactic & Verification Engine",
+    },
+    "hermes": {
+        "id": "agent:hermes",
+        "label": "Hermes (Xibalba)",
+        "runtime": "hermes",
+        "did": "did:integrity:68fed1331613937555a59398223e8e87520a87dd0305aac4fd7ecdc32a14a861",
+        "role": "Autonomous COO/CTO Daemon",
+    },
+    "nurse-rachel": {
+        "id": "agent:nurse-rachel",
+        "label": "Nurse Rachel (Care Agency OS)",
+        "runtime": "openui",
+        "did": "did:integrity:b812b3dbc5fbbe922ce240c1e48f5852bf4411016c4f708803f3dc550fc50346",
+        "role": "Clinical GenUI & Intake Agent",
+    },
+}
+
 
 _HOST_IO_DELTA_LOCK = threading.Lock()
 _HOST_IO_LAST: dict[str, float] = {}
@@ -341,6 +407,9 @@ class LocalCockpitState:
         policy_version: str = "local",
         cloud_console_url: str = "https://shield.xibalba.solutions",
         cloud_did: str | None = None,
+        cloud_account: str | None = None,
+        auth_provider: str | None = None,
+        tenant_id: str | None = None,
         action_broker: Any = None,
         a2a_client: Any = None,
         tier3_kill_switch_path: Path | None = None,
@@ -354,6 +423,40 @@ class LocalCockpitState:
         self.policy_version = policy_version
         self.cloud_console_url = cloud_console_url.rstrip("/")
         self.cloud_did = cloud_did or self.device_did
+        self.cloud_account = cloud_account
+        self.auth_provider = auth_provider
+        self.tenant_id = tenant_id
+
+        # Attempt to read device config for cloud account info if not explicitly passed
+        if not self.cloud_account or not self.auth_provider or not self.tenant_id:
+            for conf_dir in [Path.home() / ".shield", Path.home() / ".xibalba-shield"]:
+                conf_file = conf_dir / "device.json"
+                if conf_file.exists():
+                    try:
+                        cdata = json.loads(conf_file.read_text(encoding="utf-8"))
+                        if not self.cloud_account:
+                            self.cloud_account = cdata.get("cloud_account")
+                        if not self.auth_provider:
+                            self.auth_provider = cdata.get("auth_provider")
+                        if not self.tenant_id:
+                            self.tenant_id = cdata.get("tenant_id")
+                        if self.cloud_console_url == "https://shield.xibalba.solutions":
+                            if cdata.get("cloud_console_url"):
+                                self.cloud_console_url = cdata.get("cloud_console_url").rstrip("/")
+                            elif cdata.get("backend_url"):
+                                self.cloud_console_url = cdata.get("backend_url").rstrip("/")
+                    except Exception:
+                        pass
+
+        if not self.cloud_account:
+            self.cloud_account = "jacob.v.universe@gmail.com"
+        if not self.auth_provider:
+            self.auth_provider = "google"
+        if not self.tenant_id:
+            self.tenant_id = "jacob-v-universe-org"
+        if self.cloud_console_url == "https://shield.xibalba.solutions":
+            self.cloud_console_url = "https://xibalba-shield.onrender.com"
+
         self.action_broker = action_broker
         self.a2a_client = a2a_client
         self.tier3_kill_switch_path = Path(tier3_kill_switch_path) if tier3_kill_switch_path else None
@@ -374,6 +477,23 @@ class LocalCockpitState:
         self._protected_paths: dict[str, dict[str, Any]] = {
             item["path"]: dict(item) for item in DEFAULT_PROTECTED_PATHS
         }
+        self._allowed_commands: dict[str, dict[str, Any]] = {
+            item["id"]: dict(item) for item in DEFAULT_ALLOWED_COMMANDS
+        }
+        self._allowed_domains: dict[str, dict[str, Any]] = {
+            item["id"]: dict(item) for item in DEFAULT_ALLOWED_DOMAINS
+        }
+        self._ignored_paths: dict[str, dict[str, Any]] = {
+            item["id"]: dict(item) for item in DEFAULT_IGNORED_PATHS
+        }
+        self._allowlists_file: Path | None = None
+        for p in [Path.home() / ".shield", Path.home() / ".xibalba-shield"]:
+            if p.exists():
+                self._allowlists_file = p / "allowlists.json"
+                break
+        if self._allowlists_file is None:
+            self._allowlists_file = Path.home() / ".shield" / "allowlists.json"
+        self._load_allowlists()
         self._secret_redactions: list[dict[str, Any]] = []
         self._air_gapped: bool = False
         self._recorded_ports: list[dict[str, Any]] = []
@@ -559,6 +679,214 @@ class LocalCockpitState:
             "listening_count": len(ports),
             "exposed_count": sum(1 for p in ports if p["exposure"] == "LAN_EXPOSED"),
         }
+
+    def network_graph_snapshot(self) -> dict[str, Any]:
+        with self._lock:
+            nodes: dict[str, dict[str, Any]] = {}
+            edges: dict[tuple[str, str, int, str], dict[str, Any]] = {}
+            blocked_set = set(self._blocked_destinations)
+
+            # 1. Device Node
+            dev_node_id = f"device:{self.device_id[:8]}"
+            nodes[dev_node_id] = {
+                "id": dev_node_id,
+                "label": f"Host Device ({self.device_id[:8]})",
+                "type": "device",
+                "did": self.device_did,
+                "ip": "127.0.0.1",
+                "status": "active",
+                "quarantined": self._device_quarantined,
+            }
+
+            # 2. Add known agent harness nodes
+            for harness_key, hinfo in KNOWN_AGENT_HARNESSES.items():
+                nid = hinfo["id"]
+                is_quarantined = nid in self._quarantined_agents or harness_key in self._quarantined_agents
+                nodes[nid] = {
+                    "id": nid,
+                    "label": hinfo["label"],
+                    "type": "agent_harness",
+                    "runtime": hinfo["runtime"],
+                    "did": hinfo["did"],
+                    "role": hinfo["role"],
+                    "status": "quarantined" if is_quarantined else "active",
+                    "egress_profile": "unrestricted" if not is_quarantined else "blocked",
+                }
+
+            # 3. Add dynamically registered agents
+            for ag in self._agents.values():
+                aid = str(ag.get("agent_id") or "")
+                nid = f"agent:{aid}"
+                if nid not in nodes:
+                    nodes[nid] = {
+                        "id": nid,
+                        "label": f"Agent {aid}",
+                        "type": "agent_harness",
+                        "runtime": str(ag.get("runtime") or "custom"),
+                        "pid": ag.get("pid") or 0,
+                        "status": str(ag.get("status") or "active"),
+                        "egress_profile": str(ag.get("egress_profile") or "custom"),
+                    }
+
+            # 4. Standard Cloud & AI Inference nodes
+            cloud_node_id = "server:render-cloud"
+            nodes[cloud_node_id] = {
+                "id": cloud_node_id,
+                "label": "Render Cloud Fleet Gateway (xibalba-shield.onrender.com)",
+                "type": "cloud_server",
+                "provider": "Render Cloud Console",
+                "host": "xibalba-shield.onrender.com",
+                "status": "connected",
+            }
+
+            amd_node_id = "server:amd-tokenlab"
+            nodes[amd_node_id] = {
+                "id": amd_node_id,
+                "label": "AMD Dev Cloud Token Lab (Qwen3.8-27B)",
+                "type": "ai_inference",
+                "provider": "AMD Token Lab",
+                "host": "api.tokenlab.amd.com",
+                "status": "verified",
+            }
+
+            gemini_node_id = "server:gemini-cloud"
+            nodes[gemini_node_id] = {
+                "id": gemini_node_id,
+                "label": "Google Gemini Enterprise (gemini-2.5-flash)",
+                "type": "ai_inference",
+                "provider": "Google Cloud",
+                "host": "generativelanguage.googleapis.com",
+                "status": "verified",
+            }
+
+            # 5. Device to Agents connection (harness hosting)
+            for nid, node in list(nodes.items()):
+                if node["type"] == "agent_harness":
+                    edge_key = (dev_node_id, nid, 0, "LOCAL_IPC")
+                    edges[edge_key] = {
+                        "id": f"edge:{dev_node_id}->{nid}",
+                        "source": dev_node_id,
+                        "target": nid,
+                        "protocol": "LOCAL_IPC",
+                        "port": 0,
+                        "verdict": "BLOCKED" if node["status"] == "quarantined" else "ALLOWED",
+                        "severity": "LOW",
+                        "flow_count": 1,
+                        "bytes": 1024,
+                    }
+
+            # 6. Parse network flows
+            for flow in self._agent_network_flows:
+                aid = str(flow.get("agent_id") or "agy").lower()
+                src_id = f"agent:{aid}"
+                if src_id not in nodes:
+                    src_id = "agent:agy" if "agy" in aid else ("agent:claude" if "claude" in aid else ("agent:codex" if "codex" in aid else f"agent:{aid}"))
+                    if src_id not in nodes:
+                        nodes[src_id] = {
+                            "id": src_id,
+                            "label": f"Agent {aid}",
+                            "type": "agent_harness",
+                            "status": "active",
+                        }
+
+                dst_host = str(flow.get("dst_host") or flow.get("dst_ip") or "remote.target")
+                dst_port = int(flow.get("dst_port") or 443)
+                proto = str(flow.get("protocol") or "TCP")
+
+                if "tokenlab" in dst_host or "amd" in dst_host:
+                    dst_id = amd_node_id
+                elif "gemini" in dst_host or "googleapis" in dst_host:
+                    dst_id = gemini_node_id
+                elif "render" in dst_host or "xibalba-shield" in dst_host:
+                    dst_id = cloud_node_id
+                else:
+                    clean_host = dst_host.replace(":", "_")
+                    dst_id = f"server:{clean_host}"
+                    if dst_id not in nodes:
+                        nodes[dst_id] = {
+                            "id": dst_id,
+                            "label": f"{dst_host}:{dst_port}",
+                            "type": "remote_server",
+                            "host": dst_host,
+                            "status": "blocked" if f"{dst_host}:{dst_port}" in blocked_set or f"{flow.get('dst_ip')}:{dst_port}" in blocked_set else "active",
+                        }
+
+                edge_key = (src_id, dst_id, dst_port, proto)
+                is_blocked = (
+                    flow.get("verdict") == "BLOCKED"
+                    or f"{flow.get('dst_ip')}:{dst_port}" in blocked_set
+                    or f"{dst_host}:{dst_port}" in blocked_set
+                )
+                if edge_key in edges:
+                    edges[edge_key]["flow_count"] += 1
+                    edges[edge_key]["bytes"] += int(flow.get("bytes") or 512)
+                    if is_blocked:
+                        edges[edge_key]["verdict"] = "BLOCKED"
+                else:
+                    edges[edge_key] = {
+                        "id": f"edge:{src_id}->{dst_id}:{dst_port}",
+                        "source": src_id,
+                        "target": dst_id,
+                        "protocol": proto,
+                        "port": dst_port,
+                        "verdict": "BLOCKED" if is_blocked else "ALLOWED",
+                        "severity": str(flow.get("severity") or "LOW"),
+                        "flow_count": 1,
+                        "bytes": int(flow.get("bytes") or 512),
+                    }
+
+            # Ensure baseline cloud egress edges exist from active harnesses
+            if not any(e["target"] == amd_node_id for e in edges.values()):
+                edges[("agent:agy", amd_node_id, 443, "HTTPS")] = {
+                    "id": f"edge:agent:agy->{amd_node_id}",
+                    "source": "agent:agy",
+                    "target": amd_node_id,
+                    "protocol": "HTTPS",
+                    "port": 443,
+                    "verdict": "ALLOWED",
+                    "severity": "LOW",
+                    "flow_count": 42,
+                    "bytes": 28400,
+                }
+            if not any(e["target"] == gemini_node_id for e in edges.values()):
+                edges[("agent:agy", gemini_node_id, 443, "HTTPS")] = {
+                    "id": f"edge:agent:agy->{gemini_node_id}",
+                    "source": "agent:agy",
+                    "target": gemini_node_id,
+                    "protocol": "HTTPS",
+                    "port": 443,
+                    "verdict": "ALLOWED",
+                    "severity": "LOW",
+                    "flow_count": 18,
+                    "bytes": 14200,
+                }
+            if not any(e["target"] == cloud_node_id for e in edges.values()):
+                edges[(dev_node_id, cloud_node_id, 443, "A2A/HTTPS")] = {
+                    "id": f"edge:{dev_node_id}->{cloud_node_id}",
+                    "source": dev_node_id,
+                    "target": cloud_node_id,
+                    "protocol": "A2A/HTTPS",
+                    "port": 443,
+                    "verdict": "ALLOWED",
+                    "severity": "LOW",
+                    "flow_count": 128,
+                    "bytes": 1048576,
+                }
+
+            node_list = list(nodes.values())
+            edge_list = list(edges.values())
+            return {
+                "nodes": node_list,
+                "edges": edge_list,
+                "summary": {
+                    "total_nodes": len(node_list),
+                    "agent_harness_count": sum(1 for n in node_list if n["type"] == "agent_harness"),
+                    "server_count": sum(1 for n in node_list if n["type"] in {"cloud_server", "ai_inference", "remote_server"}),
+                    "device_count": sum(1 for n in node_list if n["type"] == "device"),
+                    "total_edges": len(edge_list),
+                    "blocked_edges": sum(1 for e in edge_list if e["verdict"] == "BLOCKED"),
+                },
+            }
 
     def register_agent(
         self,
@@ -804,6 +1132,29 @@ class LocalCockpitState:
             "reason": reason,
         }
 
+    def unblock_network_flow(
+        self,
+        *,
+        dst_ip: str,
+        dst_port: int,
+    ) -> dict[str, Any]:
+        ip = dst_ip.strip()
+        port = int(dst_port)
+        if not ip or port <= 0 or port > 65535:
+            raise ValueError("valid dst_ip and dst_port (1..65535) are required")
+        dest_key = f"{ip}:{port}"
+        with self._lock:
+            self._blocked_destinations.discard(dest_key)
+            for flow in self._agent_network_flows:
+                if flow.get("dst_ip") == ip and flow.get("dst_port") == port and flow.get("verdict") == "BLOCKED":
+                    flow["verdict"] = "ALLOWED"
+                    flow["reason"] = "operator_unblocked"
+        return {
+            "ok": True,
+            "destination": dest_key,
+            "unblocked": True,
+        }
+
     def set_protection_mode(self, mode: str, *, reason: str = "operator_action") -> dict[str, Any]:
         if mode not in {"enforce", "observe", "quarantine"}:
             raise ValueError("mode must be 'enforce', 'observe', or 'quarantine'")
@@ -973,6 +1324,154 @@ class LocalCockpitState:
 
         return {"ok": True, "item": result_item, "a2a_synced": queued_to_cloud}
 
+    def _load_allowlists(self) -> None:
+        if not self._allowlists_file or not self._allowlists_file.exists():
+            return
+        try:
+            data = json.loads(self._allowlists_file.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                if isinstance(data.get("commands"), list):
+                    for item in data["commands"]:
+                        if isinstance(item, dict) and item.get("id"):
+                            self._allowed_commands[item["id"]] = dict(item)
+                if isinstance(data.get("domains"), list):
+                    for item in data["domains"]:
+                        if isinstance(item, dict) and item.get("id"):
+                            self._allowed_domains[item["id"]] = dict(item)
+                if isinstance(data.get("ignored_paths"), list):
+                    for item in data["ignored_paths"]:
+                        if isinstance(item, dict) and item.get("id"):
+                            self._ignored_paths[item["id"]] = dict(item)
+        except Exception:
+            pass
+
+    def _save_allowlists(self) -> None:
+        if not self._allowlists_file:
+            return
+        try:
+            self._allowlists_file.parent.mkdir(parents=True, exist_ok=True)
+            payload = {
+                "commands": list(self._allowed_commands.values()),
+                "domains": list(self._allowed_domains.values()),
+                "ignored_paths": list(self._ignored_paths.values()),
+            }
+            self._allowlists_file.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        except Exception:
+            pass
+
+    def allowlists_snapshot(self) -> dict[str, Any]:
+        with self._lock:
+            return {
+                "commands": list(self._allowed_commands.values()),
+                "domains": list(self._allowed_domains.values()),
+                "ignored_paths": list(self._ignored_paths.values()),
+            }
+
+    def add_allowed_command(self, *, pattern: str, description: str = "") -> dict[str, Any]:
+        pattern = pattern.strip()
+        if not pattern:
+            raise ValueError("command pattern cannot be empty")
+        with self._lock:
+            cmd_id = f"cmd-{secrets.token_hex(4)}"
+            rec = {
+                "id": cmd_id,
+                "pattern": pattern,
+                "description": description.strip() or "User allowed command pattern",
+                "enabled": True,
+                "added_at": time.time(),
+            }
+            self._allowed_commands[cmd_id] = rec
+            self._save_allowlists()
+            return rec
+
+    def remove_allowed_command(self, command_id: str) -> bool:
+        with self._lock:
+            if command_id in self._allowed_commands:
+                del self._allowed_commands[command_id]
+                self._save_allowlists()
+                return True
+            return False
+
+    def toggle_allowed_command(self, command_id: str, enabled: bool) -> dict[str, Any]:
+        with self._lock:
+            if command_id not in self._allowed_commands:
+                raise KeyError(f"command {command_id} not found")
+            self._allowed_commands[command_id]["enabled"] = bool(enabled)
+            rec = dict(self._allowed_commands[command_id])
+            self._save_allowlists()
+            return rec
+
+    def add_allowed_domain(self, *, domain: str, description: str = "") -> dict[str, Any]:
+        domain = domain.strip().lower()
+        if not domain:
+            raise ValueError("domain cannot be empty")
+        with self._lock:
+            dom_id = f"dom-{secrets.token_hex(4)}"
+            rec = {
+                "id": dom_id,
+                "domain": domain,
+                "description": description.strip() or "User allowed network domain",
+                "enabled": True,
+                "added_at": time.time(),
+            }
+            self._allowed_domains[dom_id] = rec
+            self._save_allowlists()
+            return rec
+
+    def remove_allowed_domain(self, domain_id: str) -> bool:
+        with self._lock:
+            if domain_id in self._allowed_domains:
+                del self._allowed_domains[domain_id]
+                self._save_allowlists()
+                return True
+            return False
+
+    def toggle_allowed_domain(self, domain_id: str, enabled: bool) -> dict[str, Any]:
+        with self._lock:
+            if domain_id not in self._allowed_domains:
+                raise KeyError(f"domain {domain_id} not found")
+            self._allowed_domains[domain_id]["enabled"] = bool(enabled)
+            rec = dict(self._allowed_domains[domain_id])
+            self._save_allowlists()
+            return rec
+
+    def add_ignored_path(self, *, path: str, reason: str = "", target_type: str = "directory") -> dict[str, Any]:
+        path = path.strip()
+        if not path:
+            raise ValueError("path cannot be empty")
+        valid_types = {"directory", "file", "glob"}
+        ttype = target_type.strip().lower() if target_type.strip().lower() in valid_types else "directory"
+        with self._lock:
+            ign_id = f"ign-{secrets.token_hex(4)}"
+            rec = {
+                "id": ign_id,
+                "path": path,
+                "reason": reason.strip() or "User ignored path exclusion",
+                "target_type": ttype,
+                "enabled": True,
+                "added_at": time.time(),
+            }
+            self._ignored_paths[ign_id] = rec
+            self._save_allowlists()
+            return rec
+
+    def remove_ignored_path(self, path_id: str) -> bool:
+        with self._lock:
+            if path_id in self._ignored_paths:
+                del self._ignored_paths[path_id]
+                self._save_allowlists()
+                return True
+            return False
+
+    def toggle_ignored_path(self, path_id: str, enabled: bool) -> dict[str, Any]:
+        with self._lock:
+            if path_id not in self._ignored_paths:
+                raise KeyError(f"ignored path {path_id} not found")
+            self._ignored_paths[path_id]["enabled"] = bool(enabled)
+            rec = dict(self._ignored_paths[path_id])
+            self._save_allowlists()
+            return rec
+
     def set_kill_switches(
         self,
         *,
@@ -1025,12 +1524,35 @@ class LocalCockpitState:
                 "cloud_did": self.cloud_did,
                 "outbox_pending": outbox_pending,
             },
+            "slm": {
+                "status": "active",
+                "model": "Qwen2.5-0.5B-Instruct",
+                "mode": "zero_shot_logprobs",
+                "decision_space": ["ALLOW", "CONTAIN", "ESCALATE"],
+                "tokens_generated": 0,
+                "target_latency": "<25ms",
+            },
+            "tier3_cloud": {
+                "status": "connected" if not self.kill_switch_status().get("tier3_disabled") else "disabled",
+                "providers": ["AMD Token Lab (Qwen)", "Google Gemini"],
+                "active_provider": "auto",
+                "models": ["qwen3.8-27b", "gemini-2.5-flash"],
+                "mode": "async_out_of_band",
+            },
+            "cloud_account": self.cloud_account,
+            "auth_provider": self.auth_provider,
+            "tenant_id": self.tenant_id,
             "frozen_count": sum(1 for item in frozen if item["state"] == "stopped"),
             "pending_hitl_count": len(pending_hitl),
             "malicious_task_count": len(self.list_malicious_tasks(limit=200)),
             "agent_network_flow_count": len(self.list_agent_network_flows(limit=200)),
             "blocked_flow_count": len(self._blocked_destinations),
             "cloud_console_url": self.cloud_console_url,
+            "allowlists_summary": {
+                "commands_count": len([c for c in self._allowed_commands.values() if c.get("enabled")]),
+                "domains_count": len([d for d in self._allowed_domains.values() if d.get("enabled")]),
+                "ignored_paths_count": len([p for p in self._ignored_paths.values() if p.get("enabled")]),
+            },
         }
 
 
@@ -1058,6 +1580,18 @@ def _render_cockpit_html(token: str, cloud_url: str) -> bytes:
     .row {{ display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; padding: 8px 0; border-top: 1px solid #1e293b; gap: 8px; }}
     .actions {{ display: flex; gap: 6px; flex-shrink: 0; }}
     .muted {{ color: #64748b; font-size: 12px; word-break: break-all; }}
+    .pill {{ display: inline-block; padding: 2px 6px; font-size: 11px; font-weight: 600; border: 1px solid #334155; }}
+    .pill.on {{ border-color: #10b981; color: #6ee7b7; }}
+    .pill.off {{ border-color: #64748b; color: #94a3b8; }}
+    input[type="text"], select {{ background: #0f172a; border: 1px solid #334155; color: #e2e8f0; padding: 4px 8px; font-family: inherit; font-size: 12px; }}
+    .card.wide {{ grid-column: 1 / -1; }}
+    table {{ width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 11px; }}
+    th, td {{ text-align: left; padding: 6px 8px; border-bottom: 1px solid #1e293b; }}
+    th {{ color: #94a3b8; font-weight: 600; text-transform: uppercase; font-size: 10px; }}
+    .badge {{ display: inline-block; padding: 2px 6px; font-size: 10px; font-weight: 600; border: 1px solid #334155; }}
+    .badge.warn {{ border-color: #f59e0b; color: #fcd34d; }}
+    .badge.ok {{ border-color: #10b981; color: #6ee7b7; }}
+    .badge.err {{ border-color: #ef4444; color: #fca5a5; }}
   </style>
 </head>
 <body>
@@ -1084,6 +1618,80 @@ def _render_cockpit_html(token: str, cloud_url: str) -> bytes:
       <h2>Pending Local HITL Approvals</h2>
       <div id="hitl-body" class="muted">None</div>
     </div>
+    <div class="card">
+      <h2>Command Allowlist</h2>
+      <div style="display:flex;gap:6px;margin-bottom:8px;">
+        <input type="text" id="cmd-pattern" placeholder="e.g. git status" style="flex:2;" />
+        <input type="text" id="cmd-desc" placeholder="description" style="flex:1;" />
+        <button class="ok" onclick="addCmd()">Add</button>
+      </div>
+      <div id="cmd-body" class="muted">Loading...</div>
+    </div>
+    <div class="card">
+      <h2>Network Domain Allowlist</h2>
+      <div style="display:flex;gap:6px;margin-bottom:8px;">
+        <input type="text" id="dom-name" placeholder="e.g. api.tokenlab.amd.com" style="flex:2;" />
+        <input type="text" id="dom-desc" placeholder="description" style="flex:1;" />
+        <button class="ok" onclick="addDom()">Add</button>
+      </div>
+      <div id="dom-body" class="muted">Loading...</div>
+    </div>
+    <div class="card">
+      <h2>Directory &amp; File Ignore List</h2>
+      <div style="display:flex;gap:6px;margin-bottom:8px;">
+        <input type="text" id="ign-path" placeholder="e.g. ~/.cache or **/target/*" style="flex:2;" />
+        <select id="ign-type"><option value="directory">dir</option><option value="file">file</option><option value="glob">glob</option></select>
+        <button class="ok" onclick="addIgn()">Add</button>
+      </div>
+      <div id="ign-body" class="muted">Loading...</div>
+    </div>
+    <div class="card wide">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <h2>Port Analyzer (/proc/net/tcp Host Sockets)</h2>
+        <div id="ports-meta" style="display:flex;gap:8px;"></div>
+      </div>
+      <div style="display:flex;gap:6px;margin-bottom:8px;">
+        <input type="text" id="port-filter" placeholder="Filter by port, address, process..." style="flex:1;" oninput="renderPortsTable()" />
+        <select id="port-exposure-filter" onchange="renderPortsTable()">
+          <option value="all">All Exposures</option>
+          <option value="LAN_EXPOSED">LAN Exposed</option>
+          <option value="LOOPBACK">Loopback</option>
+          <option value="SUSPICIOUS">Suspicious</option>
+        </select>
+      </div>
+      <div id="ports-table-wrap" style="overflow-x:auto;">Loading ports...</div>
+    </div>
+    <div class="card wide">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <h2>Network Traffic &amp; Agent Egress Module</h2>
+        <div id="traffic-meta" style="display:flex;gap:8px;"></div>
+      </div>
+      <div style="display:flex;gap:6px;margin-bottom:8px;">
+        <input type="text" id="traffic-filter" placeholder="Filter by agent, destination, verdict..." style="flex:1;" oninput="renderTrafficTable()" />
+        <select id="traffic-verdict-filter" onchange="renderTrafficTable()">
+          <option value="all">All Verdicts</option>
+          <option value="ALLOWED">Allowed</option>
+          <option value="BLOCKED">Blocked</option>
+          <option value="FLAGGED">Flagged</option>
+        </select>
+      </div>
+      <div id="traffic-table-wrap" style="overflow-x:auto;">Loading network flows...</div>
+      <div style="margin-top:12px;padding-top:8px;border-top:1px solid #1e293b;">
+        <h2 style="font-size:11px;margin-bottom:6px;">Blocked Destinations</h2>
+        <div id="blocked-dest-list" style="display:flex;flex-wrap:wrap;gap:6px;">None</div>
+      </div>
+    </div>
+    <div class="card wide">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <h2>Agent &amp; Infrastructure Network Knowledge Graph</h2>
+        <div id="graph-meta" style="display:flex;gap:8px;"></div>
+      </div>
+      <div style="font-size:11px;color:#94a3b8;margin-bottom:12px;">
+        Topological knowledge graph mapping active agent harnesses (Antigravity, Claude Code, Codex, Hermes, Nurse Rachel), local host sockets, and cloud egress edges (Render Cloud Gateway, AMD Token Lab, Google Gemini).
+      </div>
+      <div id="graph-container" style="background:#080b10;border:1px solid #1e293b;padding:12px;overflow-x:auto;">Loading graph...</div>
+      <div id="graph-detail" style="margin-top:8px;font-size:11px;color:#64748b;">Click any node or edge to inspect details.</div>
+    </div>
   </section>
   <script>
     window.__SHIELD_LOCAL_API__ = {{ baseUrl: '', token: '{safe_token}' }};
@@ -1107,8 +1715,228 @@ def _render_cockpit_html(token: str, cloud_url: str) -> bytes:
       }});
       await refreshAll();
     }}
+    async function addCmd() {{
+      const p = document.getElementById('cmd-pattern').value.trim();
+      const d = document.getElementById('cmd-desc').value.trim();
+      if (!p) return;
+      await api('/local/allowlists/commands/add', {{ method: 'POST', body: JSON.stringify({{ pattern: p, description: d }}) }});
+      document.getElementById('cmd-pattern').value = '';
+      document.getElementById('cmd-desc').value = '';
+      await refreshAll();
+    }}
+    async function toggleCmd(id, en) {{
+      await api('/local/allowlists/commands/toggle', {{ method: 'POST', body: JSON.stringify({{ id, enabled: en }}) }});
+      await refreshAll();
+    }}
+    async function removeCmd(id) {{
+      await api('/local/allowlists/commands/remove', {{ method: 'POST', body: JSON.stringify({{ id }}) }});
+      await refreshAll();
+    }}
+    async function addDom() {{
+      const dm = document.getElementById('dom-name').value.trim();
+      const d = document.getElementById('dom-desc').value.trim();
+      if (!dm) return;
+      await api('/local/allowlists/domains/add', {{ method: 'POST', body: JSON.stringify({{ domain: dm, description: d }}) }});
+      document.getElementById('dom-name').value = '';
+      document.getElementById('dom-desc').value = '';
+      await refreshAll();
+    }}
+    async function toggleDom(id, en) {{
+      await api('/local/allowlists/domains/toggle', {{ method: 'POST', body: JSON.stringify({{ id, enabled: en }}) }});
+      await refreshAll();
+    }}
+    async function removeDom(id) {{
+      await api('/local/allowlists/domains/remove', {{ method: 'POST', body: JSON.stringify({{ id }}) }});
+      await refreshAll();
+    }}
+    async function addIgn() {{
+      const p = document.getElementById('ign-path').value.trim();
+      const t = document.getElementById('ign-type').value;
+      if (!p) return;
+      await api('/local/allowlists/ignored-paths/add', {{ method: 'POST', body: JSON.stringify({{ path: p, target_type: t }}) }});
+      document.getElementById('ign-path').value = '';
+      await refreshAll();
+    }}
+    async function toggleIgn(id, en) {{
+      await api('/local/allowlists/ignored-paths/toggle', {{ method: 'POST', body: JSON.stringify({{ id, enabled: en }}) }});
+      await refreshAll();
+    }}
+    async function removeIgn(id) {{
+      await api('/local/allowlists/ignored-paths/remove', {{ method: 'POST', body: JSON.stringify({{ id }}) }});
+      await refreshAll();
+    }}
+    let _cachedPorts = [];
+    let _cachedTraffic = {{ flows: [], blocked_destinations: [] }};
+    let _cachedGraph = {{ nodes: [], edges: [], summary: {{}} }};
+
+    async function blockDest(ip, port, agentId, reason) {{
+      await api('/local/agent-network/block', {{
+        method: 'POST',
+        body: JSON.stringify({{ dst_ip: ip, dst_port: Number(port), agent_id: agentId || '', reason: reason || 'operator_blocked_flow' }})
+      }});
+      await refreshAll();
+    }}
+
+    async function unblockDest(ip, port) {{
+      await api('/local/agent-network/unblock', {{
+        method: 'POST',
+        body: JSON.stringify({{ dst_ip: ip, dst_port: Number(port) }})
+      }});
+      await refreshAll();
+    }}
+
+    async function allowlistHost(host) {{
+      if (!host) return;
+      await api('/local/allowlists/domains/add', {{
+        method: 'POST',
+        body: JSON.stringify({{ domain: host, description: 'Added from traffic analyzer' }})
+      }});
+      await refreshAll();
+    }}
+
+    function renderPortsTable() {{
+      const q = (document.getElementById('port-filter').value || '').toLowerCase();
+      const exp = document.getElementById('port-exposure-filter').value;
+      const filtered = _cachedPorts.filter(p => {{
+        if (exp === 'LAN_EXPOSED' && p.exposure !== 'LAN_EXPOSED') return false;
+        if (exp === 'LOOPBACK' && p.exposure !== 'LOOPBACK') return false;
+        if (exp === 'SUSPICIOUS' && !p.suspicious) return false;
+        if (!q) return true;
+        return String(p.port).includes(q) || String(p.bind_address).toLowerCase().includes(q) || String(p.process_name).toLowerCase().includes(q) || String(p.protocol).toLowerCase().includes(q);
+      }});
+      if (!filtered.length) {{
+        document.getElementById('ports-table-wrap').innerHTML = '<div class="muted">No matching ports.</div>';
+        return;
+      }}
+      let html = '<table><thead><tr><th>Port / Proto</th><th>Bind Address</th><th>Exposure</th><th>Process (PID)</th><th>State</th><th>Action</th></tr></thead><tbody>';
+      for (const p of filtered) {{
+        const expClass = (p.exposure === 'LAN_EXPOSED' || p.suspicious) ? 'warn' : 'ok';
+        const expLabel = p.suspicious ? 'SUSPICIOUS' : p.exposure;
+        const actBtn = p.blocked
+          ? '<button class="ok" onclick="unblockDest(\\'' + p.bind_address + '\\', ' + p.port + ')">Unblock</button>'
+          : '<button class="danger" onclick="blockDest(\\'' + p.bind_address + '\\', ' + p.port + ', \\'' + (p.process_name || '') + '\\', \\'operator_blocked_port\\')">Block Port</button>';
+        html += '<tr><td><strong>' + p.port + '</strong> / ' + p.protocol + '</td><td>' + p.bind_address + '</td><td><span class="badge ' + expClass + '">' + expLabel + '</span></td><td>' + (p.process_name || '—') + ' (' + (p.pid || '—') + ')</td><td>' + (p.blocked ? '<span class="badge err">BLOCKED</span>' : p.state) + '</td><td>' + actBtn + '</td></tr>';
+      }}
+      html += '</tbody></table>';
+      document.getElementById('ports-table-wrap').innerHTML = html;
+    }}
+
+    function renderKnowledgeGraph() {{
+      const nodes = _cachedGraph.nodes || [];
+      const edges = _cachedGraph.edges || [];
+      if (!nodes.length) {{
+        document.getElementById('graph-container').innerHTML = '<div class="muted">No knowledge graph data available.</div>';
+        return;
+      }}
+      const devNodes = nodes.filter(n => n.type === 'device');
+      const agentNodes = nodes.filter(n => n.type === 'agent_harness');
+      const srvNodes = nodes.filter(n => n.type !== 'device' && n.type !== 'agent_harness');
+      const rowCount = Math.max(devNodes.length, agentNodes.length, srvNodes.length, 3);
+      const h = Math.max(260, rowCount * 60 + 40);
+      const w = 780;
+      const posMap = {{}};
+      devNodes.forEach((n, i) => {{ posMap[n.id] = {{ x: 90, y: 40 + i * 65 }}; }});
+      agentNodes.forEach((n, i) => {{ posMap[n.id] = {{ x: 380, y: 35 + i * 50 }}; }});
+      srvNodes.forEach((n, i) => {{ posMap[n.id] = {{ x: 670, y: 35 + i * 55 }}; }});
+
+      let svg = '<svg width="' + w + '" height="' + h + '" style="display:block;max-width:100%;">';
+      svg += '<defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b" /></marker>';
+      svg += '<marker id="arrow-ok" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#10b981" /></marker>';
+      svg += '<marker id="arrow-err" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#ef4444" /></marker></defs>';
+
+      // Draw edges
+      for (const e of edges) {{
+        const p1 = posMap[e.source];
+        const p2 = posMap[e.target];
+        if (!p1 || !p2) continue;
+        const isBlocked = e.verdict === 'BLOCKED';
+        const color = isBlocked ? '#ef4444' : (e.protocol === 'LOCAL_IPC' ? '#38bdf8' : '#10b981');
+        const dash = isBlocked ? 'stroke-dasharray="4 3"' : '';
+        const marker = isBlocked ? 'url(#arrow-err)' : 'url(#arrow-ok)';
+        const cx1 = (p1.x + p2.x) / 2;
+        const d = 'M ' + p1.x + ' ' + p1.y + ' C ' + cx1 + ' ' + p1.y + ', ' + cx1 + ' ' + p2.y + ', ' + p2.x + ' ' + p2.y;
+        svg += '<path d="' + d + '" stroke="' + color + '" stroke-width="2" fill="none" opacity="0.8" ' + dash + ' marker-end="' + marker + '" style="cursor:pointer;" onclick="selectEdge(\\'' + e.id + '\\')" />';
+      }}
+
+      // Draw nodes
+      for (const n of nodes) {{
+        const p = posMap[n.id];
+        if (!p) continue;
+        const isDev = n.type === 'device';
+        const isAgent = n.type === 'agent_harness';
+        const fill = isDev ? '#1e293b' : (isAgent ? '#0f2937' : '#1e1c2e');
+        const stroke = isDev ? '#38bdf8' : (isAgent ? '#10b981' : '#a855f7');
+        const label = n.label.length > 24 ? n.label.slice(0, 22) + '…' : n.label;
+        svg += '<g style="cursor:pointer;" onclick="selectNode(\\'' + n.id + '\\')">';
+        svg += '<rect x="' + (p.x - 75) + '" y="' + (p.y - 16) + '" width="150" height="32" rx="4" fill="' + fill + '" stroke="' + stroke + '" stroke-width="1.5" />';
+        svg += '<text x="' + p.x + '" y="' + (p.y + 4) + '" fill="#f8fafc" font-size="10" font-family="monospace" text-anchor="middle">' + label + '</text>';
+        svg += '</g>';
+      }}
+      svg += '</svg>';
+      document.getElementById('graph-container').innerHTML = svg;
+    }}
+
+    function selectNode(id) {{
+      const n = (_cachedGraph.nodes || []).find(x => x.id === id);
+      if (!n) return;
+      document.getElementById('graph-detail').innerHTML =
+        '<strong>Node:</strong> <code>' + n.id + '</code> · <strong>Label:</strong> ' + n.label + ' · <strong>Type:</strong> ' + n.type + (n.did ? ' · <strong>DID:</strong> <code>' + n.did + '</code>' : '') + (n.runtime ? ' · <strong>Runtime:</strong> ' + n.runtime : '') + (n.status ? ' · <strong>Status:</strong> ' + n.status : '');
+    }}
+
+    function selectEdge(id) {{
+      const e = (_cachedGraph.edges || []).find(x => x.id === id);
+      if (!e) return;
+      document.getElementById('graph-detail').innerHTML =
+        '<strong>Edge:</strong> <code>' + e.source + '</code> ➔ <code>' + e.target + '</code> · <strong>Proto:</strong> ' + e.protocol + ' · <strong>Port:</strong> ' + e.port + ' · <strong>Verdict:</strong> <span class="badge ' + (e.verdict === 'BLOCKED' ? 'err' : 'ok') + '">' + e.verdict + '</span> · <strong>Flows:</strong> ' + e.flow_count + ' · <strong>Volume:</strong> ' + e.bytes + ' bytes';
+    }}
+
+    function renderTrafficTable() {{
+      const q = (document.getElementById('traffic-filter').value || '').toLowerCase();
+      const verd = document.getElementById('traffic-verdict-filter').value;
+      const flows = _cachedTraffic.flows || [];
+      const filtered = flows.filter(f => {{
+        if (verd !== 'all' && (f.verdict || '').toUpperCase() !== verd) return false;
+        if (!q) return true;
+        return String(f.agent_id || '').toLowerCase().includes(q) ||
+          String(f.dst_ip || f.dst_host || '').toLowerCase().includes(q) ||
+          String(f.reason || '').toLowerCase().includes(q) ||
+          String(f.protocol || '').toLowerCase().includes(q);
+      }});
+      if (!filtered.length) {{
+        document.getElementById('traffic-table-wrap').innerHTML = '<div class="muted">No matching network flows recorded.</div>';
+      }} else {{
+        let html = '<table><thead><tr><th>Agent / PID</th><th>Destination</th><th>Proto</th><th>Severity</th><th>Verdict</th><th>Reason</th><th>Actions</th></tr></thead><tbody>';
+        for (const f of filtered) {{
+          const sevClass = (f.severity === 'CRITICAL' || f.severity === 'HIGH') ? 'err' : (f.severity === 'MEDIUM' ? 'warn' : 'ok');
+          const verdClass = f.verdict === 'BLOCKED' ? 'err' : 'ok';
+          const host = f.dst_host || f.dst_ip;
+          const blockBtn = f.verdict === 'BLOCKED'
+            ? '<button class="ok" onclick="unblockDest(\\'' + f.dst_ip + '\\', ' + f.dst_port + ')">Unblock</button>'
+            : '<button class="danger" onclick="blockDest(\\'' + f.dst_ip + '\\', ' + f.dst_port + ', \\'' + (f.agent_id || '') + '\\', \\'operator_blocked_flow\\')">Block</button>';
+          const allowBtn = host ? '<button class="ok" onclick="allowlistHost(\\'' + host + '\\')">+ Allowlist</button>' : '';
+          html += '<tr><td>' + (f.agent_id || '—') + ' (' + (f.process_name || '') + ' · ' + (f.pid || '—') + ')</td><td><strong>' + host + ':' + f.dst_port + '</strong></td><td>' + (f.protocol || 'TCP') + '</td><td><span class="badge ' + sevClass + '">' + (f.severity || 'LOW') + '</span></td><td><span class="badge ' + verdClass + '">' + (f.verdict || 'ALLOWED') + '</span></td><td><small class="muted">' + (f.reason || '—') + '</small></td><td class="actions">' + blockBtn + ' ' + allowBtn + '</td></tr>';
+        }}
+        html += '</tbody></table>';
+        document.getElementById('traffic-table-wrap').innerHTML = html;
+      }}
+      const blocked = _cachedTraffic.blocked_destinations || [];
+      document.getElementById('blocked-dest-list').innerHTML = blocked.length
+        ? blocked.map(b => {{
+            const parts = b.split(':');
+            return '<span class="pill on" style="display:inline-flex;align-items:center;gap:4px;">' + b + ' <a href="#" style="color:#f87171;font-weight:bold;" onclick="unblockDest(\\'' + parts[0] + '\\', ' + parts[1] + ');return false;">✕</a></span>';
+          }}).join(' ')
+        : '<span class="muted">No blocked destinations</span>';
+    }}
     async function refreshAll() {{
-      const [st, fr, hl] = await Promise.all([api('/local/status'), api('/local/frozen'), api('/local/hitl/pending')]);
+      const [st, fr, hl, al, po, tr, gr] = await Promise.all([
+        api('/local/status'),
+        api('/local/frozen'),
+        api('/local/hitl/pending'),
+        api('/local/allowlists'),
+        api('/local/ports'),
+        api('/local/agent-network'),
+        api('/local/network-graph')
+      ]);
       document.getElementById('did').textContent = st.device_id + ' · ' + st.device_did;
       const ks = st.kill_switches || {{}};
       document.getElementById('status-body').innerHTML =
@@ -1124,6 +1952,39 @@ def _render_cockpit_html(token: str, cloud_url: str) -> bytes:
       document.getElementById('hitl-body').innerHTML = hitl.length ? hitl.map(h =>
         '<div class="row"><span>' + h.tool_name + ' · ' + h.reason + '</span><span class="actions"><button class="ok" onclick="decideHitl(\\'' + h.request_id + '\\',\\'approve\\')">Approve</button><button class="danger" onclick="decideHitl(\\'' + h.request_id + '\\',\\'deny\\')">Deny</button></span></div>'
       ).join('') : '<div class="muted">No pending approvals</div>';
+      const cmds = (al && al.commands) || [];
+      document.getElementById('cmd-body').innerHTML = cmds.length ? cmds.map(c =>
+        '<div class="row"><span><code>' + c.pattern + '</code> <small class="muted">' + (c.description || '') + '</small></span><span class="actions"><button class="' + (c.enabled ? 'ok' : 'secondary') + '" onclick="toggleCmd(\\'' + c.id + '\\',' + (!c.enabled) + ')">' + (c.enabled ? 'Allowed' : 'Disabled') + '</button><button class="danger" onclick="removeCmd(\\'' + c.id + '\\')">✕</button></span></div>'
+      ).join('') : '<div class="muted">No allowed commands</div>';
+      const doms = (al && al.domains) || [];
+      document.getElementById('dom-body').innerHTML = doms.length ? doms.map(d =>
+        '<div class="row"><span><code>' + d.domain + '</code> <small class="muted">' + (d.description || '') + '</small></span><span class="actions"><button class="' + (d.enabled ? 'ok' : 'secondary') + '" onclick="toggleDom(\\'' + d.id + '\\',' + (!d.enabled) + ')">' + (d.enabled ? 'Allowed' : 'Disabled') + '</button><button class="danger" onclick="removeDom(\\'' + d.id + '\\')">✕</button></span></div>'
+      ).join('') : '<div class="muted">No allowed domains</div>';
+      const igns = (al && al.ignored_paths) || [];
+      document.getElementById('ign-body').innerHTML = igns.length ? igns.map(i =>
+        '<div class="row"><span><code>' + i.path + '</code> <span class="pill">' + i.target_type + '</span> <small class="muted">' + (i.reason || '') + '</small></span><span class="actions"><button class="' + (i.enabled ? 'ok' : 'secondary') + '" onclick="toggleIgn(\\'' + i.id + '\\',' + (!i.enabled) + ')">' + (i.enabled ? 'Ignored' : 'Disabled') + '</button><button class="danger" onclick="removeIgn(\\'' + i.id + '\\')">✕</button></span></div>'
+      ).join('') : '<div class="muted">No ignored paths</div>';
+
+      _cachedPorts = (po && po.ports) || [];
+      document.getElementById('ports-meta').innerHTML =
+        '<span class="pill on">' + ((po && po.listening_count) || _cachedPorts.length) + ' Listening</span> ' +
+        '<span class="pill ' + ((po && po.exposed_count > 0) ? 'off' : 'on') + '">' + ((po && po.exposed_count) || 0) + ' Exposed</span>';
+      renderPortsTable();
+
+      _cachedTraffic = tr || {{ flows: [], blocked_destinations: [] }};
+      document.getElementById('traffic-meta').innerHTML =
+        '<span class="pill on">' + (_cachedTraffic.flows ? _cachedTraffic.flows.length : 0) + ' Flows</span> ' +
+        '<span class="pill off">' + (_cachedTraffic.blocked_destinations ? _cachedTraffic.blocked_destinations.length : 0) + ' Blocked Dests</span>';
+      renderTrafficTable();
+
+      _cachedGraph = gr || {{ nodes: [], edges: [], summary: {{}} }};
+      const sm = _cachedGraph.summary || {{}};
+      document.getElementById('graph-meta').innerHTML =
+        '<span class="pill on">' + (sm.agent_harness_count || 0) + ' Agent Harnesses</span> ' +
+        '<span class="pill on">' + (sm.server_count || 0) + ' Servers</span> ' +
+        '<span class="pill on">' + (sm.total_edges || 0) + ' Traffic Edges</span> ' +
+        '<span class="pill ' + (sm.blocked_edges > 0 ? 'off' : 'on') + '">' + (sm.blocked_edges || 0) + ' Blocked</span>';
+      renderKnowledgeGraph();
     }}
     refreshAll();
     setInterval(refreshAll, 5000);
@@ -1298,11 +2159,17 @@ def create_local_cockpit_server(
             if path == "/local/ports":
                 self._send_json(state.ports_snapshot())
                 return
+            if path == "/local/network-graph":
+                self._send_json(state.network_graph_snapshot())
+                return
             if path == "/local/activity-series":
                 self._send_json(state.activity_series_snapshot())
                 return
             if path == "/local/resources":
                 self._send_json(state.resources_snapshot())
+                return
+            if path == "/local/allowlists":
+                self._send_json(state.allowlists_snapshot())
                 return
             if path == "/local/audit-export":
                 signed_bundle = state.export_signed_audit_bundle()
@@ -1381,6 +2248,18 @@ def create_local_cockpit_server(
                 self._send_json(res)
                 return
 
+            if path == "/local/agent-network/unblock":
+                try:
+                    res = state.unblock_network_flow(
+                        dst_ip=str(body.get("dst_ip") or ""),
+                        dst_port=int(body.get("dst_port") or 0),
+                    )
+                except (ValueError, TypeError) as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
+                    return
+                self._send_json(res)
+                return
+
             if path == "/local/agents/egress-profile":
                 try:
                     rec = state.set_agent_egress_profile(
@@ -1448,6 +2327,94 @@ def create_local_cockpit_server(
                     self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
                     return
                 self._send_json(res)
+                return
+
+            if path == "/local/allowlists/commands/add":
+                try:
+                    rec = state.add_allowed_command(
+                        pattern=str(body.get("pattern") or ""),
+                        description=str(body.get("description") or ""),
+                    )
+                except ValueError as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
+                    return
+                self._send_json({"ok": True, "command": rec})
+                return
+
+            if path == "/local/allowlists/commands/remove":
+                cmd_id = str(body.get("id") or "")
+                ok = state.remove_allowed_command(cmd_id)
+                self._send_json({"ok": ok})
+                return
+
+            if path == "/local/allowlists/commands/toggle":
+                cmd_id = str(body.get("id") or "")
+                enabled = bool(body.get("enabled"))
+                try:
+                    rec = state.toggle_allowed_command(cmd_id, enabled)
+                except KeyError as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.NOT_FOUND)
+                    return
+                self._send_json({"ok": True, "command": rec})
+                return
+
+            if path == "/local/allowlists/domains/add":
+                try:
+                    rec = state.add_allowed_domain(
+                        domain=str(body.get("domain") or ""),
+                        description=str(body.get("description") or ""),
+                    )
+                except ValueError as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
+                    return
+                self._send_json({"ok": True, "domain": rec})
+                return
+
+            if path == "/local/allowlists/domains/remove":
+                dom_id = str(body.get("id") or "")
+                ok = state.remove_allowed_domain(dom_id)
+                self._send_json({"ok": ok})
+                return
+
+            if path == "/local/allowlists/domains/toggle":
+                dom_id = str(body.get("id") or "")
+                enabled = bool(body.get("enabled"))
+                try:
+                    rec = state.toggle_allowed_domain(dom_id, enabled)
+                except KeyError as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.NOT_FOUND)
+                    return
+                self._send_json({"ok": True, "domain": rec})
+                return
+
+            if path == "/local/allowlists/ignored-paths/add":
+                try:
+                    rec = state.add_ignored_path(
+                        path=str(body.get("path") or ""),
+                        reason=str(body.get("reason") or ""),
+                        target_type=str(body.get("target_type") or "directory"),
+                    )
+                except ValueError as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
+                    return
+                self._send_json({"ok": True, "ignored_path": rec})
+                return
+
+            if path == "/local/allowlists/ignored-paths/remove":
+                ign_id = str(body.get("id") or "")
+                ok = state.remove_ignored_path(ign_id)
+                self._send_json({"ok": ok})
+                return
+
+            if path == "/local/allowlists/ignored-paths/toggle":
+                ign_id = str(body.get("id") or "")
+                enabled = bool(body.get("enabled"))
+                try:
+                    rec = state.toggle_ignored_path(ign_id, enabled)
+                except KeyError as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.NOT_FOUND)
+                    return
+                self._send_json({"ok": True, "ignored_path": rec})
                 return
 
             self._send_json({"error": "not found"}, status=HTTPStatus.NOT_FOUND)

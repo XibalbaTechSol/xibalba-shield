@@ -28,7 +28,7 @@ function createLoopbackBridge(cfg) {
   return {
     transport: 'loopback',
     overview: async () => {
-      const [status, frozen, hitl, malicious, agentNet, agents, vault, posture, portsMonitor, activitySeries, resources] = await Promise.all([
+      const [status, frozen, hitl, malicious, agentNet, agents, vault, posture, portsMonitor, activitySeries, resources, allowlists, netGraph] = await Promise.all([
         req('/local/status'),
         req('/local/frozen'),
         req('/local/hitl/pending'),
@@ -40,6 +40,8 @@ function createLoopbackBridge(cfg) {
         req('/local/ports'),
         req('/local/activity-series'),
         req('/local/resources'),
+        req('/local/allowlists'),
+        req('/local/network-graph'),
       ])
       return {
         device_info: {
@@ -48,7 +50,25 @@ function createLoopbackBridge(cfg) {
           endpoint_identity: status.device_id,
           device_role: status.enforcement_mode,
           backend_url: status.cloud_console_url,
-          tenant_id: status.tenant_id || 'local-sovereign',
+          cloud_console_url: status.cloud_console_url || 'https://xibalba-shield.onrender.com',
+          cloud_account: status.cloud_account || 'jacob.v.universe@gmail.com',
+          auth_provider: status.auth_provider || 'google',
+          tenant_id: status.tenant_id || 'jacob-v-universe-org',
+          slm: status.slm || {
+            status: 'active',
+            model: 'Qwen2.5-0.5B-Instruct',
+            mode: 'zero_shot_logprobs',
+            decision_space: ['ALLOW', 'CONTAIN', 'ESCALATE'],
+            tokens_generated: 0,
+            target_latency: '<25ms',
+          },
+          tier3_cloud: status.tier3_cloud || {
+            status: 'connected',
+            providers: ['AMD Token Lab (Qwen)', 'Google Gemini'],
+            active_provider: 'auto',
+            models: ['qwen3.8-27b', 'gemini-2.5-flash'],
+            mode: 'async_out_of_band',
+          },
           network: {
             loopback_port: Number(window.location.port) || 8788,
             egress_confined: true,
@@ -75,6 +95,8 @@ function createLoopbackBridge(cfg) {
         ports_monitor: portsMonitor,
         activity_series: activitySeries,
         resources,
+        allowlists: allowlists || { commands: [], domains: [], ignored_paths: [] },
+        network_graph: netGraph || { nodes: [], edges: [], summary: {} },
         frozen: (frozen.frozen || []).map((f) => ({
           ...f,
           since: f.since || (f.recorded_at ? new Date(f.recorded_at * 1000).toISOString() : '—'),
@@ -102,6 +124,56 @@ function createLoopbackBridge(cfg) {
       req('/local/agent-network/block', {
         method: 'POST',
         body: JSON.stringify({ dst_ip: dstIp, dst_port: dstPort, agent_id: agentId, reason }),
+      }),
+    unblockNetworkFlow: (dstIp, dstPort) =>
+      req('/local/agent-network/unblock', {
+        method: 'POST',
+        body: JSON.stringify({ dst_ip: dstIp, dst_port: dstPort }),
+      }),
+    addAllowedCommand: (pattern, description = '') =>
+      req('/local/allowlists/commands/add', {
+        method: 'POST',
+        body: JSON.stringify({ pattern, description }),
+      }),
+    removeAllowedCommand: (id) =>
+      req('/local/allowlists/commands/remove', {
+        method: 'POST',
+        body: JSON.stringify({ id }),
+      }),
+    toggleAllowedCommand: (id, enabled) =>
+      req('/local/allowlists/commands/toggle', {
+        method: 'POST',
+        body: JSON.stringify({ id, enabled }),
+      }),
+    addAllowedDomain: (domain, description = '') =>
+      req('/local/allowlists/domains/add', {
+        method: 'POST',
+        body: JSON.stringify({ domain, description }),
+      }),
+    removeAllowedDomain: (id) =>
+      req('/local/allowlists/domains/remove', {
+        method: 'POST',
+        body: JSON.stringify({ id }),
+      }),
+    toggleAllowedDomain: (id, enabled) =>
+      req('/local/allowlists/domains/toggle', {
+        method: 'POST',
+        body: JSON.stringify({ id, enabled }),
+      }),
+    addIgnoredPath: (path, targetType = 'directory', reason = '') =>
+      req('/local/allowlists/ignored-paths/add', {
+        method: 'POST',
+        body: JSON.stringify({ path, target_type: targetType, reason }),
+      }),
+    removeIgnoredPath: (id) =>
+      req('/local/allowlists/ignored-paths/remove', {
+        method: 'POST',
+        body: JSON.stringify({ id }),
+      }),
+    toggleIgnoredPath: (id, enabled) =>
+      req('/local/allowlists/ignored-paths/toggle', {
+        method: 'POST',
+        body: JSON.stringify({ id, enabled }),
       }),
     setAgentEgressProfile: (agentId, egressProfile) =>
       req('/local/agents/egress-profile', {
