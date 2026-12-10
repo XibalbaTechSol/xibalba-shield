@@ -695,7 +695,7 @@ class LocalCockpitState:
                 "did": self.device_did,
                 "ip": "127.0.0.1",
                 "status": "active",
-                "quarantined": self._device_quarantined,
+                "quarantined": self._quarantined,
             }
 
             # 2. Add known agent harness nodes
