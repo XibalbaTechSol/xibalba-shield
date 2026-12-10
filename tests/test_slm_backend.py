@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import math
 import os
+import sys
+import types
+
 import pytest
 
 from shield.agent_core.registry import AgentRegistry, DeviceContext
@@ -183,7 +186,13 @@ def test_classifier_backend_mocked_probabilities_and_decision(monkeypatch):
             scores[-1, 101] = 15.0
             self.scores = scores
 
-    monkeypatch.setattr("llama_cpp.Llama", FakeLlama)
+    # Inject a fake `llama_cpp` module instead of monkeypatching an attribute on the real
+    # one: the real package is an *optional* dependency, so string-target monkeypatching
+    # raises ModuleNotFoundError on any machine where it is not installed (CI, fresh dev
+    # boxes) and the test would fail before asserting anything.
+    fake_llama_cpp = types.ModuleType("llama_cpp")
+    setattr(fake_llama_cpp, "Llama", FakeLlama)
+    monkeypatch.setitem(sys.modules, "llama_cpp", fake_llama_cpp)
     backend = LogprobClassifierSlmBackend(
         model_path=__file__, # existing file
         confidence_threshold=0.70,
