@@ -701,12 +701,25 @@ def _run(args: argparse.Namespace) -> int:
 
     tier3_backend = None
     tier3_consumer = None
-    if getattr(args, "tier3_backend", "none") == "http":
+    t3_choice = getattr(args, "tier3_backend", "none")
+    if t3_choice in ("http", "tokenlab"):
         try:
             from .agent_core.tier3_consumer import Tier3Consumer
-            from .agent_core.tier3_http_backend import HttpTier3Backend
-            tier3_backend = HttpTier3Backend(args.tier3_endpoint, timeout_seconds=args.tier3_timeout_seconds,
-                                             token=args.tier3_token)
+            if t3_choice == "http":
+                from .agent_core.tier3_http_backend import HttpTier3Backend
+                tier3_backend = HttpTier3Backend(args.tier3_endpoint, timeout_seconds=args.tier3_timeout_seconds,
+                                                 token=args.tier3_token)
+            else:
+                from .agent_core.tier3_tokenlab_backend import TokenLabTier3Backend, DEFAULT_TOKENLAB_ENDPOINT
+                endpoint = args.tier3_endpoint or DEFAULT_TOKENLAB_ENDPOINT
+                token = args.tier3_token or os.environ.get("AMD_TOKENLAB_API_KEY", "")
+                model = getattr(args, "tier3_model", "qwen3.8-27b") or "qwen3.8-27b"
+                tier3_backend = TokenLabTier3Backend(
+                    endpoint=endpoint,
+                    api_key=token,
+                    model=model,
+                    timeout_seconds=args.tier3_timeout_seconds,
+                )
             def _tier3_pid_identity(pid: int) -> str | None:
                 try:
                     from .sensors.ebpf.loader import _read_proc_cgroup_id, _read_proc_start_time
@@ -1555,9 +1568,13 @@ def main(argv: list[str] | None = None) -> int:
                             "(default, unchanged behavior), 'simulated' (deterministic, synthetic "
                             "pattern match -- no model required), 'local' (real Qwen2.5-0.5B "
                             "chat inference), or 'classifier' (zero-shot single-pass logprob classifier)")
-    p_run.add_argument("--tier3-backend", choices=("none", "http"), default="none")
+    p_run.add_argument("--tier3-backend", choices=("none", "http", "tokenlab"), default="none",
+                       help="Post-containment Tier-3 adjudication backend: 'none', 'http', or 'tokenlab'")
     p_run.add_argument("--tier3-endpoint", default="")
-    p_run.add_argument("--tier3-token", default="")
+    p_run.add_argument("--tier3-token", default="",
+                       help="Bearer token for Tier-3 provider (or AMD_TOKENLAB_API_KEY env var)")
+    p_run.add_argument("--tier3-model", default="qwen3.8-27b",
+                       help="Model name for Token Lab API (e.g. 'qwen3.8-27b')")
     p_run.add_argument("--tier3-timeout-seconds", type=float, default=20.0)
     p_run.add_argument("--tier3-mode", choices=("shadow", "enforce"), default="shadow")
     p_run.add_argument("--tier3-max-actions", type=int, default=10)
