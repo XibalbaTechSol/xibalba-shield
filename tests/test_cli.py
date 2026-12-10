@@ -395,7 +395,7 @@ def test_run_wires_tokenlab_tier3_backend_into_event_router(tmp_path, monkeypatc
         "--no-exporter", "--no-containment",
         "--tier3-backend", "tokenlab",
         "--tier3-token", "test-tl-token",
-        "--tier3-model", "qwen3.8-27b",
+        "--tier3-model", "Qwen3.8-27B",
         "--tier3-store", str(tmp_path / "t3.db"),
     ])
 
@@ -404,7 +404,37 @@ def test_run_wires_tokenlab_tier3_backend_into_event_router(tmp_path, monkeypatc
     t3 = captured_kwargs.get("tier3_backend")
     assert isinstance(t3, TokenLabTier3Backend)
     assert t3.api_key == "test-tl-token"
-    assert t3.model == "qwen3.8-27b"
+    assert t3.model == "Qwen3.8-27B"
+
+
+def test_run_tokenlab_tier3_falls_back_to_the_catalog_default_model(tmp_path, monkeypatch, capsys):
+    """Omitting `--tier3-model` must use the shared catalog constant, not a duplicated literal."""
+    from shield.agent_core.tier3_tokenlab_backend import DEFAULT_TOKENLAB_MODEL
+
+    captured_kwargs = {}
+    real_event_router = __import__("shield.cli", fromlist=["EventRouter"]).EventRouter
+
+    def spying_event_router(*args, **kwargs):
+        captured_kwargs.update(kwargs)
+        return real_event_router(*args, **kwargs)
+
+    monkeypatch.setattr("shield.cli.EventRouter", spying_event_router)
+
+    code = main([
+        "--log-path", str(tmp_path / "decisions.jsonl"),
+        "run", "--sensor", "dev", "--device-id", "test-dev",
+        "--max-events", "1", "--dev-interval", "0",
+        "--no-exporter", "--no-containment",
+        "--tier3-backend", "tokenlab",
+        "--tier3-token", "test-tl-token",
+        "--tier3-store", str(tmp_path / "t3.db"),
+    ])
+
+    assert code == 0
+    capsys.readouterr()
+    t3 = captured_kwargs.get("tier3_backend")
+    assert t3 is not None
+    assert t3.model == DEFAULT_TOKENLAB_MODEL == "Qwen3.8-27B"
 
 
 

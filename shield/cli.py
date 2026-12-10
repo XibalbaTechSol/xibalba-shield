@@ -727,10 +727,14 @@ def _run(args: argparse.Namespace) -> int:
                     timeout_seconds=args.tier3_timeout_seconds,
                 )
             else:
-                from .agent_core.tier3_tokenlab_backend import TokenLabTier3Backend, DEFAULT_TOKENLAB_ENDPOINT
+                from .agent_core.tier3_tokenlab_backend import (
+                    TokenLabTier3Backend,
+                    DEFAULT_TOKENLAB_ENDPOINT,
+                    DEFAULT_TOKENLAB_MODEL,
+                )
                 endpoint = args.tier3_endpoint or DEFAULT_TOKENLAB_ENDPOINT
                 token = args.tier3_token or os.environ.get("AMD_TOKENLAB_API_KEY", "")
-                model = getattr(args, "tier3_model", "qwen3.8-27b") or "qwen3.8-27b"
+                model = getattr(args, "tier3_model", "") or DEFAULT_TOKENLAB_MODEL
                 tier3_backend = TokenLabTier3Backend(
                     endpoint=endpoint,
                     api_key=token,
@@ -1589,9 +1593,10 @@ def main(argv: list[str] | None = None) -> int:
                        help="Post-containment Tier-3 adjudication backend: 'none', 'http', 'tokenlab', 'gemini', or 'auto'")
     p_run.add_argument("--tier3-endpoint", default="")
     p_run.add_argument("--tier3-token", default="",
+    p_run.add_argument("--tier3-token", default="",
                        help="Bearer/API token for Tier-3 provider (or AMD_TOKENLAB_API_KEY / GEMINI_API_KEY)")
     p_run.add_argument("--tier3-model", default="",
-                       help="Model name for Tier 3 cloud adjudicator (e.g. 'qwen3.8-27b' or 'gemini-2.5-flash')")
+                       help="Model id for Tier 3 cloud adjudicator, case-exact (e.g. 'Qwen3.8-27B' for Token Lab or 'gemini-2.5-flash')")
     p_run.add_argument("--tier3-timeout-seconds", type=float, default=20.0)
     p_run.add_argument("--tier3-mode", choices=("shadow", "enforce"), default="shadow")
     p_run.add_argument("--tier3-max-actions", type=int, default=10)

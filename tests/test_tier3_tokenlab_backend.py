@@ -4,7 +4,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from shield.agent_core.tier3_tokenlab_backend import TokenLabTier3Backend, _normalize_endpoint
+from shield.agent_core.tier3_tokenlab_backend import (
+    DEFAULT_TOKENLAB_MODEL,
+    TokenLabTier3Backend,
+    _normalize_endpoint,
+)
 from shield.schemas.events import Activity, Decision, EscalationRequest, ProcessActivity, ProcessInfo
 
 
@@ -149,3 +153,18 @@ def test_endpoint_normalization():
         _normalize_endpoint("https://api.tokenlab.amd.com/v1/chat/completions")
         == "https://api.tokenlab.amd.com/v1/chat/completions"
     )
+
+
+def test_default_model_is_case_exact_live_catalog_id():
+    """The provider is case-sensitive: a lower-cased id 404s as `model_not_found`.
+
+    Verified live 2026-12-10 against `GET https://api.tokenlab.amd.com/v1/models`:
+    `qwen3.8-27b` -> 404 model_not_found, `Qwen3.8-27B` -> routed to the model. This pins the
+    external contract so a "tidy-up" lower-casing cannot silently disable Tier 3 again.
+    """
+    assert DEFAULT_TOKENLAB_MODEL == "Qwen3.8-27B"
+
+
+def test_default_model_is_used_when_constructor_model_is_empty():
+    backend = TokenLabTier3Backend("http://127.0.0.1:1/v1/chat/completions", model="")
+    assert backend.model == DEFAULT_TOKENLAB_MODEL
