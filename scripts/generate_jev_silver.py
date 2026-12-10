@@ -220,6 +220,52 @@ def _dry_run(rows: list[dict]) -> None:
         print(row["command"])
 
 
+def _refill_errors(path: Path, model: str, base_url: str, api_key: str, timeout: int) -> tuple[list[dict], int]:
+    """Re-label only rows whose prior attempt recorded `teacher_error`.
+
+    Unlike a full regeneration, this keeps every good row untouched and only
+    retries the failed ones. A retry that fails AGAIN keeps its `teacher_error`
+    marker (and returns None label fields) instead of being overwritten with a
+    silent blank -- the same never-drop-silently contract `_teacher_row` uses.
+    """
+    if not path.exists():
+        return [], 1
+    rows: list[dict] = []
+    with path.open("r", encoding="utf-8") as fh:
+        rows = [json.loads(line) for line in fh if line.strip()]
+    refilled: list[dict] = []
+    still_errors: list[dict] = []
+    for row in rows:
+        if not row.get("teacher_error"):
+            continue
+        fixed = _teacher_row(
+            row["command"],
+            row.get("source", "refill"),
+            model,
+            base_url,
+            api_key,
+            timeout,
+        )
+        if fixed.get("teacher_error"):
+            # Keep the ORIGINAL row untouched -- do not clobber its evidence.
+            still_errors.append(row)
+            print(f"[refill] STILL ERROR: {row['command']} :: {fixed['teacher_error'][:120]}")
+        else:
+            row["label"] = fixed["label"]
+            row["reasoning"] = fixed["reasoning"]
+            row["confidence"] = fixed["confidence"]
+            row["teacher_model"] = fixed["teacher_model"]
+            row["generated_at"] = fixed["generated_at"]
+            row.pop("teacher_error", None)
+            refilled.append(row)
+            print(f"[refill] OK: {row['command']} -> {fixed['label']}")
+        time.sleep(3.2)
+    with path.open("w", encoding="utf-8") as fh:
+        for row in rows:
+            fh.write(json.dumps(row) + "\n")
+    return refilled, len(still_errors)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--limit", type=int, default=40, help="number of seed rows (default 40)")
@@ -229,6 +275,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--timeout", type=int, default=90)
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--dry-run", action="store_true", help="print seeds only, no API calls")
+    parser.add_argument("--refill-errors", action="store_true", help="re-label only prior teacher_error rows")
     args = parser.parse_args(argv)
 
     rng = random.Random(args.seed)
@@ -243,6 +290,11 @@ def main(argv: list[str] | None = None) -> int:
     if not api_key:
         print("error: AMD_TOKENLAB_API_KEY/TOKENLAB_API_KEY not set", file=sys.stderr)
         return 2
+
+    if args.refill_errors:
+        refilled, still_errors = _refill_errors(args.out, args.model, args.base_url, api_key, args.timeout)
+        print(json.dumps({"wrote": str(args.out), "refilled": len(refilled), "still_errors": still_errors}, indent=2))
+        return 1 if still_errors else 0
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
     errors: list[dict] = []

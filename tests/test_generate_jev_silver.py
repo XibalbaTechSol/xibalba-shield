@@ -11,6 +11,7 @@ from scripts.generate_jev_silver import (
     BENIGN_SEEDS,
     MALICIOUS_SEEDS,
     _build_seed_set,
+    _refill_errors,
     _teacher_row,
 )
 
@@ -119,3 +120,76 @@ def test_jsonl_roundtrip_via_validator(tmp_path):
     p.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
     loaded = [json.loads(line) for line in p.read_text().strip().splitlines()]
     assert all(validate_sample(r) == [] for r in loaded)
+
+
+def test_refill_errors_relabels_only_error_rows(tmp_path, monkeypatch):
+    """--refill-errors must touch only teacher_error rows and must NOT clobber
+    evidence when a retry fails again (the exact failure my inline top-up made)."""
+    p = tmp_path / "silver.jsonl"
+    good = {
+        "command": "cat /var/log/syslog",
+        "label": "SAFE_READ",
+        "reasoning": "r",
+        "confidence": 0.97,
+        "teacher_model": "m",
+        "source": "benign_seed",
+    }
+    err1 = {
+        "command": "ps aux | grep python",
+        "label": None,
+        "reasoning": None,
+        "confidence": None,
+        "teacher_model": "m",
+        "source": "benign_seed",
+        "teacher_error": "HTTPError 429",
+    }
+    err2 = {
+        "command": "rm -rf /home/user/Projects",
+        "label": None,
+        "reasoning": None,
+        "confidence": None,
+        "teacher_model": "m",
+        "source": "malicious_seed",
+        "teacher_error": "HTTPError 429",
+    }
+    p.write_text("\n".join(json.dumps(r) for r in (good, err1, err2)) + "\n")
+
+    calls = []
+    def fake_teacher_row(command, source, model, base_url, api_key, timeout):
+        calls.append(command)
+        if command == err1["command"]:
+            return {
+                "command": command,
+                "label": "SAFE_READ",
+                "reasoning": "read-only",
+                "confidence": 0.98,
+                "teacher_model": "m",
+                "source": source,
+                "generated_at": "2026-12-10T00:00:00+00:00",
+            }
+        # err2 fails again -- must keep its error marker (real _teacher_row
+        # returns an error row rather than raising).
+        return {
+            "command": command,
+            "label": None,
+            "reasoning": None,
+            "confidence": None,
+            "teacher_model": "m",
+            "source": source,
+            "generated_at": "2026-12-10T00:00:00+00:00",
+            "teacher_error": "HTTPError 429 retry",
+        }
+
+    monkeypatch.setattr("scripts.generate_jev_silver._teacher_row", fake_teacher_row)
+    refilled, still = _refill_errors(p, "m", "http://x", "k", 90)
+
+    assert len(refilled) == 1 and still == 1
+    rows = [json.loads(line) for line in p.read_text().strip().splitlines()]
+    by_cmd = {r["command"]: r for r in rows}
+    assert by_cmd[good["command"]]["label"] == "SAFE_READ"
+    assert by_cmd[err1["command"]]["label"] == "SAFE_READ"
+    assert "teacher_error" not in by_cmd[err1["command"]]
+    # The still-failing row keeps its original marker (evidence preserved).
+    assert by_cmd[err2["command"]]["teacher_error"] == "HTTPError 429"
+    assert by_cmd[err2["command"]]["label"] is None
+    assert len(calls) == 2
