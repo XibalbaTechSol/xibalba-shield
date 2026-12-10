@@ -3056,7 +3056,11 @@ def create_local_cockpit_server(
                     self.wfile.write(raw)
                     return
 
-            if path in ("/", "/cockpit.html", "/raw"):
+            if path in ("/", "/cockpit.html", "/raw", "/favicon.ico"):
+                if path == "/favicon.ico":
+                    self.send_response(HTTPStatus.NO_CONTENT)
+                    self.end_headers()
+                    return
                 if path == "/" and dist_root is not None:
                     index_html = (dist_root / "index.html").read_text(encoding="utf-8")
                     bootstrap = (
@@ -3255,7 +3259,14 @@ def create_local_cockpit_server(
                 return
 
             if path == "/local/telemetry/settings":
-                res = state.update_telemetry_settings(body)
+                kw = {k: v for k, v in body.items() if k in (
+                    "integrity_telemetry_enabled",
+                    "otel_traces_enabled",
+                    "otel_endpoint",
+                    "emit_cot_reasoning",
+                    "sign_telemetry_packets",
+                )}
+                res = state.update_telemetry_settings(**kw)
                 self._send_json(res)
                 return
 
