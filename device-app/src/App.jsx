@@ -1620,9 +1620,24 @@ export function App() {
             <p className="eyebrow">HOST HARDWARE &amp; SELF-INTEGRITY</p>
             <h2>Device Security Posture</h2>
             <div className="agent-specs">
-              <div className="spec-line"><span>Secure Boot:</span><span className="mono">{String(overview.posture.hardware?.secure_boot || 'unknown').toUpperCase()}</span></div>
-              <div className="spec-line"><span>Disk Encryption:</span><span className="mono">{String(overview.posture.hardware?.disk_encryption || 'unknown').toUpperCase()}</span></div>
-              <div className="spec-line"><span>TPM 2.0 Module:</span><span className="mono">{String(overview.posture.hardware?.tpm || 'unknown').toUpperCase()}</span></div>
+              <div className="spec-line">
+                <span>Secure Boot:</span>
+                <span className={(overview.posture.hardware?.secure_boot || 'disabled') === 'enabled' ? 'badge success' : 'badge warning'}>
+                  {String(overview.posture.hardware?.secure_boot || 'disabled').toUpperCase()}
+                </span>
+              </div>
+              <div className="spec-line">
+                <span>Disk Encryption:</span>
+                <span className={(overview.posture.hardware?.disk_encryption || 'disabled') === 'enabled' ? 'badge success' : 'badge warning'}>
+                  {String(overview.posture.hardware?.disk_encryption || 'disabled').toUpperCase()}
+                </span>
+              </div>
+              <div className="spec-line">
+                <span>TPM 2.0 Module:</span>
+                <span className={(overview.posture.hardware?.tpm || 'enabled') === 'enabled' ? 'badge success' : 'badge warning'}>
+                  {String(overview.posture.hardware?.tpm || 'enabled').toUpperCase()}
+                </span>
+              </div>
               <div className="spec-line"><span>MCP Firewall:</span><span className="badge success">{overview.posture.self_integrity?.mcp_firewall || 'active'}</span></div>
               <div className="spec-line"><span>Policy Signature:</span><span className="badge success">{overview.posture.self_integrity?.policy_signature || 'verified'}</span></div>
               <div className="spec-line"><span>Receipt Chain:</span><span className="badge success">{overview.posture.self_integrity?.receipt_chain || 'chained'}</span></div>

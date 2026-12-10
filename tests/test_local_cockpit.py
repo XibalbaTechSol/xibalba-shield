@@ -107,6 +107,11 @@ def test_local_cockpit_offline_break_glass_hitl_and_kill_switches(tmp_path):
             assert "__SHIELD_LOCAL_API__" in page
             assert ("Local Device Cockpit" in page) or ("Shield" in page)
 
+        from shield.local_api import _render_cockpit_html
+        cockpit_html = _render_cockpit_html(token, "https://cloud.xibalba.io").decode("utf-8")
+        assert "Host Hardware Security Posture" in cockpit_html
+        assert "hw-posture-body" in cockpit_html
+
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/.well-known/agent.json", timeout=5) as resp:
             card = json.loads(resp.read().decode("utf-8"))
             assert card["agent_id"] == "shield.local"
@@ -274,6 +279,14 @@ def test_local_cockpit_offline_break_glass_hitl_and_kill_switches(tmp_path):
         assert exported["bundle"]["vault"]["total_redactions"] == 1
         assert exported["signer_public_key"] == kp.public_key_multibase()
         assert len(exported["signature"]) > 20
+
+        pos_req = urllib.request.Request(f"http://127.0.0.1:{port}/local/posture", headers=auth_headers)
+        with urllib.request.urlopen(pos_req, timeout=5) as resp:
+            pos_data = json.loads(resp.read().decode("utf-8"))
+        assert "hardware" in pos_data
+        assert "secure_boot" in pos_data["hardware"]
+        assert "disk_encryption" in pos_data["hardware"]
+        assert "tpm" in pos_data["hardware"]
 
         # 10. Network port monitor & live activity graphs series
         state.record_monitored_port(

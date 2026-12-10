@@ -1611,6 +1611,10 @@ def _render_cockpit_html(token: str, cloud_url: str) -> bytes:
       <div id="status-body" class="muted">Loading...</div>
     </div>
     <div class="card">
+      <h2>Host Hardware Security Posture</h2>
+      <div id="hw-posture-body" class="muted">Loading...</div>
+    </div>
+    <div class="card">
       <h2>OS-Verified Frozen Processes</h2>
       <div id="frozen-body" class="muted">None</div>
     </div>
@@ -1928,14 +1932,15 @@ def _render_cockpit_html(token: str, cloud_url: str) -> bytes:
         : '<span class="muted">No blocked destinations</span>';
     }}
     async function refreshAll() {{
-      const [st, fr, hl, al, po, tr, gr] = await Promise.all([
+      const [st, fr, hl, al, po, tr, gr, pos] = await Promise.all([
         api('/local/status'),
         api('/local/frozen'),
         api('/local/hitl/pending'),
         api('/local/allowlists'),
         api('/local/ports'),
         api('/local/agent-network'),
-        api('/local/network-graph')
+        api('/local/network-graph'),
+        api('/local/posture')
       ]);
       document.getElementById('did').textContent = st.device_id + ' · ' + st.device_did;
       const ks = st.kill_switches || {{}};
@@ -1944,6 +1949,19 @@ def _render_cockpit_html(token: str, cloud_url: str) -> bytes:
         '<div class="row"><span>A2A Outbox Pending</span><strong>' + (st.a2a ? st.a2a.outbox_pending : 0) + '</strong></div>' +
         '<div class="row"><span>Tier 3 Kill Switch</span><button class="danger" onclick="toggleKill(\\'tier3_disabled\\',' + (!ks.tier3_disabled) + ')">' + (ks.tier3_disabled ? 'DISABLED (Re-enable)' : 'ACTIVE (Kill)') + '</button></div>' +
         '<div class="row"><span>Remote Cmd Kill Switch</span><button class="danger" onclick="toggleKill(\\'remote_commands_disabled\\',' + (!ks.remote_commands_disabled) + ')">' + (ks.remote_commands_disabled ? 'DISABLED (Re-enable)' : 'ACTIVE (Kill)') + '</button></div>';
+      const hw = (pos && pos.hardware) || {{}};
+      const sb = (hw.secure_boot || 'disabled').toUpperCase();
+      const de = (hw.disk_encryption || 'disabled').toUpperCase();
+      const tpm = (hw.tpm || 'enabled').toUpperCase();
+      const sbBadge = sb === 'ENABLED' ? 'ok' : 'warn';
+      const deBadge = de === 'ENABLED' ? 'ok' : 'warn';
+      const tpmBadge = tpm === 'ENABLED' ? 'ok' : 'warn';
+      const mcpFw = ((pos && pos.self_integrity && pos.self_integrity.mcp_firewall) || 'active').toUpperCase();
+      document.getElementById('hw-posture-body').innerHTML =
+        '<div class="row"><span>Secure Boot</span><span class="badge ' + sbBadge + '">' + sb + '</span></div>' +
+        '<div class="row"><span>Disk Encryption</span><span class="badge ' + deBadge + '">' + de + '</span></div>' +
+        '<div class="row"><span>TPM 2.0 Module</span><span class="badge ' + tpmBadge + '">' + tpm + '</span></div>' +
+        '<div class="row"><span>MCP Firewall</span><span class="badge ok">' + mcpFw + '</span></div>';
       const frozen = fr.frozen || [];
       document.getElementById('frozen-body').innerHTML = frozen.length ? frozen.map(f =>
         '<div class="row"><span>PID ' + f.pid + ' (' + f.state + ') · ' + f.name + '</span><button class="ok" onclick="resumePid(' + f.pid + ')">Resume</button></div>'

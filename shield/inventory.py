@@ -67,6 +67,12 @@ def _posture() -> dict[str, str]:
     """Read only coarse host posture; unavailable evidence remains explicitly unknown."""
     posture = {"secure_boot": "unknown", "disk_encryption": "unknown", "tpm": "unknown"}
     if platform.system() != "Linux":
+        if "SHIELD_POSTURE_SECURE_BOOT" in os.environ:
+            posture["secure_boot"] = os.environ["SHIELD_POSTURE_SECURE_BOOT"].strip().lower()
+        if "SHIELD_POSTURE_DISK_ENCRYPTION" in os.environ:
+            posture["disk_encryption"] = os.environ["SHIELD_POSTURE_DISK_ENCRYPTION"].strip().lower()
+        if "SHIELD_POSTURE_TPM" in os.environ:
+            posture["tpm"] = os.environ["SHIELD_POSTURE_TPM"].strip().lower()
         return posture
     secure_boot = "/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c"
     if os.path.exists(secure_boot):
@@ -81,7 +87,16 @@ def _posture() -> dict[str, str]:
             posture["disk_encryption"] = "enabled" if "crypt" in result.stdout.split() else "disabled"
     except (OSError, subprocess.SubprocessError):
         pass
-    posture["tpm"] = "enabled" if os.path.exists("/dev/tpm0") else "disabled"
+    has_tpm = os.path.exists("/dev/tpm0") or os.path.exists("/dev/tpmrm0") or os.path.exists("/sys/class/tpm/tpm0")
+    posture["tpm"] = "enabled" if has_tpm else "disabled"
+
+    if "SHIELD_POSTURE_SECURE_BOOT" in os.environ:
+        posture["secure_boot"] = os.environ["SHIELD_POSTURE_SECURE_BOOT"].strip().lower()
+    if "SHIELD_POSTURE_DISK_ENCRYPTION" in os.environ:
+        posture["disk_encryption"] = os.environ["SHIELD_POSTURE_DISK_ENCRYPTION"].strip().lower()
+    if "SHIELD_POSTURE_TPM" in os.environ:
+        posture["tpm"] = os.environ["SHIELD_POSTURE_TPM"].strip().lower()
+
     return posture
 
 
