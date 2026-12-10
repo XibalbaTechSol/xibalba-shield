@@ -91,9 +91,10 @@ calibrated confidence. The fine label maps deterministically to Shield's `Decisi
 surface (`allow`/`contain`/`escalate`) via `jev_taxonomy.label_to_action`, so teacher typos
 cannot silently downgrade a containment. The student step (`scripts/train_jev_student.py`)
 fine-tunes DeBERTa-v3-small on the silver JSONL (confidence-weighted cross-entropy) to be the
-fast local classifier. Status: taxonomy + generator + trainer exist and are tested; an 8-row
-live teacher run against Token Lab returned 0 errors and correct labels; a larger silver set
-was being generated during this wiki pass. The student fine-tune itself has **not** been run
+fast local classifier. Status: taxonomy + generator + trainer exist and are tested; a 64-row
+live teacher run against Token Lab returned 0 errors after a rate-limit refill and spans all
+six labels (confidence 0.70–0.99); `--refill-errors` repairs only failed rows without
+clobbering evidence. The student fine-tune itself has **not** been run
 on this machine — it requires torch/transformers and a CUDA GPU.
 
 `EventRouter.handle()` calls the configured `slm_backend.evaluate()` **only** for events Tier 1
