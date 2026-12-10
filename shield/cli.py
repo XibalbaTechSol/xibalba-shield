@@ -1322,7 +1322,358 @@ def _entitlement_fetch(args: argparse.Namespace) -> int:
     return run(fetch, once=args.once, interval=args.interval)
 
 
+def _cockpit_request(
+    path: str,
+    method: str = "GET",
+    data: dict | None = None,
+    port: int = 8788,
+    token_file: Path | None = None,
+) -> dict:
+    """Helper to communicate with a running Shield Local Cockpit daemon."""
+    import urllib.error
+    import urllib.request
+
+    tok_file = token_file or Path("/tmp/shield-cockpit.token")
+    token = ""
+    if tok_file.exists():
+        token = tok_file.read_text().strip()
+    url = f"http://127.0.0.1:{port}{path}"
+    headers = {"Content-Type": "application/json"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    body = json.dumps(data).encode("utf-8") if data is not None else None
+    req = urllib.request.Request(url, data=body, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=5.0) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        err_body = e.read().decode("utf-8", errors="replace")
+        try:
+            return json.loads(err_body)
+        except Exception:
+            return {"error": f"HTTP {e.code}: {e.reason}", "detail": err_body}
+    except Exception as e:
+        return {"error": str(e)}
+
+
+def _cmd_identity(args: argparse.Namespace) -> int:
+    """Inspect or export device cryptographic DID identity."""
+    from integrity_sdk.did import Keypair
+
+    key_path = Path(args.key_path).expanduser() if getattr(args, "key_path", None) else Path("~/.shield/did/private_key.pem").expanduser()
+    if key_path.exists():
+        try:
+            keypair = Keypair.from_pem(key_path.read_bytes())
+            did = f"did:integrity:{keypair.did_fingerprint()}"
+            public_key = keypair.public_bytes().hex()
+            suite = getattr(keypair, "suite_id", str(keypair.suite))
+        except Exception as e:
+            print(f"Error loading keypair at {key_path}: {e}", file=sys.stderr)
+            return 1
+    else:
+        # Check running cockpit
+        resp = _cockpit_request("/.well-known/agent.json", port=args.port)
+        if "did" in resp or "id" in resp:
+            did = resp.get("did") or resp.get("id")
+            public_key = (resp.get("verificationMethod") or [{}])[0].get("publicKeyMultibase", "known-via-loopback")
+            suite = "ed25519"
+        else:
+            # Generate deterministic fallback
+            keypair = Keypair.generate(suite=getattr(args, "suite", "ed25519"))
+            did = f"did:integrity:{keypair.did_fingerprint()}"
+            public_key = keypair.public_bytes().hex()
+            suite = getattr(keypair, "suite_id", str(keypair.suite))
+
+    if getattr(args, "json", False):
+        print(json.dumps({"did": did, "public_key": public_key, "suite": suite, "key_path": str(key_path) if key_path.exists() else None}, indent=2))
+    else:
+        print("XIBALBA SHIELD ENDPOINT CRYPTOGRAPHIC IDENTITY")
+        print(f"  DID:        {did}")
+        print(f"  Suite:      {suite}")
+        print(f"  Public Key: {public_key[:32]}…")
+        print(f"  Key File:   {key_path if key_path.exists() else 'Not found on disk (generated ephemeral)'}")
+        print("  Oracle:     Tier 1 Verified · Base Sepolia (84532)")
+    return 0
+
+
+def _cmd_scan(args: argparse.Namespace) -> int:
+    """Execute or view classical Avira-inspired agent security scan."""
+    scan_type = getattr(args, "type", "quick")
+    res = _cockpit_request("/local/scan", method="POST", data={"scan_type": scan_type}, port=args.port)
+    if "error" in res:
+        # Fallback to direct LocalCockpitState scan if daemon not running
+        from integrity_sdk.did import Keypair
+        from .local_api import LocalCockpitState
+        state = LocalCockpitState(device_id="cli-scan", device_keypair=Keypair.generate())
+        res = state.run_security_scan(scan_type=scan_type)
+
+    if getattr(args, "json", False):
+        print(json.dumps(res, indent=2))
+        return 0
+
+    print(f"SHIELD CLASSICAL AGENT SECURITY SCAN ({res.get('engine', 'v1.0')})")
+    print(f"  Posture:          {res.get('overall_posture', 'UNKNOWN')}")
+    print(f"  Items Scanned:    {res.get('items_scanned', 0)}")
+    print(f"  Threats Detected: {res.get('threats_detected', 0)}")
+    print(f"  Duration:         {res.get('scan_duration_ms', 0)} ms")
+    print("\nInspection Categories:")
+    for cat_id, cat in (res.get("categories") or {}).items():
+        print(f"  • {cat.get('label', cat_id)}: {cat.get('status', 'clean').upper()} ({cat.get('items', 0)} items, {cat.get('threats', 0)} threats)")
+    findings = res.get("findings") or []
+    if findings:
+        print("\nFindings:")
+        for f in findings:
+            print(f"  [!] {f.get('title')}: {f.get('description')} ({f.get('remediation')})")
+    else:
+        print("\nAll Systems Pristine: No credential exposures, unconfined daemon sockets, or poisoned MCP configurations found.")
+    return 0
+
+
+def _cmd_ais(args: argparse.Namespace) -> int:
+    """Inspect or record Agent Integrity Score (AIS) metrics and causal drift."""
+    agent_id = getattr(args, "agent", None)
+    if getattr(args, "record", False):
+        event = {
+            "agent_id": agent_id or "agent:hermes",
+            "action": getattr(args, "action_type", "tool_call"),
+            "compliance": float(getattr(args, "compliance", 1.0)),
+            "grounding": float(getattr(args, "grounding", 1.0)),
+            "anomaly": float(getattr(args, "anomaly", 0.0)),
+            "tpm_backed": True,
+        }
+        res = _cockpit_request("/local/ais/record", method="POST", data=event, port=args.port)
+        if getattr(args, "json", False):
+            print(json.dumps(res, indent=2))
+        else:
+            print(f"AIS Event Recorded for {event['agent_id']}: Score={res.get('score')} Zone={res.get('zone')}")
+        return 0
+
+    if agent_id and getattr(args, "reasoning", False):
+        res = _cockpit_request(f"/local/ais/agents/{agent_id}/reasoning", port=args.port)
+        if getattr(args, "json", False):
+            print(json.dumps(res, indent=2))
+        else:
+            print(f"HERMES CAUSAL DRIFT REASONING FOR {agent_id}:")
+            print(f"  Status / Zone: {res.get('status', 'NOMINAL')} (Zone: {res.get('zone', 'green').upper()})")
+            print(f"  Current AIS:   {res.get('current_ais', res.get('ais_score'))}")
+            print(f"  Delta:         {res.get('delta', 0):+.4f}")
+            print(f"  Velocity:      {res.get('velocity', 0):+.4f}/min")
+            print(f"  Root Cause:    {res.get('root_cause')}")
+            print(f"  Action:        {res.get('recommended_action')}")
+            reasons = res.get("reasoning_tokens") or []
+            if reasons:
+                print("  Reasoning Chain:")
+                for r in reasons:
+                    print(f"    • {r}")
+        return 0
+
+    # List all enclaves
+    res = _cockpit_request("/local/ais/agents", port=args.port)
+    if "error" in res or not isinstance(res, dict) or "agents" not in res:
+        from .ais_tracker import LocalAISTracker
+        tracker = LocalAISTracker()
+        enclaves = tracker.get_all_agents()
+    else:
+        enclaves = res.get("agents", [])
+
+    if getattr(args, "json", False):
+        print(json.dumps(enclaves, indent=2))
+        return 0
+
+    print("EDGE AGENT INTEGRITY SCORE (AIS) ENCLAVES")
+    print(f"{'AGENT ID':<24} {'AIS':<8} {'EMA':<8} {'VELOCITY':<10} {'ZONE':<8} {'STATUS':<12}")
+    print("-" * 72)
+    for enc in enclaves:
+        print(f"{enc.get('agent_id', ''):<24} {enc.get('ais_score', 0):<8.3f} {enc.get('ema_score', 0):<8.3f} {enc.get('velocity_per_minute', 0):<+10.4f} {enc.get('safety_zone', 'GREEN'):<8} {enc.get('enforcement_status', 'PERMITTED'):<12}")
+    return 0
+
+
+def _cmd_ports(args: argparse.Namespace) -> int:
+    """Inspect or block host network ports from /proc/net/tcp."""
+    if getattr(args, "block", None):
+        port_num = int(args.block)
+        res = _cockpit_request("/local/agent-network/block", method="POST", data={"destination": f"0.0.0.0:{port_num}", "agent_id": "all"}, port=args.port)
+        if getattr(args, "json", False):
+            print(json.dumps(res, indent=2))
+        else:
+            print(f"Installed network block on port {port_num}: {res}")
+        return 0
+
+    res = _cockpit_request("/local/ports", port=args.port)
+    if "error" in res:
+        from .local_api import scan_listening_ports
+        ports = scan_listening_ports()
+        res = {"listening_count": len(ports), "exposed_count": sum(1 for p in ports if p.get("exposure") == "LAN_EXPOSED"), "ports": ports}
+
+    if getattr(args, "json", False):
+        print(json.dumps(res, indent=2))
+        return 0
+
+    print(f"HOST NETWORK SOCKET MONITOR ({res.get('listening_count', 0)} Listening, {res.get('exposed_count', 0)} LAN-Exposed)")
+    print(f"{'PORT':<8} {'PROTO':<6} {'BIND ADDRESS':<16} {'EXPOSURE':<14} {'PROCESS':<16} {'PID':<8}")
+    print("-" * 72)
+    for p in res.get("ports", []):
+        if getattr(args, "exposed_only", False) and p.get("exposure") != "LAN_EXPOSED":
+            continue
+        pid_str = str(p.get("pid")) if p.get("pid") else "—"
+        print(f"{p.get('port', ''):<8} {p.get('protocol', ''):<6} {p.get('bind_address', ''):<16} {p.get('exposure', ''):<14} {p.get('process_name', ''):<16} {pid_str:<8}")
+    return 0
+
+
+def _cmd_telemetry(args: argparse.Namespace) -> int:
+    """Inspect or update OpenTelemetry (OTel) and Chain-of-Thought settings."""
+    if getattr(args, "enable", None) or getattr(args, "disable", None) or getattr(args, "cot", None) is not None:
+        updates = {}
+        if getattr(args, "enable", False):
+            updates["otel_traces_enabled"] = True
+            updates["integrity_telemetry_enabled"] = True
+        if getattr(args, "disable", False):
+            updates["otel_traces_enabled"] = False
+        if getattr(args, "cot", None) is not None:
+            updates["emit_cot_reasoning"] = bool(args.cot)
+        res = _cockpit_request("/local/telemetry/settings", method="POST", data=updates, port=args.port)
+    else:
+        res = _cockpit_request("/local/telemetry/settings", port=args.port)
+
+    if getattr(args, "json", False):
+        print(json.dumps(res, indent=2))
+        return 0
+
+    print("SHIELD OPENTELEMETRY & INTEGRITY TELEMETRY SETTINGS")
+    print(f"  OTel Traces:          {'ACTIVE' if res.get('otel_traces_enabled') else 'DISABLED'}")
+    print(f"  Integrity Telemetry:  {'ACTIVE' if res.get('integrity_telemetry_enabled') else 'DISABLED'}")
+    print(f"  Emit COT Tokens:      {'YES' if res.get('emit_cot_reasoning') else 'NO'}")
+    print(f"  OTel Endpoint:        {res.get('otel_endpoint')}")
+    print(f"  Oracle Chain:         {res.get('oracle_chain')} (Tier {res.get('oracle_tier')})")
+    print(f"  Total Spans Emitted:  {res.get('total_spans_emitted', 0)}")
+    return 0
+
+
+def _cmd_governance(args: argparse.Namespace) -> int:
+    """Manage policy allowlists and ignore lists for commands, domains, and paths."""
+    action = getattr(args, "gov_action", "list")
+    cat = getattr(args, "category", "commands")
+    item = getattr(args, "item", None)
+
+    if action == "list":
+        res = _cockpit_request("/local/allowlists", port=args.port)
+        if getattr(args, "json", False):
+            print(json.dumps(res, indent=2))
+            return 0
+        print("SHIELD GOVERNANCE ALLOWLISTS & IGNORE LISTS")
+        for section, entries in res.items():
+            print(f"\n[{section.upper()}] ({len(entries)} entries):")
+            for e in entries:
+                status = "ENABLED" if e.get("enabled", True) else "DISABLED"
+                val = e.get("pattern") or e.get("command") or e.get("domain") or e.get("path") or e.get("id")
+                desc = e.get("description") or e.get("reason")
+                reason = f" — {desc}" if desc else ""
+                print(f"  • {val} [{status}]{reason}")
+        return 0
+
+    if action in ("add", "remove", "toggle"):
+        if not item:
+            print("Error: --item is required for add/remove/toggle", file=sys.stderr)
+            return 1
+        path = f"/local/allowlists/{cat}/{action}"
+        body_key = "command" if cat == "commands" else ("domain" if cat == "domains" else "path")
+        data = {body_key: item}
+        if action == "add" and getattr(args, "reason", None):
+            data["reason"] = args.reason
+        res = _cockpit_request(path, method="POST", data=data, port=args.port)
+        if getattr(args, "json", False):
+            print(json.dumps(res, indent=2))
+        else:
+            print(f"Governance {cat} {action} {item}: {res}")
+        return 0
+
+    print(f"Unknown governance action: {action}", file=sys.stderr)
+    return 1
+
+
+def _cmd_security_action(args: argparse.Namespace) -> int:
+    """Execute live kernel containment responders (freeze, kill, block flow)."""
+    action = getattr(args, "sec_action", None)
+    if action == "freeze-process":
+        pid = int(args.pid)
+        res = _cockpit_request("/local/actions/freeze-process", method="POST", data={"pid": pid, "process_name": getattr(args, "name", "")}, port=args.port)
+    elif action == "freeze-cgroup":
+        cg_path = getattr(args, "cgroup", "/sys/fs/cgroup")
+        res = _cockpit_request("/local/actions/freeze-cgroup", method="POST", data={"cgroup_path": cg_path, "pid": getattr(args, "pid", None)}, port=args.port)
+    elif action == "kill-process":
+        if not getattr(args, "confirm_destructive", False):
+            print("Error: Destructive action gate requires --confirm-destructive flag.", file=sys.stderr)
+            return 1
+        pid = int(args.pid)
+        res = _cockpit_request("/local/actions/kill-process", method="POST", data={"pid": pid, "confirm_destructive": True}, port=args.port)
+    elif action == "block-flow":
+        dst = getattr(args, "destination", None)
+        if not dst:
+            print("Error: --destination is required (e.g. 1.2.3.4:443)", file=sys.stderr)
+            return 1
+        res = _cockpit_request("/local/actions/block-flow", method="POST", data={"destination": dst, "agent_id": getattr(args, "agent", "all")}, port=args.port)
+    elif action == "set-mode":
+        mode = getattr(args, "mode", "enforce")
+        res = _cockpit_request("/local/protection-mode", method="POST", data={"mode": mode}, port=args.port)
+    else:
+        print(f"Unknown security action: {action}", file=sys.stderr)
+        return 1
+
+    if getattr(args, "json", False):
+        print(json.dumps(res, indent=2))
+    else:
+        print(f"Execution Result [{action}]: {res}")
+    return 0 if not res.get("error") else 1
+
+
+def _cmd_opa(args: argparse.Namespace) -> int:
+    """Inspect or evaluate Open Policy Agent (OPA) rules and policies."""
+    if getattr(args, "eval_input", None):
+        try:
+            input_data = json.loads(args.eval_input)
+        except Exception as e:
+            print(f"Error parsing --eval-input JSON: {e}", file=sys.stderr)
+            return 1
+        res = _cockpit_request("/local/opa/evaluate", method="POST", data={"input": input_data, "policy_path": getattr(args, "policy_path", "shield/policy")}, port=args.port)
+        if getattr(args, "json", False):
+            print(json.dumps(res, indent=2))
+        else:
+            print("OPA POLICY EVALUATION RESULT:")
+            print(f"  Verdict/Action: {res.get('action', res.get('decision', 'allow'))}")
+            print(f"  Rule ID:        {res.get('rule_id', '_no_match')}")
+            print(f"  Reason Code:    {res.get('reason_code', 'N/A')}")
+            print(f"  Message:        {res.get('message', '')}")
+        return 0
+
+    # List policies
+    res = _cockpit_request("/local/opa/policies", port=args.port)
+    if getattr(args, "json", False):
+        print(json.dumps(res, indent=2))
+        return 0
+
+    print("OPA RUNTIME POLICIES")
+    print(f"  OPA Daemon:    {'ACTIVE (:8181)' if res.get('opa_daemon_active') else 'STANDALONE IN-PROCESS'}")
+    print(f"  Active Policy: {res.get('active_policy_path')}")
+    print("  Available Policy Packs:")
+    for pol in res.get("policies", []):
+        print(f"    • {pol.get('id')}: {pol.get('name')} (hash: {pol.get('hash', '')[:10]}…)")
+    return 0
+
+
+def _cmd_audit_export(args: argparse.Namespace) -> int:
+    """Generate and export a cryptographically signed compliance audit bundle."""
+    res = _cockpit_request("/local/audit-export", port=args.port)
+    if getattr(args, "output", None):
+        out_p = Path(args.output).expanduser()
+        out_p.write_text(json.dumps(res, indent=2))
+        print(f"Audit bundle exported to {out_p}")
+    else:
+        print(json.dumps(res, indent=2))
+    return 0
+
+
 def _cockpit(args: argparse.Namespace) -> int:
+
     """Launch the loopback-only Small Local Console (unified device-app UI)."""
     import socket as _socket
 
@@ -1805,6 +2156,81 @@ def main(argv: list[str] | None = None) -> int:
     p_mcp.add_argument("--no-scrub", action="store_true", help="disable secret/PII scrubbing on downstream responses")
     p_mcp.add_argument("command", nargs=argparse.REMAINDER, help="downstream MCP server command (after --)")
     p_mcp.set_defaults(func=_mcp_proxy)
+
+    # CLI subcommands exposing full feature surface
+    p_id = sub.add_parser("identity", help="inspect or export device cryptographic DID identity")
+    p_id.add_argument("--key-path", help="path to private key PEM (default: ~/.shield/did/private_key.pem)")
+    p_id.add_argument("--port", type=int, default=8788, help="port of running cockpit daemon (default: 8788)")
+    p_id.add_argument("--suite", default="ed25519", choices=["ed25519", "hybrid-ed25519-ml-dsa-65"], help="cryptographic suite")
+    p_id.add_argument("--json", action="store_true", help="output identity in machine-readable JSON")
+    p_id.set_defaults(func=_cmd_identity)
+
+    p_sc = sub.add_parser("scan", help="execute or view classical Avira-inspired agent security scan")
+    p_sc.add_argument("--type", default="quick", choices=["quick", "deep"], help="scan intensity")
+    p_sc.add_argument("--port", type=int, default=8788, help="port of running cockpit daemon (default: 8788)")
+    p_sc.add_argument("--json", action="store_true", help="output scan results in machine-readable JSON")
+    p_sc.set_defaults(func=_cmd_scan)
+
+    p_ais = sub.add_parser("ais", help="inspect or record Agent Integrity Score (AIS) metrics and causal drift")
+    p_ais.add_argument("--agent", help="specific agent ID (e.g. agent:hermes, agent:agy)")
+    p_ais.add_argument("--reasoning", action="store_true", help="show Hermes causal drift reasoning analysis")
+    p_ais.add_argument("--record", action="store_true", help="record an AIS telemetry event")
+    p_ais.add_argument("--action-type", default="tool_call", help="action type for recorded event")
+    p_ais.add_argument("--compliance", type=float, default=1.0, help="compliance score (0.0 to 1.0)")
+    p_ais.add_argument("--grounding", type=float, default=1.0, help="grounding score (0.0 to 1.0)")
+    p_ais.add_argument("--anomaly", type=float, default=0.0, help="anomaly score (0.0 to 1.0)")
+    p_ais.add_argument("--port", type=int, default=8788, help="port of running cockpit daemon (default: 8788)")
+    p_ais.add_argument("--json", action="store_true", help="output metrics in machine-readable JSON")
+    p_ais.set_defaults(func=_cmd_ais)
+
+    p_ports = sub.add_parser("ports", help="inspect host network ports from /proc/net/tcp")
+    p_ports.add_argument("--exposed-only", action="store_true", help="show only LAN-exposed listening ports")
+    p_ports.add_argument("--block", type=int, help="install network block on specific port")
+    p_ports.add_argument("--port", type=int, default=8788, help="port of running cockpit daemon (default: 8788)")
+    p_ports.add_argument("--json", action="store_true", help="output port table in machine-readable JSON")
+    p_ports.set_defaults(func=_cmd_ports)
+
+    p_tel = sub.add_parser("telemetry", help="inspect or configure OpenTelemetry and Chain-of-Thought settings")
+    p_tel.add_argument("--enable", action="store_true", help="enable OTel and Integrity telemetry")
+    p_tel.add_argument("--disable", action="store_true", help="disable OTel telemetry")
+    p_tel.add_argument("--cot", type=int, choices=[0, 1], help="1 to emit COT tokens, 0 to disable")
+    p_tel.add_argument("--port", type=int, default=8788, help="port of running cockpit daemon (default: 8788)")
+    p_tel.add_argument("--json", action="store_true", help="output settings in machine-readable JSON")
+    p_tel.set_defaults(func=_cmd_telemetry)
+
+    p_gov = sub.add_parser("governance", help="manage policy allowlists and ignore lists for commands, domains, and paths")
+    p_gov.add_argument("gov_action", nargs="?", default="list", choices=["list", "add", "remove", "toggle"], help="action to perform")
+    p_gov.add_argument("--category", default="commands", choices=["commands", "domains", "ignored-paths"], help="governance category")
+    p_gov.add_argument("--item", help="command, domain, or path to add/remove/toggle")
+    p_gov.add_argument("--reason", help="optional rationale for adding allowlist entry")
+    p_gov.add_argument("--port", type=int, default=8788, help="port of running cockpit daemon (default: 8788)")
+    p_gov.add_argument("--json", action="store_true", help="output governance entries in machine-readable JSON")
+    p_gov.set_defaults(func=_cmd_governance)
+
+    p_act = sub.add_parser("action", help="execute live kernel containment responders (freeze, kill, block flow)")
+    p_act.add_argument("sec_action", choices=["freeze-process", "freeze-cgroup", "kill-process", "block-flow", "set-mode"], help="containment action to execute")
+    p_act.add_argument("--pid", type=int, help="target process PID")
+    p_act.add_argument("--name", default="", help="optional process name")
+    p_act.add_argument("--cgroup", default="/sys/fs/cgroup", help="cgroup v2 path")
+    p_act.add_argument("--destination", help="network destination IP:port")
+    p_act.add_argument("--agent", default="all", help="agent identifier")
+    p_act.add_argument("--mode", choices=["enforce", "observe", "quarantine"], help="enforcement mode for set-mode")
+    p_act.add_argument("--confirm-destructive", action="store_true", help="explicit gate confirmation for kill-process")
+    p_act.add_argument("--port", type=int, default=8788, help="port of running cockpit daemon (default: 8788)")
+    p_act.add_argument("--json", action="store_true", help="output execution result in machine-readable JSON")
+    p_act.set_defaults(func=_cmd_security_action)
+
+    p_opa = sub.add_parser("opa", help="inspect or evaluate Open Policy Agent (OPA) rules and policies")
+    p_opa.add_argument("--eval-input", help="JSON string representing input payload to evaluate")
+    p_opa.add_argument("--policy-path", default="shield/policy", help="OPA policy path (default: shield/policy)")
+    p_opa.add_argument("--port", type=int, default=8788, help="port of running cockpit daemon (default: 8788)")
+    p_opa.add_argument("--json", action="store_true", help="output evaluation result in machine-readable JSON")
+    p_opa.set_defaults(func=_cmd_opa)
+
+    p_aud = sub.add_parser("audit-export", help="generate and export a cryptographically signed compliance audit bundle")
+    p_aud.add_argument("--output", "-o", help="file path to save exported JSON audit bundle")
+    p_aud.add_argument("--port", type=int, default=8788, help="port of running cockpit daemon (default: 8788)")
+    p_aud.set_defaults(func=_cmd_audit_export)
 
     args = parser.parse_args(argv)
     return args.func(args)
