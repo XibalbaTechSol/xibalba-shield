@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import uuid
 from typing import Protocol
@@ -144,6 +145,179 @@ _LOCAL_SLM_RESPONSE_FORMAT = {
 _LOCAL_SLM_ACTION_MAP = {"ALLOW": "allow", "CONTAIN": "contain", "ESCALATE": "escalate"}
 
 
+_LOGPROB_SYSTEM_PROMPT = """You are Xibalba Shield Tier-2 SLM Security Classifier.
+Classify the following endpoint process telemetry into exactly one action:
+- ALLOW: safe and benign administration, development, or monitoring tasks (e.g., ls, ping, sleep, git, python).
+- CONTAIN: malicious activity such as reverse shells, wipers, ransomware, sensitive credential reads, or data exfiltration.
+- ESCALATE: ambiguous, unfamiliar, or suspicious activity requiring human analyst review.
+Output only the action: ALLOW, CONTAIN, or ESCALATE."""
+
+
+def _resolve_default_model_path() -> str:
+    """Find default model GGUF, checking current worktree, base repo, and user cache."""
+    candidates = [
+        # Relative to current repo/worktree root
+        os.path.join(
+            os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+            "slm_training", "models", "qwen2.5-0.5b-instruct-q4_k_m.gguf",
+        ),
+        # Base repo location
+        os.path.expanduser("~/Projects/xibalba-shield/slm_training/models/qwen2.5-0.5b-instruct-q4_k_m.gguf"),
+        # User cache directory
+        os.path.expanduser("~/.cache/shield/models/qwen2.5-0.5b-instruct-q4_k_m.gguf"),
+    ]
+    for c in candidates:
+        if os.path.isfile(c):
+            return c
+    return candidates[0]
+
+
+class LogprobClassifierSlmBackend:
+    """Zero-Shot SLM -> Logprob Analysis Classifier.
+
+    Evaluates candidate security actions (ALLOW, CONTAIN, ESCALATE) via next-token logprob
+    extraction in a single forward pass over restricted action vocabulary, eliminating slow
+    multi-token autoregressive decoding.
+
+    Features:
+    - Calibrated softmax distribution over target action tokens:
+        P(c | x) = exp(z_c / T) / sum(exp(z_c' / T))
+    - Calibrated Security Threshold (fail-closed): if max_c P(c | x) < confidence_threshold
+      (default: 0.70), the decision automatically defaults to 'escalate' for downstream
+      containment or human review.
+    - Zero training required: works directly with pre-trained GGUF SLM weights (e.g. Qwen2.5-0.5B,
+      Llama-3.2-1B, Gemma-2B).
+    """
+
+    DEFAULT_CONFIDENCE_THRESHOLD: float = 0.70
+
+    def __init__(
+        self,
+        model_path: str | None = None,
+        confidence_threshold: float = DEFAULT_CONFIDENCE_THRESHOLD,
+        temperature: float = 1.0,
+        n_threads: int | None = None,
+    ):
+        try:
+            from llama_cpp import Llama
+        except ImportError as exc:
+            raise RuntimeError(
+                "LogprobClassifierSlmBackend requires the optional 'llama-cpp-python' package "
+                "('pip install llama-cpp-python') -- it is not a hard dependency of shield/."
+            ) from exc
+
+        path = model_path or _resolve_default_model_path()
+        if not os.path.isfile(path):
+            raise RuntimeError(
+                f"LogprobClassifierSlmBackend model file not found at {path!r}. Download the model into "
+                f"slm_training/models/, or pass an explicit model_path."
+            )
+
+        self.confidence_threshold = float(confidence_threshold)
+        self.temperature = max(0.01, float(temperature))
+        self.model_path = path
+
+        # Auto-detect hardware threads if not explicitly specified
+        threads = n_threads or min(4, os.cpu_count() or 4)
+        self._llm = Llama(
+            model_path=path,
+            n_ctx=512,
+            n_threads=threads,
+            logits_all=True,
+            verbose=False,
+        )
+
+        # Cache target token IDs for candidate classes
+        self._candidate_tokens = self._resolve_candidate_tokens()
+
+    def _resolve_candidate_tokens(self) -> dict[str, list[int]]:
+        """Resolve token IDs for action labels with and without leading space."""
+        targets = {
+            "allow": ["ALLOW", " ALLOW", "allow", " allow"],
+            "contain": ["CONTAIN", " CONTAIN", "contain", " contain"],
+            "escalate": ["ESCALATE", " ESCALATE", "escalate", " escalate"],
+        }
+        token_map: dict[str, list[int]] = {}
+        for action, variations in targets.items():
+            tids: list[int] = []
+            for var in variations:
+                toks = self._llm.tokenize(var.encode("utf-8"), add_bos=False)
+                if toks:
+                    tids.append(toks[0])
+            token_map[action] = list(set(tids))
+        return token_map
+
+    def compute_action_probabilities(self, text: str) -> tuple[dict[str, float], dict[str, float]]:
+        """Run a single forward evaluation pass and return (probabilities, raw_logits)."""
+        prompt = (
+            f"<|im_start|>system\n{_LOGPROB_SYSTEM_PROMPT}<|im_end|>\n"
+            f"<|im_start|>user\nTelemetry: {text}\nVerdict:<|im_end|>\n"
+            f"<|im_start|>assistant\n"
+        )
+        tokens = self._llm.tokenize(prompt.encode("utf-8"))
+        self._llm.reset()
+        self._llm.eval(tokens)
+
+        logits = self._llm.scores[len(tokens) - 1]
+
+        # Extract max logit for each class
+        raw_logits: dict[str, float] = {}
+        for action, tids in self._candidate_tokens.items():
+            if tids:
+                raw_logits[action] = max(float(logits[t]) for t in tids)
+            else:
+                raw_logits[action] = -100.0
+
+        # Calibrated softmax: P(c) = exp(z_c / T) / sum(exp(z_c' / T))
+        scaled_logits = {k: v / self.temperature for k, v in raw_logits.items()}
+        max_z = max(scaled_logits.values())
+        exp_z = {k: math.exp(v - max_z) for k, v in scaled_logits.items()}
+        sum_exp = sum(exp_z.values())
+        probs = {k: exp_z[k] / sum_exp for k in exp_z}
+
+        return probs, raw_logits
+
+    def evaluate(self, event: NormalizedEvent, ctx: EvaluationContext) -> PolicyDecision:
+        event_id = f"evt-slm-classifier-{uuid.uuid4().hex[:12]}"
+        text = _process_command_line(event) or json.dumps(event.to_dict())
+
+        probs, raw_logits = self.compute_action_probabilities(text)
+
+        top_action = max(probs, key=probs.get)
+        top_prob = probs[top_action]
+
+        # Fail-closed calibrated threshold enforcement
+        if top_prob < self.confidence_threshold:
+            final_action = "escalate"
+            calibrated = False
+            reason_suffix = (
+                f"calibrated confidence {top_prob:.2f} below threshold {self.confidence_threshold:.2f} "
+                f"(fell back to fail-closed escalate)"
+            )
+        else:
+            final_action = top_action
+            calibrated = True
+            reason_suffix = f"predicted {final_action} with confidence {top_prob:.2f}"
+
+        prob_summary = ", ".join(f"{act}={probs[act]:.2f}" for act in sorted(probs))
+        reason = f"[ZERO-SHOT SLM CLASSIFIER] {reason_suffix} (distribution: {prob_summary})"
+
+        return PolicyDecision(
+            device_id=ctx.device_id,
+            event_ref=EventRef(klass=event.klass, event_id=event_id),
+            rule=RuleRef(
+                rule_id="_logprob_classifier_slm",
+                name="Zero-Shot Logprob Classifier SLM (Single Forward Pass)",
+                version="1",
+            ),
+            decision=Decision(
+                action=final_action,
+                reason=reason,
+                severity="high" if final_action == "contain" else "medium" if final_action == "escalate" else "low",
+            ),
+        )
+
+
 class LocalSlmBackend:
     """Thin wrapper around real grammar-constrained Qwen2.5-0.5B inference.
 
@@ -168,11 +342,7 @@ class LocalSlmBackend:
                 "('pip install llama-cpp-python') -- it is not a hard dependency of shield/."
             ) from exc
 
-        default_path = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
-            "slm_training", "models", "qwen2.5-0.5b-instruct-q4_k_m.gguf",
-        )
-        path = model_path or default_path
+        path = model_path or _resolve_default_model_path()
         if not os.path.isfile(path):
             raise RuntimeError(
                 f"LocalSlmBackend model file not found at {path!r}. Download the model into "
@@ -208,14 +378,17 @@ class LocalSlmBackend:
 
 
 def build_slm_backend(name: str) -> SlmBackend | None:
-    """CLI-facing factory for `--slm-backend {none,simulated,local}`. Raises RuntimeError (with
-    an actionable message, via LocalSlmBackend's own constructor) rather than silently falling
-    back to another backend if `local` was explicitly requested but its dependencies are missing
-    — a silent fallback here would misrepresent which tier actually evaluated an event."""
+    """CLI-facing factory for `--slm-backend {none,simulated,local,classifier}`. Raises RuntimeError (with
+    an actionable message, via LocalSlmBackend's/LogprobClassifierSlmBackend's own constructor) rather
+    than silently falling back to another backend if `local` or `classifier` was explicitly requested
+    but its dependencies are missing — a silent fallback here would misrepresent which tier actually
+    evaluated an event."""
     if name == "none":
         return None
     if name == "simulated":
         return SimulatedSlmBackend()
     if name == "local":
         return LocalSlmBackend()
-    raise ValueError(f"unknown slm backend {name!r} -- expected one of: none, simulated, local")
+    if name == "classifier":
+        return LogprobClassifierSlmBackend()
+    raise ValueError(f"unknown slm backend {name!r} -- expected one of: none, simulated, local, classifier")
