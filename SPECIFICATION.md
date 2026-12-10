@@ -17,7 +17,7 @@ This specification defines what Shield must do, how the current repository is or
 
 ## Current audit and implementation boundary
 
-The dated audit baseline is [`docs/audits/2026-08-06-status.md`](docs/audits/2026-08-06-status.md), corrected by later append-only evidence and the production-readiness plan. Current root-free counts belong in test output rather than this normative document. Process-exec, file-write, and TCP-connect eBPF probes have recorded live Ubuntu evidence, but the supported-host matrix is not complete; deployment and production claims remain separate. This specification is normative for behavior, while README, SECURITY, the readiness plan, and audit artifacts determine observed implementation status.
+The dated audit baseline is [`docs/archive/2026-audits-handoffs/2026-08-06-status.md`](docs/archive/2026-audits-handoffs/2026-08-06-status.md), corrected by later append-only evidence and the production-readiness plan. Current root-free counts belong in test output rather than this normative document. Process-exec, file-write, and TCP-connect eBPF probes have recorded live Ubuntu evidence, but the supported-host matrix is not complete; deployment and production claims remain separate. This specification is normative for behavior, while README, SECURITY, the readiness plan, and audit artifacts determine observed implementation status.
 
 ## 1. Source Of Truth And Scope
 
