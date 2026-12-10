@@ -347,6 +347,34 @@ def test_run_wires_simulated_slm_backend_for_escalations(tmp_path, capsys, mock_
     assert "SIMULATED SLM" in row["decision"]["reason"]
 
 
+def test_run_wires_classifier_slm_backend_into_event_router(tmp_path, monkeypatch, capsys):
+    """Passing `--slm-backend classifier` wires the LogprobClassifierSlmBackend into EventRouter."""
+    from unittest.mock import patch
+    from shield.agent_core.slm_backend import LogprobClassifierSlmBackend
+
+    captured_kwargs = {}
+    real_event_router = __import__("shield.cli", fromlist=["EventRouter"]).EventRouter
+
+    def spying_event_router(*args, **kwargs):
+        captured_kwargs.update(kwargs)
+        return real_event_router(*args, **kwargs)
+
+    monkeypatch.setattr("shield.cli.EventRouter", spying_event_router)
+
+    # Mock LogprobClassifierSlmBackend instantiation so test does not depend on model weight presence
+    with patch("shield.agent_core.slm_backend.LogprobClassifierSlmBackend.__init__", return_value=None):
+        code = main([
+            "--log-path", str(tmp_path / "decisions.jsonl"),
+            "run", "--sensor", "dev", "--device-id", "test-dev",
+            "--max-events", "1", "--dev-interval", "0",
+            "--no-exporter", "--no-containment", "--slm-backend", "classifier",
+        ])
+
+    assert code == 0
+    capsys.readouterr()
+    assert isinstance(captured_kwargs.get("slm_backend"), LogprobClassifierSlmBackend)
+
+
 def test_run_wires_device_config_policy_profile_into_the_policy_engine(tmp_path, monkeypatch, capsys):
     """A configured profile selects its verified signed pack, including its event defaults."""
     captured_kwargs = {}

@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import math
+import os
 import pytest
 
 from shield.agent_core.registry import AgentRegistry, DeviceContext
 from shield.agent_core.router import EventRouter
 from shield.agent_core.slm_backend import (
     LocalSlmBackend,
+    LogprobClassifierSlmBackend,
     SimulatedSlmBackend,
     build_slm_backend,
 )
@@ -107,6 +110,16 @@ def test_build_slm_backend_simulated_returns_simulated_instance():
     assert isinstance(build_slm_backend("simulated"), SimulatedSlmBackend)
 
 
+def test_build_slm_backend_classifier_returns_classifier_instance(monkeypatch):
+    pytest.importorskip("llama_cpp")
+    model_path = "/home/xibalba/Projects/xibalba-shield/slm_training/models/qwen2.5-0.5b-instruct-q4_k_m.gguf"
+    if not os.path.exists(model_path):
+        pytest.skip("GGUF model not found on disk")
+    backend = build_slm_backend("classifier")
+    assert isinstance(backend, LogprobClassifierSlmBackend)
+    assert backend.confidence_threshold == LogprobClassifierSlmBackend.DEFAULT_CONFIDENCE_THRESHOLD
+
+
 def test_build_slm_backend_rejects_unknown_name():
     with pytest.raises(ValueError):
         build_slm_backend("not-a-real-backend")
@@ -128,6 +141,98 @@ def test_local_slm_backend_missing_dependency_message():
             LocalSlmBackend()
     else:
         pytest.skip("llama-cpp-python is installed in this environment; nothing to assert here")
+
+
+# --- LogprobClassifierSlmBackend unit tests -----------------------------------------------
+
+def test_classifier_backend_missing_dependency_message(monkeypatch):
+    import builtins
+    real_import = builtins.__import__
+
+    def fake_import(name, *args, **kwargs):
+        if name == "llama_cpp":
+            raise ImportError("No module named 'llama_cpp'")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", fake_import)
+    with pytest.raises(RuntimeError, match="llama-cpp-python"):
+        LogprobClassifierSlmBackend(model_path="/fake/path.gguf")
+
+
+def test_classifier_backend_missing_model_file():
+    pytest.importorskip("llama_cpp")
+    with pytest.raises(RuntimeError, match="model file not found"):
+        LogprobClassifierSlmBackend(model_path="/nonexistent/model.gguf")
+
+
+def test_classifier_backend_mocked_probabilities_and_decision(monkeypatch):
+    class FakeLlama:
+        def __init__(self, **kwargs):
+            self.scores = []
+
+        def tokenize(self, text_bytes, add_bos=False):
+            return [101]
+
+        def reset(self):
+            pass
+
+        def eval(self, tokens):
+            # 151936 logits, high logit at index 101
+            import numpy as np
+            scores = np.zeros((len(tokens), 150), dtype=np.float32)
+            scores[-1, 101] = 15.0
+            self.scores = scores
+
+    monkeypatch.setattr("llama_cpp.Llama", FakeLlama)
+    backend = LogprobClassifierSlmBackend(
+        model_path=__file__, # existing file
+        confidence_threshold=0.70,
+        temperature=1.0,
+    )
+    # Monkeypatch candidate tokens
+    backend._candidate_tokens = {"allow": [101], "contain": [102], "escalate": [103]}
+    
+    # Mock compute_action_probabilities directly to test thresholding logic
+    backend.compute_action_probabilities = lambda text: ({"allow": 0.95, "contain": 0.04, "escalate": 0.01}, {"allow": 10.0, "contain": 2.0, "escalate": 1.0})
+    decision = backend.evaluate(_process_event("sleep 10"), _ctx())
+    assert decision.decision.action == "allow"
+    assert "predicted allow" in decision.decision.reason
+    assert decision.decision.severity == "low"
+
+    # Test confidence below threshold falls back to escalate (fail-closed)
+    backend.compute_action_probabilities = lambda text: ({"allow": 0.50, "contain": 0.40, "escalate": 0.10}, {"allow": 5.0, "contain": 4.5, "escalate": 2.0})
+    decision_low_conf = backend.evaluate(_process_event("ambiguous_cmd"), _ctx())
+    assert decision_low_conf.decision.action == "escalate"
+    assert "fell back to fail-closed escalate" in decision_low_conf.decision.reason
+    assert decision_low_conf.decision.severity == "medium"
+
+    # Test contain prediction
+    backend.compute_action_probabilities = lambda text: ({"allow": 0.05, "contain": 0.92, "escalate": 0.03}, {"allow": 1.0, "contain": 8.0, "escalate": 1.0})
+    decision_contain = backend.evaluate(_process_event("nc -lvnp 4444"), _ctx())
+    assert decision_contain.decision.action == "contain"
+    assert "predicted contain" in decision_contain.decision.reason
+    assert decision_contain.decision.severity == "high"
+
+
+def test_classifier_backend_live_inference_if_available():
+    pytest.importorskip("llama_cpp")
+    model_path = "/home/xibalba/Projects/xibalba-shield/slm_training/models/qwen2.5-0.5b-instruct-q4_k_m.gguf"
+    if not os.path.exists(model_path):
+        pytest.skip("Model not found on disk")
+
+    backend = LogprobClassifierSlmBackend(
+        model_path=model_path,
+        confidence_threshold=0.60,
+        n_threads=4,
+    )
+    probs, raw_logits = backend.compute_action_probabilities("sleep 10")
+    assert "allow" in probs and "contain" in probs and "escalate" in probs
+    assert math.isclose(sum(probs.values()), 1.0, rel_tol=1e-3)
+
+    decision = backend.evaluate(_process_event("sleep 10"), _ctx())
+    assert decision.decision.action in ("allow", "contain", "escalate")
+    assert decision.rule.rule_id == "_logprob_classifier_slm"
+    assert "[ZERO-SHOT SLM CLASSIFIER]" in decision.decision.reason
 
 
 # --- Router integration: Tier-2 escalation wiring -----------------------------------------
