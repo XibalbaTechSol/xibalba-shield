@@ -96,13 +96,16 @@ Security operators can inspect, author, validate, and hot-deploy Open Policy Age
 - **Interactive Rego Studio**: Live code editor with syntax checks, package header validation, and local disk persistence to `shield/policies/rego/*.rego`.
 - **Zero-Downtime Hot Deploy**: Pushes updated Rego rules directly to live OPA instances via `PUT {opa_url}/v1/policies/{policy_id}.rego`, with instant hash validation and automated rollback capabilities.
 
-### 7. Reimagined 5-Surface Cloud Console UI
-The web-based Cloud Control Plane Console has been consolidated from 9 fragmented legacy views down to 5 canonical surfaces matching Integrity Console:
-1. **Overview**: Real-time fleet health, active containments, and Agent0 mesh topology.
-2. **Policies**: Policy Pack Studio, interactive OPA Rego editor, and versioned distribution controls.
-3. **Network**: Real-time procfs socket flows, sensor telemetry, and active firewall filters.
-4. **Response**: Incident approval queue, containment actions, and historical execution ledgers.
-5. **Settings**: Node identity, RFC 8628 commissioning ladder, telemetry export, and billing tiers.
+### 7. Reimagined Enterprise Cloud Console UI
+The web-based Cloud Control Plane Console delivers a comprehensive enterprise security operations center matching the depth of the desktop/local app while built natively for cloud fleet governance:
+1. **Command Center (`overview`)**: Real-time fleet posture, active process containments, headline threat metrics, and Agent0 ERC-8004 identity mesh topology.
+2. **Vulnerability Management (`scanning`)**: Continuous vulnerability scanning across agent runtimes, CVE/CWE catalog, CVSS risk scoring, CIS/SOC2/HIPAA compliance posture, and 1-click Auto-Fix remediation.
+3. **Topological Knowledge Graph (`graph`)**: Interactive SVG knowledge graph (41+ nodes and edges), multi-tier entity filtering (Agents, Tools, Datastores, Sockets, External APIs), blast-radius path tracing, and slide-out entity inspector.
+4. **Network Security & Sentinel (`network`)**: Live Linux procfs socket tracker (`/proc/net/tcp`), inode-to-PID resolution, real-time agent flow inspection, 1-click `nftables` drop rules, egress profiles, and emergency air-gap isolation.
+5. **Policy Pack Studio & OPA IDE (`policies`)**: Interactive Rego IDE with syntax validation, in-browser simulator testbench (<1ms evaluation), zero-downtime hot deployment, and rollback history across SMB, Professional Services, and Regulated profiles.
+6. **Incident Containment Center (`response`)**: Incident response queue, frozen process triage (`SIGSTOP` with `SIGCONT`/`SIGKILL` controls), and pending Human-in-the-Loop (HITL) authorization queue.
+7. **Agent Fleet & Identity Roster (`agents`)**: Enrolled agent roster, Base Sepolia trust tiers, Shadow AI discovery badge, and Sentry secret-leak vault.
+8. **System & Assurance (`settings`)**: Node identity, RFC 8628 commissioning ladder, telemetry export, SIEM/SOAR connectors, and cryptographic audit evidence generation.
 
 ### 8. Public Landing Page & Web Presence
 Shield features a unified, aerospace cyber-minimalist public landing page (`ui/src/components/Landing.jsx`):
@@ -306,15 +309,18 @@ Xibalba Shield delivers two unified operational surfaces: a web-based **Cloud Co
 
 #### 1. Cloud Control Plane & Operator Console (`ui/`)
 
-Hosted in production at [`https://xibalba-shield.onrender.com`](https://xibalba-shield.onrender.com), the Cloud Console provides centralized visibility, RFC 8628 device commissioning, and fleet policy distribution across 5 unified surfaces:
+Hosted in production at [`https://xibalba-shield.onrender.com`](https://xibalba-shield.onrender.com), the Cloud Console provides centralized visibility, RFC 8628 device commissioning, and fleet policy distribution across 8 integrated operational surfaces:
 
 ![Xibalba Shield Cloud Console](assets/shield_cloud_dashboard.png)
 
-- **Overview (Posture & Mesh)**: Real-time fleet health, active process containments, rule decisions, and Agent0 ERC-8004 identity mesh topology.
-- **Policies (Policy Studio & OPA Editor)**: In-browser live Rego policy pack authoring, validation, hot deployment, and rollback ledger.
-- **Network (Sensors & Network Shield)**: Live procfs socket flows (`/proc/net/tcp`), inode-to-PID mapping, and active egress containment.
-- **Response (Response & Containment)**: Incident triage, single-use human authorization queue, and execution ledgers.
-- **Settings (System & Identity)**: Hardware commissioning ladder, Super-Cortex memory scopes, and billing entitlements.
+- **Command Center (`overview`)**: Real-time fleet health, active process containments, rule decisions, and Agent0 ERC-8004 identity mesh topology.
+- **Vulnerability Management (`scanning`)**: Continuous CVE/CWE scanning, CVSS scoring, compliance posture (HIPAA, SOC2, NIST), and 1-click Auto-Fix remediation.
+- **Topological Knowledge Graph (`graph`)**: Interactive 41-node blast radius canvas, dependency tracking, multi-tier entity filtering, and slide-out entity inspector.
+- **Operations & Network Security (`network`)**: Live procfs socket flows (`/proc/net/tcp`), inode-to-PID mapping, 1-click `nftables` flow drops, egress profiles, and emergency air-gap isolation.
+- **Governance & Policy Studio (`policies`)**: In-browser live Rego policy pack authoring, simulator testbench, syntax validation, hot deployment, and rollback ledger.
+- **Security & Incident Containment (`response`)**: Incident triage, frozen process inspection, single-use human authorization queue, and execution ledgers.
+- **Identity & Agent Fleet (`agents`)**: Enrolled agent directory, Base Sepolia trust tiers, Shadow AI discovery, and Sentry secret vault.
+- **System & Assurance (`settings`)**: Hardware commissioning ladder, Super-Cortex memory scopes, and billing entitlements.
 
 ![Xibalba Shield Commissioning Ladder](assets/shield_cloud_commissioning.png)
 
@@ -361,7 +367,7 @@ See the [Android & Mobile Agent Companion Runbook](docs/runbooks/android-agent.m
 
 ### Console visual contract
 
-The Shield-owned React/Vite console under `ui/` is the operator surface consolidated into 5 canonical views matching Integrity Console: Overview, Policies, Network, Response, and Settings. Legacy deep links (`/decisions`, `/evidence`, `/agent`, `/billing`, `/commissioning`) are seamlessly aliased to their corresponding surfaces. Its command-center theme uses the graphite palette, Barlow typography, square controls, one-pixel rectangular window borders, and a shared surface hierarchy across nested cards, drawers, and modal dialogs. Decorative registration crosses are intentionally not rendered at card corners. The visual contract is exercised by `ui/e2e/design-system.spec.ts` at 390px, 1280px, and 1600px, alongside the route, drawer, modal, and overflow coverage in the other `ui/e2e/` suites. Browser tests use mocked control-plane responses and do not claim live service or provider verification.
+The Shield-owned React/Vite console under `ui/` is the operator surface organized into canonical operational views: Overview, Vulnerability Scanning, Topological Knowledge Graph, Network Security, Policy Studio (OPA Rego), Containment Response, Agent Fleet, and Settings. Legacy deep links (`/decisions`, `/evidence`, `/agent`, `/billing`, `/commissioning`) are seamlessly aliased to their corresponding surfaces. Its command-center theme uses the graphite palette, Barlow typography, square controls, one-pixel rectangular window borders, and a shared surface hierarchy across nested cards, drawers, and modal dialogs. Decorative registration crosses are intentionally not rendered at card corners. The visual contract is exercised by `ui/e2e/design-system.spec.ts` at 390px, 1280px, and 1600px, alongside the route, drawer, modal, and overflow coverage in the other `ui/e2e/` suites. Browser tests use mocked control-plane responses and do not claim live service or provider verification.
 
 Inference is shadow-only. Jev or another provider can classify risk, estimate transitions, or
 recommend escalation, but cannot authorize, deny, contain, sign evidence, or delay the deterministic
