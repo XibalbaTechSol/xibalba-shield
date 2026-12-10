@@ -38,7 +38,7 @@ capability must never be documented as if it were live.
 policy-engine.md for the important caveat that exactly one packaged OPA profile must be
 selected; loading all profiles together would create conflicting defaults.
 
-## Tier 2 — real inference code exists; two disconnected implementations, one now wired
+## Tier 2 — real inference code exists; several implementations, wired through one interface
 
 There are two distinct things people might mean by "Tier 2," and conflating them has previously
 overstated integration in this repo's own `docs/archive/2026-08/IMPLEMENTATION_PLAN.md`:
@@ -66,6 +66,13 @@ enforcement path described elsewhere in this wiki.
   can never be misread as a real model verdict. Inputs that match neither known-malicious nor
   known-benign patterns remain `escalate`, so unresolved synthetic Tier-2 uncertainty reaches the
   router's fail-closed fallback instead of being downgraded to observation.
+- `LogprobClassifierSlmBackend` — a zero-shot, single-forward-pass classifier. It prompts a
+  local GGUF SLM (Qwen2.5-0.5B by default) over a restricted action vocabulary (ALLOW/CONTAIN/
+  ESCALATE), reads next-token logits, applies a temperature-scaled softmax, and enforces a
+  calibrated confidence threshold (default 0.70): below threshold the decision fails closed to
+  `escalate`. Real inference, no autoregressive decoding; requires `llama-cpp-python` and a
+  model file, and raises an actionable `RuntimeError` if either is missing. Wired via
+  `shield run --slm-backend classifier`.
 - `LocalSlmBackend` — a thin wrapper around real Qwen2.5-0.5B inference. It deliberately does
   *not* import `slm_training.app` (which has import-time side effects: starts a Flask app,
   requires root, calls `os._exit(1)` on failure) — it re-implements only the inference call
@@ -73,6 +80,21 @@ enforcement path described elsewhere in this wiki.
   path. `llama-cpp-python` is an optional dependency; construction raises a `RuntimeError` with
   an actionable message if it, or the model file, is missing — never a silent fallback to
   another backend.
+
+**Local Jev teacher→student pipeline (silver dataset)** — `shield/agent_core/jev_taxonomy.py`,
+`scripts/generate_jev_silver.py`, `scripts/train_jev_student.py`. Shield has no real corpus of
+AI-agent device actions, so this synthesizes one: a frontier teacher on AMD Token Lab
+(DeepSeek-V4.1-Flash, OpenAI-compatible chat completions) labels seed device actions with
+reasoning + one of six fine-grained labels (`SAFE_READ`, `SAFE_WRITE_LOCAL`,
+`SENSITIVE_WRITE`, `SENSITIVE_NETWORK`, `DANGEROUS_MUTATION`, `IDENTITY_EXFILTRATION`) + a
+calibrated confidence. The fine label maps deterministically to Shield's `Decision.action`
+surface (`allow`/`contain`/`escalate`) via `jev_taxonomy.label_to_action`, so teacher typos
+cannot silently downgrade a containment. The student step (`scripts/train_jev_student.py`)
+fine-tunes DeBERTa-v3-small on the silver JSONL (confidence-weighted cross-entropy) to be the
+fast local classifier. Status: taxonomy + generator + trainer exist and are tested; an 8-row
+live teacher run against Token Lab returned 0 errors and correct labels; a larger silver set
+was being generated during this wiki pass. The student fine-tune itself has **not** been run
+on this machine — it requires torch/transformers and a CUDA GPU.
 
 `EventRouter.handle()` calls the configured `slm_backend.evaluate()` **only** for events Tier 1
 already flagged `escalate` — Tier 2 is never the first evaluator an event sees. A revised
