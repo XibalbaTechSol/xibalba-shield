@@ -19,7 +19,7 @@ function createLoopbackBridge(cfg) {
   const req = async (path, opts = {}) => {
     const res = await fetch(`${base}${path}`, {
       ...opts,
-      headers: { ...headers, ...(opts.headers || {}) },
+      headers: { ...headers, ...opts.headers },
     })
     const data = await res.json()
     if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`)
@@ -133,6 +133,15 @@ export function resolveBridge() {
   }
   if (window.__SHIELD_LOCAL_API__) {
     return createLoopbackBridge(window.__SHIELD_LOCAL_API__)
+  }
+  // Fallback: check query parameter ?token= or localStorage
+  if (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
+    const urlParams = new URLSearchParams(window.location.search)
+    const token = urlParams.get('token') || localStorage.getItem('shield_cockpit_token') || ''
+    if (token) {
+      window.__SHIELD_LOCAL_API__ = { baseUrl: '', token }
+      return createLoopbackBridge(window.__SHIELD_LOCAL_API__)
+    }
   }
   return null
 }

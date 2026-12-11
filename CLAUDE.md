@@ -89,8 +89,13 @@ shield/
 
 ui/                      # React/Vite operator console (Playwright e2e under ui/e2e). The command-center
                           # visual contract is graphite, square, rectangular, and border-led; design-system
-                          # coverage runs at 390px, 1280px, and 1600px. Settings → Advisory Inference is
-                          # InferenceSettings.jsx + inferenceSettings.js (client mirror of backend bounds; backend is the authority)
+                          # coverage runs at 390px, 1280px, and 1600px. Surfaces 8 modular operations domains:
+                          # Command Center (Overview), Continuous Scanning, Topological Knowledge Graph,
+                          # Network Security Sentinel, OPA Rego Studio, Incident Containment Center,
+                          # Agent Fleet Roster, and System Settings. Includes 1-click Operator Console dev auth
+                          # bypass for rapid local administration without OAuth redirects. Settings → Advisory
+                          # Inference is InferenceSettings.jsx + inferenceSettings.js (client mirror of backend bounds;
+                          # backend is the authority)
 slm_training/           # Tier-2 SLM training pipeline — app.py, train.py (QLoRA),
                           # generate_dataset.py, dataset.jsonl, models/ (Qwen2.5-0.5B GGUF)
 policies/                # defaults/ (JSON: smb, professional-services, regulated) + rego/

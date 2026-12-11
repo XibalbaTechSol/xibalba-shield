@@ -1,3 +1,5 @@
+@import "tailwindcss";
+
 /* Global reset and element base for the Shield console.
  *
  * App.css owns the design tokens and every component. This file keeps the
@@ -82,30 +84,60 @@ input:focus, select:focus, textarea:focus {
 }
 
 button {
-  background: var(--accent-fill);
-  color: var(--ink-on-accent);
-  border: 1px solid var(--accent-fill);
-  padding: 0.75rem 1.5rem;
-  border-radius: 0;
-  font-family: var(--font-heading);
-  font-size: 1rem;
-  font-weight: var(--heading-weight);
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
   cursor: pointer;
-  transition: background-color 0.2s;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  border-radius: 0;
+  transition: all 0.15s ease;
 }
 
-button:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
-button:active { background: var(--accent-pressed); border-color: var(--accent-pressed); }
+button.primary,
+button.primary-btn,
+.primary-btn {
+  background: var(--accent);
+  color: #0d1e2e;
+  border: 1px solid var(--accent);
+  padding: 0.5rem 1rem;
+  font-family: var(--font-heading);
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+}
 
-button.secondary {
-  background: transparent;
+button.primary:hover,
+button.primary-btn:hover,
+.primary-btn:hover {
+  background: var(--accent-hover, #b5d9fd);
+  border-color: var(--accent-hover, #b5d9fd);
+}
+
+button.secondary,
+button.secondary-btn,
+.secondary-btn {
+  background: var(--panel-elevated);
   border: 1px solid var(--line);
   color: var(--text);
+  padding: 0.5rem 1rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
 }
 
-button.secondary:hover {
-  background: color-mix(in srgb, var(--text) 7%, transparent);
-  border-color: var(--line-hover);
+button.secondary:hover,
+button.secondary-btn:hover,
+.secondary-btn:hover {
+  background: rgba(148, 188, 227, 0.12);
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 /* Themed interaction states -- never the browser defaults. */

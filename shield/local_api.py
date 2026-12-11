@@ -1042,58 +1042,309 @@ def _render_cockpit_html(token: str, cloud_url: str) -> bytes:
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Xibalba Shield · Local Device Cockpit</title>
+  <title>Xibalba Shield · Local Break-Glass Cockpit</title>
   <style>
-    * {{ box-sizing: border-box; border-radius: 0 !important; }}
-    body {{ margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; background: #0a0d12; color: #e2e8f0; padding: 16px; max-width: 100vw; overflow-x: hidden; }}
-    header {{ display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px; border-bottom: 1px solid #1e293b; padding-bottom: 12px; margin-bottom: 20px; }}
-    .grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 16px; }}
-    .card {{ background: #11161f; border: 1px solid #1e293b; padding: 16px; min-width: 0; }}
-    h1 {{ font-size: 15px; margin: 0 0 4px 0; letter-spacing: 0.06em; text-transform: uppercase; }}
-    h2 {{ font-size: 12px; color: #94a3b8; margin: 0 0 12px 0; text-transform: uppercase; letter-spacing: 0.08em; }}
-    button {{ background: #1e293b; color: #f8fafc; border: 1px solid #334155; padding: 6px 12px; cursor: pointer; font-family: inherit; font-size: 12px; white-space: nowrap; }}
-    button.danger {{ border-color: #ef4444; color: #fca5a5; }}
-    button.ok {{ border-color: #10b981; color: #6ee7b7; }}
-    a {{ color: #38bdf8; text-decoration: none; font-size: 12px; }}
-    .row {{ display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; padding: 8px 0; border-top: 1px solid #1e293b; gap: 8px; }}
+    * {{ box-sizing: border-box; margin: 0; padding: 0; border-radius: 0 !important; }}
+    body {{
+      background: #0a0e17;
+      color: #f1f5f9;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 13px;
+      line-height: 1.5;
+      padding: 24px;
+      min-height: 100vh;
+    }}
+    a {{ color: #38bdf8; text-decoration: none; font-weight: 600; font-size: 11px; letter-spacing: 0.04em; }}
+    a:hover {{ text-decoration: underline; color: #7dd3fc; }}
+    header {{
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      background: #0c121d;
+      border: 1px solid #1e293b;
+      padding: 16px 20px;
+      margin-bottom: 20px;
+    }}
+    .brand-wrap {{ display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }}
+    .logo-badge {{
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: #111827;
+      border: 1px solid #1e293b;
+      padding: 6px 12px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: #38bdf8;
+      text-transform: uppercase;
+    }}
+    .status-pill {{
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      background: rgba(16, 185, 129, 0.12);
+      border: 1px solid rgba(16, 185, 129, 0.35);
+      color: #34d399;
+    }}
+    .status-pill.quarantined {{
+      background: rgba(239, 68, 68, 0.15);
+      border-color: rgba(239, 68, 68, 0.4);
+      color: #f87171;
+    }}
+    .pulse-dot {{
+      width: 6px;
+      height: 6px;
+      background: currentColor;
+      box-shadow: 0 0 8px currentColor;
+    }}
+    .kpi-ribbon {{
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 12px;
+      margin-bottom: 20px;
+    }}
+    .kpi-card {{
+      background: #111827;
+      border: 1px solid #1e293b;
+      padding: 12px 14px;
+    }}
+    .kpi-label {{
+      font-size: 10px;
+      font-weight: 700;
+      color: #64748b;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      margin-bottom: 4px;
+    }}
+    .kpi-val {{
+      font-size: 18px;
+      font-weight: 700;
+      color: #f8fafc;
+    }}
+    .kpi-sub {{
+      font-size: 10px;
+      color: #94a3b8;
+    }}
+    .grid {{
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+      gap: 16px;
+    }}
+    .card {{
+      background: #111827;
+      border: 1px solid #1e293b;
+      padding: 18px;
+      min-width: 0;
+    }}
+    .card-header {{
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 14px;
+      border-bottom: 1px solid #1e293b;
+      padding-bottom: 8px;
+    }}
+    h2 {{
+      font-size: 11px;
+      font-weight: 700;
+      color: #38bdf8;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+    }}
+    .btn {{
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: #162032;
+      color: #f8fafc;
+      border: 1px solid #1e293b;
+      padding: 6px 12px;
+      cursor: pointer;
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      transition: all 0.15s ease;
+      white-space: nowrap;
+    }}
+    .btn:hover {{ background: #1e293b; border-color: #38bdf8; }}
+    .btn.danger {{ background: rgba(239, 68, 68, 0.12); border-color: #ef4444; color: #fca5a5; }}
+    .btn.danger:hover {{ background: rgba(239, 68, 68, 0.25); }}
+    .btn.ok {{ background: rgba(16, 185, 129, 0.12); border-color: #10b981; color: #6ee7b7; }}
+    .btn.ok:hover {{ background: rgba(16, 185, 129, 0.25); }}
+    .row {{
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 0;
+      border-top: 1px solid #162032;
+      gap: 8px;
+      font-size: 12px;
+    }}
+    .row:first-of-type {{ border-top: none; }}
     .actions {{ display: flex; gap: 6px; flex-shrink: 0; }}
-    .muted {{ color: #64748b; font-size: 12px; word-break: break-all; }}
+    .muted {{ color: #64748b; font-size: 11px; word-break: break-all; }}
+    .meter-bar {{
+      width: 100%;
+      height: 6px;
+      background: #162032;
+      margin-top: 4px;
+      overflow: hidden;
+    }}
+    .meter-fill {{
+      height: 100%;
+      background: #38bdf8;
+      transition: width 0.3s ease;
+    }}
+    .meter-fill.warn {{ background: #f59e0b; }}
+    .meter-fill.danger {{ background: #ef4444; }}
+    .badge {{
+      display: inline-block;
+      padding: 2px 6px;
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      border: 1px solid #1e293b;
+      background: #162032;
+      color: #94a3b8;
+    }}
+    .badge.public {{ border-color: rgba(239, 68, 68, 0.4); color: #f87171; background: rgba(239, 68, 68, 0.1); }}
+    .badge.loopback {{ border-color: rgba(16, 185, 129, 0.4); color: #34d399; background: rgba(16, 185, 129, 0.1); }}
   </style>
 </head>
 <body>
   <header>
-    <div>
-      <h1>Xibalba Shield · Local Device Cockpit</h1>
-      <div id="did" class="muted">Connecting to local daemon...</div>
+    <div class="brand-wrap">
+      <div class="logo-badge">
+        <span>XIBALBA SHIELD</span>
+        <span style="color:#64748b;">·</span>
+        <span style="color:#94a3b8;">BREAK-GLASS COCKPIT</span>
+      </div>
+      <div id="host-pill" class="status-pill">
+        <span class="pulse-dot"></span>
+        <span id="host-pill-text">HOST ENFORCING</span>
+      </div>
+      <div id="did" class="muted" style="margin-left:8px;">Connecting...</div>
     </div>
-    <div style="display:flex;gap:12px;align-items:center;">
-      <a href="{safe_cloud}" target="_blank" rel="noopener">Open Cloud Fleet Console ↗</a>
-      <button onclick="refreshAll()">Refresh</button>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+      <a href="{safe_cloud}" target="_blank" rel="noopener">Open Fleet Console ↗</a>
+      <button class="btn ok" onclick="exportAudit()">Export Signed Audit</button>
+      <button class="btn" onclick="refreshAll()">Refresh</button>
     </div>
   </header>
+
+  <div class="kpi-ribbon">
+    <div class="kpi-card">
+      <div class="kpi-label">CPU Compute</div>
+      <div class="kpi-val" id="kpi-cpu">0.0%</div>
+      <div class="kpi-sub" id="kpi-cores">Host Cores</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Host Memory</div>
+      <div class="kpi-val" id="kpi-ram">0.0%</div>
+      <div class="kpi-sub" id="kpi-ram-gb">0 / 0 GB</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Frozen Procs</div>
+      <div class="kpi-val" id="kpi-frozen" style="color:#ef4444;">0</div>
+      <div class="kpi-sub">SIGSTOP Confined</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Listening Ports</div>
+      <div class="kpi-val" id="kpi-ports">0</div>
+      <div class="kpi-sub">TCP Monitored</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Active Flows</div>
+      <div class="kpi-val" id="kpi-flows">0</div>
+      <div class="kpi-sub">Network Traffic</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Redacted Secrets</div>
+      <div class="kpi-val" id="kpi-vault">0</div>
+      <div class="kpi-sub">Sentry Protected</div>
+    </div>
+  </div>
+
   <section class="grid">
     <div class="card">
-      <h2>Local Posture &amp; Kill Switches</h2>
+      <div class="card-header">
+        <h2>Host Hardware &amp; Kill Switches</h2>
+        <span class="badge" id="posture-sec">0600 POSIX</span>
+      </div>
       <div id="status-body" class="muted">Loading...</div>
     </div>
+
     <div class="card">
-      <h2>OS-Verified Frozen Processes</h2>
+      <div class="card-header">
+        <h2>OS-Verified Frozen Processes</h2>
+        <span class="badge" id="frozen-count-badge">0 Confined</span>
+      </div>
       <div id="frozen-body" class="muted">None</div>
     </div>
+
     <div class="card">
-      <h2>Pending Local HITL Approvals</h2>
+      <div class="card-header">
+        <h2>Pending Local HITL Approvals</h2>
+        <span class="badge" id="hitl-count-badge">0 Pending</span>
+      </div>
       <div id="hitl-body" class="muted">None</div>
     </div>
+
+    <div class="card">
+      <div class="card-header">
+        <h2>Active AI Agents &amp; Quarantine</h2>
+        <span class="badge" id="agent-count-badge">0 Agents</span>
+      </div>
+      <div id="agent-body" class="muted">No agents registered</div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <h2>Network Sentinel &amp; Open Ports</h2>
+        <span class="badge" id="port-count-badge">0 Ports</span>
+      </div>
+      <div id="ports-body" class="muted">Scanning ports...</div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <h2>Sentry Zero-Leak Vault</h2>
+        <span class="badge" id="vault-paths-badge">Protected</span>
+      </div>
+      <div id="vault-body" class="muted">Vault active</div>
+    </div>
   </section>
+
   <script>
     window.__SHIELD_LOCAL_API__ = {{ baseUrl: '', token: '{safe_token}' }};
     const headers = {{ 'Authorization': 'Bearer {safe_token}', 'Content-Type': 'application/json' }};
     async function api(path, opts = {{}}) {{
-      const res = await fetch(path, {{ ...opts, headers: {{ ...headers, ...(opts.headers || {{}}) }} }});
-      return res.json();
+      try {{
+        const res = await fetch(path, {{ ...opts, headers: {{ ...headers, ...(opts.headers || {{}}) }} }});
+        return await res.json();
+      }} catch (err) {{
+        console.error('API Error:', path, err);
+        return {{}};
+      }}
     }}
     async function toggleKill(key, val) {{
       await api('/local/kill-switch', {{ method: 'POST', body: JSON.stringify({{ [key]: val }}) }});
+      await refreshAll();
+    }}
+    async function toggleAirgap(enabled) {{
+      await api('/local/airgap', {{ method: 'POST', body: JSON.stringify({{ enabled }}) }});
       await refreshAll();
     }}
     async function resumePid(pid) {{
@@ -1107,26 +1358,111 @@ def _render_cockpit_html(token: str, cloud_url: str) -> bytes:
       }});
       await refreshAll();
     }}
-    async function refreshAll() {{
-      const [st, fr, hl] = await Promise.all([api('/local/status'), api('/local/frozen'), api('/local/hitl/pending')]);
-      document.getElementById('did').textContent = st.device_id + ' · ' + st.device_did;
-      const ks = st.kill_switches || {{}};
-      document.getElementById('status-body').innerHTML =
-        '<div class="row"><span>Mode</span><strong>' + st.enforcement_mode + '</strong></div>' +
-        '<div class="row"><span>A2A Outbox Pending</span><strong>' + (st.a2a ? st.a2a.outbox_pending : 0) + '</strong></div>' +
-        '<div class="row"><span>Tier 3 Kill Switch</span><button class="danger" onclick="toggleKill(\\'tier3_disabled\\',' + (!ks.tier3_disabled) + ')">' + (ks.tier3_disabled ? 'DISABLED (Re-enable)' : 'ACTIVE (Kill)') + '</button></div>' +
-        '<div class="row"><span>Remote Cmd Kill Switch</span><button class="danger" onclick="toggleKill(\\'remote_commands_disabled\\',' + (!ks.remote_commands_disabled) + ')">' + (ks.remote_commands_disabled ? 'DISABLED (Re-enable)' : 'ACTIVE (Kill)') + '</button></div>';
-      const frozen = fr.frozen || [];
-      document.getElementById('frozen-body').innerHTML = frozen.length ? frozen.map(f =>
-        '<div class="row"><span>PID ' + f.pid + ' (' + f.state + ') · ' + f.name + '</span><button class="ok" onclick="resumePid(' + f.pid + ')">Resume</button></div>'
-      ).join('') : '<div class="muted">No frozen processes</div>';
-      const hitl = hl.pending || [];
-      document.getElementById('hitl-body').innerHTML = hitl.length ? hitl.map(h =>
-        '<div class="row"><span>' + h.tool_name + ' · ' + h.reason + '</span><span class="actions"><button class="ok" onclick="decideHitl(\\'' + h.request_id + '\\',\\'approve\\')">Approve</button><button class="danger" onclick="decideHitl(\\'' + h.request_id + '\\',\\'deny\\')">Deny</button></span></div>'
-      ).join('') : '<div class="muted">No pending approvals</div>';
+    async function quarantineAgent(agentId) {{
+      await api('/local/agents/quarantine', {{ method: 'POST', body: JSON.stringify({{ agent_id: agentId, reason: 'operator_break_glass' }}) }});
+      await refreshAll();
     }}
+    async function blockPort(port, proto) {{
+      await api('/local/ports/block', {{ method: 'POST', body: JSON.stringify({{ port, proto: proto || 'tcp' }}) }});
+      await refreshAll();
+    }}
+    async function exportAudit() {{
+      const data = await api('/local/audit/export');
+      const blob = new Blob([JSON.stringify(data, null, 2)], {{ type: 'application/json' }});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'shield-audit-' + (data.device_id || 'host') + '-' + Date.now() + '.json';
+      a.click();
+      URL.revokeObjectURL(url);
+    }}
+
+    async function refreshAll() {{
+      const [st, fr, hl, res, ag, pt, vt, pos] = await Promise.all([
+        api('/local/status'),
+        api('/local/frozen'),
+        api('/local/hitl/pending'),
+        api('/local/resources'),
+        api('/local/agents'),
+        api('/local/ports'),
+        api('/local/vault'),
+        api('/local/posture')
+      ]);
+
+      if (st.device_id) {{
+        document.getElementById('did').textContent = st.device_id + ' · ' + (st.device_did || '').slice(0, 24) + '...';
+      }}
+      const isQuar = st.device_quarantined;
+      const pill = document.getElementById('host-pill');
+      pill.className = 'status-pill' + (isQuar ? ' quarantined' : '');
+      document.getElementById('host-pill-text').textContent = isQuar ? 'HOST QUARANTINED' : 'HOST ENFORCING';
+
+      // KPIs
+      const cpuPct = res.cpu_percent != null ? res.cpu_percent : 0;
+      const ramPct = res.memory_percent != null ? res.memory_percent : 0;
+      document.getElementById('kpi-cpu').textContent = cpuPct.toFixed(1) + '%';
+      document.getElementById('kpi-cores').textContent = (res.cpu_count || 4) + ' Cores Online';
+      document.getElementById('kpi-ram').textContent = ramPct.toFixed(1) + '%';
+      document.getElementById('kpi-ram-gb').textContent = (res.memory_used_gb || 0).toFixed(1) + ' / ' + (res.memory_total_gb || 0).toFixed(1) + ' GB';
+      
+      const frozen = fr.frozen || [];
+      document.getElementById('kpi-frozen').textContent = frozen.length;
+      document.getElementById('frozen-count-badge').textContent = frozen.length + ' Confined';
+
+      const ports = pt.ports || [];
+      document.getElementById('kpi-ports').textContent = ports.length;
+      document.getElementById('port-count-badge').textContent = ports.length + ' Monitored';
+
+      const flows = st.agent_network_flow_count != null ? st.agent_network_flow_count : 0;
+      document.getElementById('kpi-flows').textContent = flows;
+
+      const secretsCount = vt.redacted_secrets_count || 0;
+      document.getElementById('kpi-vault').textContent = secretsCount;
+
+      // Status card
+      const ks = st.kill_switches || {{}};
+      const airgap = pos.air_gapped || false;
+      document.getElementById('status-body').innerHTML =
+        '<div class="row"><span>Enforcement Mode</span><strong>' + (st.enforcement_mode || 'enforce').toUpperCase() + '</strong></div>' +
+        '<div class="row"><span>Air-Gap Privacy Boundary</span><button class="btn ' + (airgap ? 'ok' : '') + '" onclick="toggleAirgap(' + (!airgap) + ')">' + (airgap ? 'AIR-GAPPED (Disable)' : 'CONNECTED (Enable)') + '</button></div>' +
+        '<div class="row"><span>Tier 3 Kill Switch</span><button class="btn danger" onclick="toggleKill(\\'tier3_disabled\\',' + (!ks.tier3_disabled) + ')">' + (ks.tier3_disabled ? 'DISABLED (Re-enable)' : 'ACTIVE (Kill)') + '</button></div>' +
+        '<div class="row"><span>Remote Cmd Kill Switch</span><button class="btn danger" onclick="toggleKill(\\'remote_commands_disabled\\',' + (!ks.remote_commands_disabled) + ')">' + (ks.remote_commands_disabled ? 'DISABLED (Re-enable)' : 'ACTIVE (Kill)') + '</button></div>' +
+        '<div class="row"><span>A2A Outbox Pending</span><span class="badge">' + (st.a2a ? st.a2a.outbox_pending : 0) + ' messages</span></div>';
+
+      // Frozen
+      document.getElementById('frozen-body').innerHTML = frozen.length ? frozen.map(f =>
+        '<div class="row"><span>PID ' + f.pid + ' (' + f.state + ') · ' + f.name + '</span><button class="btn ok" onclick="resumePid(' + f.pid + ')">Resume</button></div>'
+      ).join('') : '<div class="muted">No frozen processes (SIGSTOP clear)</div>';
+
+      // HITL
+      const hitl = hl.pending || [];
+      document.getElementById('hitl-count-badge').textContent = hitl.length + ' Pending';
+      document.getElementById('hitl-body').innerHTML = hitl.length ? hitl.map(h =>
+        '<div class="row"><span>' + h.tool_name + ' · ' + h.reason + '</span><span class="actions"><button class="btn ok" onclick="decideHitl(\\'' + h.request_id + '\\',\\'approve\\')">Approve</button><button class="btn danger" onclick="decideHitl(\\'' + h.request_id + '\\',\\'deny\\')">Deny</button></span></div>'
+      ).join('') : '<div class="muted">No pending HITL approvals</div>';
+
+      // Agents
+      const agents = Array.isArray(ag) ? ag : (ag.agents || []);
+      document.getElementById('agent-count-badge').textContent = agents.length + ' Agents';
+      document.getElementById('agent-body').innerHTML = agents.length ? agents.map(a =>
+        '<div class="row"><div><strong>' + (a.name || a.agent_id) + '</strong><br><span class="muted">' + (a.egress_profile || 'strict') + ' profile</span></div><button class="btn danger" onclick="quarantineAgent(\\'' + a.agent_id + '\\')">Quarantine</button></div>'
+      ).join('') : '<div class="muted">No active agent runtimes detected</div>';
+
+      // Ports
+      document.getElementById('ports-body').innerHTML = ports.length ? ports.slice(0, 8).map(p =>
+        '<div class="row"><div><span>Port ' + p.port + '/' + p.proto + '</span> <span class="badge ' + (p.exposure === 'public' ? 'public' : 'loopback') + '">' + p.exposure + '</span></div><button class="btn danger" onclick="blockPort(' + p.port + ',\\'' + p.proto + '\\')">Block</button></div>'
+      ).join('') : '<div class="muted">No exposed TCP ports</div>';
+
+      // Vault
+      const paths = vt.protected_paths || [];
+      document.getElementById('vault-body').innerHTML =
+        '<div class="row"><span>Protected Sensitive Paths</span><span class="badge">' + paths.length + ' Paths Gated</span></div>' +
+        '<div class="row"><span>Sentry Zero-Leak Redactions</span><strong>' + secretsCount + ' Secret Leaks Blocked</strong></div>' +
+        paths.slice(0, 4).map(pt => '<div class="row"><span class="muted">' + pt.path + '</span><span class="badge ' + (pt.locked ? 'loopback' : 'public') + '">' + (pt.locked ? 'LOCKED' : 'UNLOCKED') + '</span></div>').join('');
+    }}
+
     refreshAll();
-    setInterval(refreshAll, 5000);
+    setInterval(refreshAll, 3000);
   </script>
 </body>
 </html>"""

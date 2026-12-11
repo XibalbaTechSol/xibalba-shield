@@ -3,6 +3,12 @@ import { HardDrive, X, ShieldCheck, Activity, Database, Save, FileCheck2, CheckC
 import { ActionForm, JsonRows, Resource } from './Common'
 import { ContainmentView } from './ContainmentView'
 import { OpaPoliciesView } from './OpaPoliciesView';
+import ScanningView from './ScanningView'
+import KnowledgeGraphView from './KnowledgeGraphView'
+import NetworkSecurityView from './NetworkSecurityView'
+import OpaStudioView from './OpaStudioView'
+import AgentFleetView from './AgentFleetView'
+import ResponseCenterView from './ResponseCenterView'
 
 
 
@@ -444,62 +450,39 @@ export function ResponseSurface({ data, api, refresh, timeRange, connection }) {
   )
 }
 
-export function SettingsWorkspace({ initialTab = 'system', connection, logout, data, api, refresh, billingReturn }) {
-  const [tab, setTab] = useState(initialTab)
+export function SettingsWorkspace({ initialTab = 'appearance', connection, logout, data, api, refresh, billingReturn }) {
   return (
-    <>
-      <WorkspaceHeader
-        eyebrow="SYSTEM & IDENTITY"
-        title="Settings & System Management"
-        copy="Operator credentials, Base Sepolia ERC-8004 identity passports, subscription billing, and verified audit packets."
-      />
-      <WorkspaceTabs
-        active={tab}
-        onChange={setTab}
-        tabs={[
-          { id: 'system', label: 'Identity & Security Posture' },
-          { id: 'billing', label: 'Billing & Plans' },
-          { id: 'commissioning', label: 'Commissioning & Enrollment' },
-          { id: 'integrations', label: 'SIEM & Integrations' },
-          { id: 'evidence', label: 'Assurance & Audit Evidence' },
-          { id: 'developer', label: 'Developer Contract & Diagnostics' },
-        ]}
-      />
-      {tab === 'system' && <SettingsView connection={connection} logout={logout} data={data} />}
-      {tab === 'billing' && <BillingView api={api} refresh={refresh} connection={connection} billingReturn={billingReturn} data={data} />}
-      {tab === 'commissioning' && <CommissioningView data={data} api={api} />}
-      {tab === 'integrations' && <IntegrationsView data={data} api={api} refresh={refresh} />}
-      {tab === 'evidence' && <EvidenceWorkspace data={data} api={api} />}
-      {tab === 'developer' && <DeveloperView connection={connection} />}
-    </>
+    <SettingsView
+      connection={connection}
+      logout={logout}
+      data={data}
+      api={api}
+      refresh={refresh}
+      billingReturn={billingReturn}
+      initialTab={initialTab === 'billing' ? 'billing' : 'appearance'}
+      scope="cloud"
+    />
   )
 }
 
 export function ResourceView({ view, data, api, refresh, connection, logout, timeRange, billingReturn }) {
-  if (view === 'policies' || view === 'decisions') {
-    return <PolicyStudioWorkspace data={data} api={api} refresh={refresh} />
+  if (view === 'scanning') {
+    return <ScanningView currentProfile={connection} onRefresh={refresh} />
+  }
+  if (view === 'graph') {
+    return <KnowledgeGraphView currentProfile={connection} onRefresh={refresh} />
   }
   if (view === 'network' || view === 'agent') {
-    return (
-      <NetworkWorkspace
-        data={data}
-        api={api}
-        refresh={refresh}
-        timeRange={timeRange}
-        initialTab={view === 'agent' ? 'mesh' : 'sensors'}
-      />
-    )
+    return <NetworkSecurityView currentProfile={connection} onRefresh={refresh} />
+  }
+  if (view === 'policies' || view === 'decisions') {
+    return <OpaStudioView currentProfile={connection} onDeploy={refresh} />
   }
   if (view === 'response') {
-    return (
-      <ResponseSurface
-        data={data}
-        api={api}
-        refresh={refresh}
-        timeRange={timeRange}
-        connection={connection}
-      />
-    )
+    return <ResponseCenterView currentProfile={connection} onRefresh={refresh} />
+  }
+  if (view === 'agents') {
+    return <AgentFleetView currentProfile={connection} onRefresh={refresh} />
   }
   if (view === 'settings' || view === 'billing' || view === 'commissioning' || view === 'evidence' || view === 'configuration') {
     const initialTab =
