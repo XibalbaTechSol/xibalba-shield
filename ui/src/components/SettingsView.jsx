@@ -274,13 +274,7 @@ export function SettingsView({
       <div
         role="tablist"
         aria-label="Settings configuration tabs"
-        style={{
-          display: 'flex',
-          gap: 2,
-          borderBottom: '1px solid var(--line)',
-          background: 'var(--bg)',
-          padding: '0 4px',
-        }}
+        className="shield-tablist"
       >
         {tabs.map((tab) => {
           const Icon = tab.icon
@@ -294,21 +288,7 @@ export function SettingsView({
               aria-controls={`settings-panel-${tab.id}`}
               tabIndex={isSelected ? 0 : -1}
               onClick={() => setActiveTab(tab.id)}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 8,
-                padding: '10px 16px',
-                background: isSelected ? 'var(--panel)' : 'transparent',
-                color: isSelected ? 'var(--accent)' : 'var(--dim)',
-                border: '1px solid',
-                borderColor: isSelected ? 'var(--line) var(--line) transparent var(--line)' : 'transparent',
-                borderBottom: isSelected ? '2px solid var(--accent)' : 'none',
-                fontWeight: isSelected ? 600 : 400,
-                fontSize: 13,
-                cursor: 'pointer',
-                borderRadius: 0,
-              }}
+              className={`shield-tab ${isSelected ? "active" : ""}`}
             >
               <Icon size={14} />
               <span>{tab.label}</span>

@@ -207,7 +207,7 @@ export default function NetworkSecurityView({ currentProfile, onRefresh }) {
       <div className="bg-[var(--surface-primary,#1b1f23)] border border-[var(--border,#262b30)]">
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between border-b border-[var(--border,#262b30)] px-4">
           {/* Accessible Modern Tabs */}
-          <div role="tablist" aria-label="Network Sections" className="flex overflow-x-auto">
+          <div role="tablist" aria-label="Network Sections" className="shield-tablist">
             <button
               role="tab"
               id="tab-flows"
@@ -215,11 +215,7 @@ export default function NetworkSecurityView({ currentProfile, onRefresh }) {
               aria-controls="panel-flows"
               tabIndex={activeTab === 'flows' ? 0 : -1}
               onClick={() => setActiveTab('flows')}
-              className={`px-4 py-3 text-xs font-mono font-semibold uppercase tracking-wider transition-all border-b-2 whitespace-nowrap ${
-                activeTab === 'flows'
-                  ? 'border-[var(--accent-500,#749dc4)] text-[var(--accent-400,#8cb2d9)] bg-[var(--surface-secondary,#262b30)]/40'
-                  : 'border-transparent text-[var(--text-secondary,#8b949e)] hover:text-[var(--text-primary,#e6edf3)]'
-              }`}
+              className={`shield-tab ${activeTab === "flows" ? "active" : ""}`}
             >
               Agent Network Flows ({flows.length})
             </button>
@@ -230,11 +226,7 @@ export default function NetworkSecurityView({ currentProfile, onRefresh }) {
               aria-controls="panel-ports"
               tabIndex={activeTab === 'ports' ? 0 : -1}
               onClick={() => setActiveTab('ports')}
-              className={`px-4 py-3 text-xs font-mono font-semibold uppercase tracking-wider transition-all border-b-2 whitespace-nowrap ${
-                activeTab === 'ports'
-                  ? 'border-[var(--accent-500,#749dc4)] text-[var(--accent-400,#8cb2d9)] bg-[var(--surface-secondary,#262b30)]/40'
-                  : 'border-transparent text-[var(--text-secondary,#8b949e)] hover:text-[var(--text-primary,#e6edf3)]'
-              }`}
+              className={`shield-tab ${activeTab === "ports" ? "active" : ""}`}
             >
               Kernel Socket Sentinel ({ports.length})
             </button>
@@ -245,11 +237,7 @@ export default function NetworkSecurityView({ currentProfile, onRefresh }) {
               aria-controls="panel-egress"
               tabIndex={activeTab === 'egress' ? 0 : -1}
               onClick={() => setActiveTab('egress')}
-              className={`px-4 py-3 text-xs font-mono font-semibold uppercase tracking-wider transition-all border-b-2 whitespace-nowrap ${
-                activeTab === 'egress'
-                  ? 'border-[var(--accent-500,#749dc4)] text-[var(--accent-400,#8cb2d9)] bg-[var(--surface-secondary,#262b30)]/40'
-                  : 'border-transparent text-[var(--text-secondary,#8b949e)] hover:text-[var(--text-primary,#e6edf3)]'
-              }`}
+              className={`shield-tab ${activeTab === "egress" ? "active" : ""}`}
             >
               Egress Profiles
             </button>
@@ -260,11 +248,7 @@ export default function NetworkSecurityView({ currentProfile, onRefresh }) {
               aria-controls="panel-blocklist"
               tabIndex={activeTab === 'blocklist' ? 0 : -1}
               onClick={() => setActiveTab('blocklist')}
-              className={`px-4 py-3 text-xs font-mono font-semibold uppercase tracking-wider transition-all border-b-2 whitespace-nowrap ${
-                activeTab === 'blocklist'
-                  ? 'border-[var(--accent-500,#749dc4)] text-[var(--accent-400,#8cb2d9)] bg-[var(--surface-secondary,#262b30)]/40'
-                  : 'border-transparent text-[var(--text-secondary,#8b949e)] hover:text-[var(--text-primary,#e6edf3)]'
-              }`}
+              className={`shield-tab ${activeTab === "blocklist" ? "active" : ""}`}
             >
               nftables Blocklist ({blockedDestinations.length})
             </button>

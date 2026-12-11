@@ -236,7 +236,7 @@ export default function AgentFleetView({ currentProfile, onRefresh }) {
       {/* Tabs & Content */}
       <div className="bg-[var(--surface-primary,#0c121d)] border border-[var(--border,#1e293b)] shadow-sm">
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between border-b border-[var(--border,#1e293b)] px-4 py-2 gap-3 bg-[#0a0e17]">
-          <div role="tablist" aria-label="Agent Fleet Tabs" className="flex items-center gap-2 overflow-x-auto py-1">
+          <div role="tablist" aria-label="Agent Fleet Tabs" className="shield-tablist">
             <button
               role="tab"
               id="tab-roster"
@@ -245,11 +245,7 @@ export default function AgentFleetView({ currentProfile, onRefresh }) {
               tabIndex={activeTab === 'roster' ? 0 : -1}
               onClick={() => setActiveTab('roster')}
               style={{ padding: '10px 18px', display: 'inline-flex', alignItems: 'center', gap: '8px' }}
-              className={`text-xs font-mono font-bold uppercase tracking-wider transition-all border whitespace-nowrap cursor-pointer ${
-                activeTab === 'roster'
-                  ? 'border-[#38bdf8] text-[#38bdf8] bg-[#162032]'
-                  : 'border-[#1e293b] text-[#94a3b8] bg-[#111827] hover:text-[#f1f5f9] hover:bg-[#1e293b]'
-              }`}
+              className={`shield-tab ${activeTab === "roster" ? "active" : ""}`}
             >
               <Users className="w-3.5 h-3.5 text-[#38bdf8]" />
               Active Agent Roster ({agents.length})
@@ -262,11 +258,7 @@ export default function AgentFleetView({ currentProfile, onRefresh }) {
               tabIndex={activeTab === 'vault' ? 0 : -1}
               onClick={() => setActiveTab('vault')}
               style={{ padding: '10px 18px', display: 'inline-flex', alignItems: 'center', gap: '8px' }}
-              className={`text-xs font-mono font-bold uppercase tracking-wider transition-all border whitespace-nowrap cursor-pointer ${
-                activeTab === 'vault'
-                  ? 'border-[#38bdf8] text-[#38bdf8] bg-[#162032]'
-                  : 'border-[#1e293b] text-[#94a3b8] bg-[#111827] hover:text-[#f1f5f9] hover:bg-[#1e293b]'
-              }`}
+              className={`shield-tab ${activeTab === "vault" ? "active" : ""}`}
             >
               <FolderLock className="w-3.5 h-3.5 text-[#38bdf8]" />
               Protected Paths & Secret Vault ({protectedPaths.length})
@@ -279,11 +271,7 @@ export default function AgentFleetView({ currentProfile, onRefresh }) {
               tabIndex={activeTab === 'erc8004' ? 0 : -1}
               onClick={() => setActiveTab('erc8004')}
               style={{ padding: '10px 18px', display: 'inline-flex', alignItems: 'center', gap: '8px' }}
-              className={`text-xs font-mono font-bold uppercase tracking-wider transition-all border whitespace-nowrap cursor-pointer ${
-                activeTab === 'erc8004'
-                  ? 'border-[#38bdf8] text-[#38bdf8] bg-[#162032]'
-                  : 'border-[#1e293b] text-[#94a3b8] bg-[#111827] hover:text-[#f1f5f9] hover:bg-[#1e293b]'
-              }`}
+              className={`shield-tab ${activeTab === "erc8004" ? "active" : ""}`}
             >
               <Coins className="w-3.5 h-3.5 text-[#38bdf8]" />
               ERC-8004 On-Chain Tokens

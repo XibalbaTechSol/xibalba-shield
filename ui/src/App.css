@@ -12877,3 +12877,156 @@ h1, h2, h3, h4, b {
 
 
 
+
+/* ==========================================================================
+   SHIELD HIGH-VISIBILITY UNIFIED TAB SYSTEM (Industry Blue Steel)
+   Guarantees explicit visibility and contrast across Command Center views
+   ========================================================================== */
+
+.shield-tablist {
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  background: #090e17 !important;
+  border: 1px solid #1e293b !important;
+  padding: 6px 8px !important;
+  overflow-x: auto !important;
+  scrollbar-width: thin !important;
+  border-radius: 0 !important;
+}
+
+.shield-tab {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  padding: 8px 16px !important;
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace) !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  text-transform: uppercase !important;
+  letter-spacing: 0.05em !important;
+  white-space: nowrap !important;
+  cursor: pointer !important;
+  transition: all 0.15s ease-in-out !important;
+  border-radius: 0 !important;
+  outline: none !important;
+  border: 1px solid #1e293b !important;
+  background: #111827 !important;
+  color: #94a3b8 !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4) !important;
+}
+
+.shield-tab:hover {
+  background: #1e293b !important;
+  color: #f8fafc !important;
+  border-color: #334155 !important;
+}
+
+.shield-tab.active,
+.shield-tab[aria-selected="true"] {
+  background: #162238 !important;
+  color: #38bdf8 !important;
+  border-color: #38bdf8 !important;
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.25), inset 0 -2px 0 0 #38bdf8 !important;
+}
+
+.shield-tab.active-danger,
+.shield-tab[aria-selected="true"].danger-tab {
+  background: #2d151d !important;
+  color: #f43f5e !important;
+  border-color: #f43f5e !important;
+  box-shadow: 0 0 12px rgba(244, 63, 94, 0.25), inset 0 -2px 0 0 #f43f5e !important;
+}
+
+.shield-tab-badge {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  padding: 1px 6px !important;
+  font-size: 10px !important;
+  font-weight: 700 !important;
+  border-radius: 0 !important;
+  background: #0f172a !important;
+  color: #cbd5e1 !important;
+  border: 1px solid #334155 !important;
+}
+
+.shield-tab.active .shield-tab-badge {
+  background: #0c1a2e !important;
+  color: #38bdf8 !important;
+  border-color: #0284c7 !important;
+}
+
+/* Override .workspace-tabs to match .shield-tablist and ensure extreme visibility */
+.console.theme-command-center .workspace-tabs,
+.workspace-tabs {
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  gap: 8px !important;
+  background: #090e17 !important;
+  border: 1px solid #1e293b !important;
+  padding: 6px 8px !important;
+  margin-bottom: 20px !important;
+  overflow-x: auto !important;
+}
+
+.console.theme-command-center .workspace-tabs button,
+.workspace-tabs button {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  padding: 8px 16px !important;
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace) !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  text-transform: uppercase !important;
+  letter-spacing: 0.05em !important;
+  white-space: nowrap !important;
+  cursor: pointer !important;
+  transition: all 0.15s ease-in-out !important;
+  border-radius: 0 !important;
+  outline: none !important;
+  border: 1px solid #1e293b !important;
+  background: #111827 !important;
+  color: #94a3b8 !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4) !important;
+}
+
+.console.theme-command-center .workspace-tabs button:hover,
+.workspace-tabs button:hover {
+  background: #1e293b !important;
+  color: #f8fafc !important;
+  border-color: #334155 !important;
+}
+
+.console.theme-command-center .workspace-tabs button.active,
+.workspace-tabs button.active,
+.console.theme-command-center .workspace-tabs button[aria-selected="true"],
+.workspace-tabs button[aria-selected="true"] {
+  background: #162238 !important;
+  color: #38bdf8 !important;
+  border-color: #38bdf8 !important;
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.25), inset 0 -2px 0 0 #38bdf8 !important;
+}
+
+.console.theme-command-center .workspace-tabs button .tab-count,
+.workspace-tabs button .tab-count {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  padding: 1px 6px !important;
+  font-size: 10px !important;
+  font-weight: 700 !important;
+  border-radius: 0 !important;
+  background: #0f172a !important;
+  color: #cbd5e1 !important;
+  border: 1px solid #334155 !important;
+}
+
+.console.theme-command-center .workspace-tabs button.active .tab-count,
+.workspace-tabs button.active .tab-count {
+  background: #0c1a2e !important;
+  color: #38bdf8 !important;
+  border-color: #0284c7 !important;
+}
