@@ -458,6 +458,28 @@ export function Overview({ data, protectedCount, openView, preview: _preview = f
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <a
+            href="http://127.0.0.1:8788"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="secondary-btn"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+              fontSize: 11,
+              padding: '6px 12px',
+              border: '1px solid #38bdf8',
+              color: '#38bdf8',
+              background: '#091824',
+              textDecoration: 'none',
+              fontWeight: 700,
+            }}
+            title="Open local Edge Cockpit for raw device metrics and process inspection (http://127.0.0.1:8788)"
+          >
+            <ArrowUpRight size={14} /> Open Edge Cockpit
+          </a>
+
           <button
             type="button"
             className="secondary-btn"

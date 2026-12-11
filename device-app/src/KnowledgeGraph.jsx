@@ -3,6 +3,7 @@ import {
   Search,
   RotateCcw,
   Zap,
+  ExternalLink,
 } from 'lucide-react'
 
 const INITIAL_NODES = [
@@ -70,7 +71,7 @@ const INITIAL_EDGES = [
   { source: 'net-c2', target: 'inc-exfil', label: 'generated_event' },
 ]
 
-export function KnowledgeGraph() {
+export function KnowledgeGraph({ cloudConsoleUrl = 'https://xibalba-shield.onrender.com' }) {
   const [nodes] = useState(INITIAL_NODES)
   const [edges] = useState(INITIAL_EDGES)
   const [selectedNode, setSelectedNode] = useState(null)
@@ -240,6 +241,17 @@ export function KnowledgeGraph() {
           >
             <RotateCcw size={13} />
           </button>
+          <a
+            href={`${(cloudConsoleUrl || 'https://xibalba-shield.onrender.com').replace(/\/+$/, '')}/#graph`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn btn-secondary kg-cloud-link-btn"
+            title="Open Enterprise Macro Topology in Cloud Console"
+            style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11 }}
+          >
+            <ExternalLink size={13} />
+            <span>Macro Graph</span>
+          </a>
         </div>
       </div>
 
