@@ -1386,6 +1386,9 @@ def make_handler(
             base = public_base_url or self._request_base_url()
             return f"{base.rstrip('/')}/api/shield/auth/oidc/callback"
 
+        def do_HEAD(self) -> None:  # noqa: N802
+            self.do_GET()
+
         def do_OPTIONS(self) -> None:  # noqa: N802 -- CORS preflight, same convention as
             # xibalba-cortex's local_api.py -- without this a browser-based caller (e.g. the
             # dashboard's Guided System Test wizard) never even reaches a real endpoint; the
@@ -1400,6 +1403,10 @@ def make_handler(
             parsed = urlparse(self.path)
             parts = [part for part in parsed.path.split("/") if part]
             query = parse_qs(parsed.query)
+
+            if parsed.path in ("/api/shield/health", "/healthz", "/health", "/api/health"):
+                self._send_json({"ok": True, "service": "xibalba-shield-backend"})
+                return
 
             if parsed.path in ("/", "/xibalba-shield"):
                 index = self._ui_index()
@@ -3867,6 +3874,14 @@ def make_handler(
         def _tenant_from_query_or_error(self, query: dict[str, list[str]]) -> str | None:
             tenant_id = query.get("tenant_id", [""])[0]
             if not tenant_id:
+                token = self._current_admin_token()
+                if token:
+                    session = store.session_for_token(token)
+                    if session and session.get("tenant_id"):
+                        return str(session["tenant_id"])
+                    admin_tenant = store.tenant_for_admin_token(token)
+                    if admin_tenant:
+                        return admin_tenant
                 self._send_error(HTTPStatus.BAD_REQUEST, "tenant_id query parameter is required")
                 return None
             return tenant_id
@@ -3887,7 +3902,8 @@ def make_handler(
             for name, value in extra_headers:
                 self.send_header(name, value)
             self.end_headers()
-            self.wfile.write(raw)
+            if self.command != "HEAD":
+                self.wfile.write(raw)
 
         def _cookie_session_token(self) -> str:
             raw = self.headers.get("Cookie")
@@ -3961,7 +3977,8 @@ def make_handler(
                 # Vite fingerprints asset filenames, so they are safe to cache immutably.
                 self.send_header("Cache-Control", "public, max-age=31536000, immutable")
             self.end_headers()
-            self.wfile.write(raw)
+            if self.command != "HEAD":
+                self.wfile.write(raw)
 
         def _send_html(self, html: str) -> None:
             raw = html.encode("utf-8")
@@ -3969,7 +3986,8 @@ def make_handler(
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(raw)))
             self.end_headers()
-            self.wfile.write(raw)
+            if self.command != "HEAD":
+                self.wfile.write(raw)
 
         def _send_text(self, text: str, *, content_type: str = "text/plain; charset=utf-8") -> None:
             raw = text.encode("utf-8")
@@ -3978,7 +3996,8 @@ def make_handler(
             self.send_header("Content-Length", str(len(raw)))
             self.send_header("Access-Control-Allow-Origin", "*")
             self.end_headers()
-            self.wfile.write(raw)
+            if self.command != "HEAD":
+                self.wfile.write(raw)
 
         def _send_error(self, status: HTTPStatus, message: str) -> None:
             self._send_json({"error": message}, status=status)

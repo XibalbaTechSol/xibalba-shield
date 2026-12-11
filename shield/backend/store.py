@@ -1231,6 +1231,21 @@ class ShieldStore:
                 self._conn.execute("UPDATE tenant_admin_tokens SET last_used_at=? WHERE tenant_id=?", (_now(), tenant_id))
         return valid
 
+    def tenant_for_admin_token(self, token: str) -> str | None:
+        """Resolve tenant_id from a tenant-scoped admin token, or None if unknown/expired."""
+        if not token:
+            return None
+        token_hash = _hash_token(token)
+        row = self._conn.execute(
+            "SELECT tenant_id FROM tenant_admin_tokens WHERE token_hash=? AND (expires_at IS NULL OR expires_at > ?)",
+            (token_hash, _now()),
+        ).fetchone()
+        if row:
+            with self._conn:
+                self._conn.execute("UPDATE tenant_admin_tokens SET last_used_at=? WHERE tenant_id=?", (_now(), row["tenant_id"]))
+            return str(row["tenant_id"])
+        return None
+
     def list_tenant_admin_sessions(self, *, tenant_id: str) -> list[dict[str, Any]]:
         rows = self._conn.execute("SELECT tenant_id,created_at,last_used_at,expires_at FROM tenant_admin_tokens WHERE tenant_id=?", (tenant_id,)).fetchall()
         return [dict(row) for row in rows]
