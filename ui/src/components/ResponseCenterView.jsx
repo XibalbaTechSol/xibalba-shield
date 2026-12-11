@@ -175,8 +175,9 @@ export default function ResponseCenterView({ currentProfile, onRefresh }) {
 
       {/* Tabs & Content */}
       <div className="bg-[var(--surface-primary,#1b1f23)] border border-[var(--border,#262b30)]">
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between border-b border-[var(--border,#262b30)] px-4">
-          <div role="tablist" aria-label="Response Tabs" className="flex overflow-x-auto">
+        {/* Tabs Strip */}
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between border-b border-[var(--border,#262b30)] px-6 pt-2 bg-[var(--surface-secondary,#14171a)]">
+          <div role="tablist" aria-label="Response Tabs" className="flex overflow-x-auto gap-3">
             <button
               role="tab"
               id="tab-frozen"
@@ -184,13 +185,15 @@ export default function ResponseCenterView({ currentProfile, onRefresh }) {
               aria-controls="panel-frozen"
               tabIndex={activeTab === 'frozen' ? 0 : -1}
               onClick={() => setActiveTab('frozen')}
-              className={`px-4 py-3 text-xs font-mono font-semibold uppercase tracking-wider transition-all border-b-2 whitespace-nowrap ${
+              style={{ padding: '12px 20px' }}
+              className={`text-xs font-mono font-bold uppercase tracking-wider transition-all border-b-2 whitespace-nowrap flex items-center gap-2 ${
                 activeTab === 'frozen'
-                  ? 'border-rose-500 text-rose-400 bg-[var(--surface-secondary,#262b30)]/40'
-                  : 'border-transparent text-[var(--text-secondary,#8b949e)] hover:text-[var(--text-primary,#e6edf3)]'
+                  ? 'border-rose-500 text-rose-400 bg-[var(--surface-primary,#1b1f23)] shadow-sm'
+                  : 'border-transparent text-[var(--text-secondary,#8b949e)] hover:text-[var(--text-primary,#e6edf3)] hover:bg-[var(--surface-primary,#1b1f23)]/50'
               }`}
             >
-              Frozen Processes ({frozenProcesses.length})
+              <Pause className="w-3.5 h-3.5 text-rose-400" />
+              <span>Frozen Kernel Processes ({frozenProcesses.length})</span>
             </button>
             <button
               role="tab"
@@ -199,13 +202,15 @@ export default function ResponseCenterView({ currentProfile, onRefresh }) {
               aria-controls="panel-hitl"
               tabIndex={activeTab === 'hitl' ? 0 : -1}
               onClick={() => setActiveTab('hitl')}
-              className={`px-4 py-3 text-xs font-mono font-semibold uppercase tracking-wider transition-all border-b-2 whitespace-nowrap ${
+              style={{ padding: '12px 20px' }}
+              className={`text-xs font-mono font-bold uppercase tracking-wider transition-all border-b-2 whitespace-nowrap flex items-center gap-2 ${
                 activeTab === 'hitl'
-                  ? 'border-[var(--accent-500,#749dc4)] text-[var(--accent-400,#8cb2d9)] bg-[var(--surface-secondary,#262b30)]/40'
-                  : 'border-transparent text-[var(--text-secondary,#8b949e)] hover:text-[var(--text-primary,#e6edf3)]'
+                  ? 'border-[var(--accent-500,#749dc4)] text-[var(--accent-400,#8cb2d9)] bg-[var(--surface-primary,#1b1f23)] shadow-sm'
+                  : 'border-transparent text-[var(--text-secondary,#8b949e)] hover:text-[var(--text-primary,#e6edf3)] hover:bg-[var(--surface-primary,#1b1f23)]/50'
               }`}
             >
-              HITL Approval Queue ({hitlTasks.length})
+              <Clock className="w-3.5 h-3.5 text-[var(--accent-400,#8cb2d9)]" />
+              <span>HITL Approval Queue ({hitlTasks.length})</span>
             </button>
             <button
               role="tab"
@@ -214,13 +219,15 @@ export default function ResponseCenterView({ currentProfile, onRefresh }) {
               aria-controls="panel-killswitch"
               tabIndex={activeTab === 'killswitch' ? 0 : -1}
               onClick={() => setActiveTab('killswitch')}
-              className={`px-4 py-3 text-xs font-mono font-semibold uppercase tracking-wider transition-all border-b-2 whitespace-nowrap ${
+              style={{ padding: '12px 20px' }}
+              className={`text-xs font-mono font-bold uppercase tracking-wider transition-all border-b-2 whitespace-nowrap flex items-center gap-2 ${
                 activeTab === 'killswitch'
-                  ? 'border-rose-500 text-rose-400 bg-[var(--surface-secondary,#262b30)]/40'
-                  : 'border-transparent text-[var(--text-secondary,#8b949e)] hover:text-[var(--text-primary,#e6edf3)]'
+                  ? 'border-rose-500 text-rose-400 bg-[var(--surface-primary,#1b1f23)] shadow-sm'
+                  : 'border-transparent text-[var(--text-secondary,#8b949e)] hover:text-[var(--text-primary,#e6edf3)] hover:bg-[var(--surface-primary,#1b1f23)]/50'
               }`}
             >
-              Fleet Kill Switches
+              <AlertOctagon className="w-3.5 h-3.5 text-rose-400" />
+              <span>Emergency Kill Switches</span>
             </button>
           </div>
         </div>
@@ -232,58 +239,68 @@ export default function ResponseCenterView({ currentProfile, onRefresh }) {
             role="tabpanel"
             aria-labelledby="tab-frozen"
             tabIndex={0}
-            className="p-6 space-y-4"
+            className="p-6 space-y-6"
           >
             {frozenProcesses.length === 0 ? (
-              <div className="p-8 text-center text-xs font-mono text-[var(--text-secondary,#8b949e)]">
-                No processes currently suspended by kernel SIGSTOP. Fleet operating normally.
+              <div className="p-12 text-center text-xs font-mono text-[var(--text-secondary,#8b949e)] bg-[var(--surface-secondary,#14171a)] border border-[var(--border,#262b30)]">
+                No subagent processes currently suspended by kernel SIGSTOP. Fleet operating normally.
               </div>
             ) : (
-              <div className="space-y-4">
+              <div className="space-y-5">
                 {frozenProcesses.map(p => (
-                  <div key={p.pid} className="p-4 bg-[var(--surface-secondary,#14171a)] border border-rose-500/40 space-y-3">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[var(--border,#262b30)] pb-3">
-                      <div className="flex items-center gap-2">
-                        <span className="px-2 py-0.5 text-[10px] font-mono font-bold bg-rose-500/20 text-rose-400 border border-rose-500/40">
+                  <div key={p.pid} className="p-5 bg-[var(--surface-secondary,#14171a)] border border-rose-500/40 space-y-4 shadow-sm" style={{ borderLeft: '4px solid #ef4444' }}>
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border,#262b30)] pb-4">
+                      <div className="flex items-center gap-3">
+                        <span className="px-2.5 py-1 text-xs font-mono font-bold bg-rose-500/20 text-rose-400 border border-rose-500/40">
                           {p.state}
                         </span>
-                        <span className="font-mono text-xs font-bold text-[var(--text-primary,#e6edf3)]">
-                          PID {p.pid} (PPID {p.parentPid})
-                        </span>
-                        <span className="text-xs text-[var(--text-secondary,#8b949e)] font-mono">
-                          • {p.agent}
-                        </span>
+                        <div>
+                          <div className="font-mono text-sm font-bold text-[var(--text-primary,#e6edf3)] flex items-center gap-2">
+                            <span>PID {p.pid}</span>
+                            <span className="text-xs text-[var(--text-secondary,#8b949e)] font-normal">(Parent PPID {p.parentPid})</span>
+                          </div>
+                          <div className="text-xs text-[var(--text-secondary,#8b949e)] font-mono mt-0.5">
+                            Target Identity: <strong className="text-[var(--accent-400,#8cb2d9)]">{p.agent}</strong>
+                          </div>
+                        </div>
                       </div>
-                      <span className="text-[10px] font-mono text-[var(--text-secondary,#8b949e)]">
-                        {p.frozenAt}
-                      </span>
+                      <div className="text-xs font-mono text-[var(--text-secondary,#8b949e)] flex items-center gap-1.5">
+                        <Clock className="w-3.5 h-3.5 text-rose-400" />
+                        <span>Suspended at {p.frozenAt}</span>
+                      </div>
                     </div>
 
-                    <div className="space-y-1">
-                      <div className="text-[10px] uppercase font-mono text-[var(--text-secondary,#8b949e)]">
-                        Intercepted Command:
+                    <div className="space-y-1.5">
+                      <div className="text-xs uppercase font-mono text-[var(--text-secondary,#8b949e)] font-semibold flex items-center gap-1.5">
+                        <Terminal className="w-3.5 h-3.5 text-rose-400" />
+                        Intercepted Process Command:
                       </div>
-                      <div className="p-2.5 bg-[var(--surface-primary,#1b1f23)] border border-[var(--border,#262b30)] font-mono text-xs text-rose-300">
+                      <div className="p-3.5 bg-[var(--surface-primary,#1b1f23)] border border-[var(--border,#262b30)] font-mono text-xs text-rose-300 break-all leading-relaxed">
                         {p.process}
                       </div>
                     </div>
 
-                    <div className="text-xs font-mono text-[var(--text-secondary,#8b949e)]">
-                      <span className="text-rose-400 font-semibold">Violation: </span>
-                      {p.reason}
+                    <div className="p-3 bg-rose-500/10 border border-rose-500/20 text-xs font-mono text-[var(--text-primary,#e6edf3)] flex items-start gap-2">
+                      <AlertOctagon className="w-4 h-4 text-rose-400 flex-shrink-0 mt-0.5" />
+                      <div>
+                        <strong className="text-rose-400 uppercase tracking-wide">Kernel Violation: </strong>
+                        <span>{p.reason}</span>
+                      </div>
                     </div>
 
-                    <div className="flex items-center justify-end gap-3 pt-2">
+                    <div className="flex items-center justify-end gap-3 pt-2 border-t border-[var(--border,#262b30)]">
                       <button
                         onClick={() => handleResumeProcess(p.pid)}
-                        className="px-3 py-1.5 text-xs font-mono font-bold bg-[var(--surface-secondary,#262b30)] text-[var(--text-primary,#e6edf3)] border border-[var(--border,#3b434c)] hover:bg-[var(--surface-secondary,#262b30)]/80 flex items-center gap-1.5 uppercase"
+                        style={{ padding: '8px 18px' }}
+                        className="text-xs font-mono font-bold bg-[var(--surface-secondary,#262b30)] text-[var(--text-primary,#e6edf3)] border border-[var(--border,#3b434c)] hover:bg-[var(--surface-secondary,#262b30)]/80 flex items-center gap-2 uppercase transition-all"
                       >
                         <Play className="w-3.5 h-3.5 text-emerald-400" />
                         Resume (SIGCONT)
                       </button>
                       <button
                         onClick={() => handleKillProcess(p.pid)}
-                        className="px-3 py-1.5 text-xs font-mono font-bold bg-rose-500/20 text-rose-400 border border-rose-500/40 hover:bg-rose-500/30 flex items-center gap-1.5 uppercase"
+                        style={{ padding: '8px 18px' }}
+                        className="text-xs font-mono font-bold bg-rose-500/20 text-rose-400 border border-rose-500/40 hover:bg-rose-500/30 flex items-center gap-2 uppercase transition-all"
                       >
                         <Skull className="w-3.5 h-3.5 text-rose-400" />
                         Terminate (SIGKILL)
@@ -303,48 +320,72 @@ export default function ResponseCenterView({ currentProfile, onRefresh }) {
             role="tabpanel"
             aria-labelledby="tab-hitl"
             tabIndex={0}
-            className="p-6 space-y-4"
+            className="p-6 space-y-6"
           >
             {hitlTasks.length === 0 ? (
-              <div className="p-8 text-center text-xs font-mono text-[var(--text-secondary,#8b949e)]">
+              <div className="p-12 text-center text-xs font-mono text-[var(--text-secondary,#8b949e)] bg-[var(--surface-secondary,#14171a)] border border-[var(--border,#262b30)]">
                 All Human-in-the-Loop workflows resolved. No pending authorizations.
               </div>
             ) : (
-              <div className="space-y-4">
+              <div className="space-y-5">
                 {hitlTasks.map(t => (
-                  <div key={t.id} className="p-4 bg-[var(--surface-secondary,#14171a)] border border-[var(--border,#262b30)] space-y-3">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[var(--border,#262b30)] pb-2">
-                      <div className="flex items-center gap-2">
-                        <span className="px-2 py-0.5 text-[10px] font-mono font-bold bg-amber-500/10 text-amber-400 border border-amber-500/30">
+                  <div key={t.id} className="p-5 bg-[var(--surface-secondary,#14171a)] border border-[var(--border,#262b30)] space-y-4 shadow-sm" style={{ borderLeft: '4px solid var(--accent-500, #749dc4)' }}>
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border,#262b30)] pb-3">
+                      <div className="flex items-center gap-3">
+                        <span className="px-2.5 py-1 text-xs font-mono font-bold bg-amber-500/10 text-amber-400 border border-amber-500/30">
                           {t.status}
                         </span>
-                        <span className="font-mono text-xs font-bold text-[var(--text-primary,#e6edf3)]">{t.agent}</span>
+                        <div>
+                          <div className="font-mono text-sm font-bold text-[var(--text-primary,#e6edf3)]">{t.agent}</div>
+                          <div className="text-xs text-[var(--text-secondary,#8b949e)] font-mono mt-0.5">
+                            Risk Factor: <span className="text-amber-400 font-bold">{t.riskScore}/100</span>
+                          </div>
+                        </div>
                       </div>
-                      <span className="text-[10px] font-mono text-[var(--text-secondary,#8b949e)]">{t.requestedAt}</span>
+                      <div className="text-xs font-mono text-[var(--text-secondary,#8b949e)] flex items-center gap-1.5">
+                        <Clock className="w-3.5 h-3.5 text-[var(--accent-400,#8cb2d9)]" />
+                        <span>Requested {t.requestedAt}</span>
+                      </div>
                     </div>
 
-                    <div className="text-xs font-mono text-[var(--text-primary,#e6edf3)] font-semibold">
-                      Action: {t.action}
+                    <div className="p-3 bg-[var(--surface-primary,#1b1f23)] border border-[var(--border,#262b30)] space-y-1">
+                      <div className="text-[11px] uppercase font-mono text-[var(--text-secondary,#8b949e)] font-semibold">
+                        Gated Workflow Action:
+                      </div>
+                      <div className="text-xs font-mono text-[var(--text-primary,#e6edf3)] font-semibold leading-relaxed">
+                        {t.action}
+                      </div>
                     </div>
 
-                    <div className="grid grid-cols-3 gap-2 text-[11px] font-mono text-[var(--text-secondary,#8b949e)] bg-[var(--surface-primary,#1b1f23)] p-2.5 border border-[var(--border,#262b30)]">
-                      <div>Target: <span className="text-[var(--text-primary,#e6edf3)]">{t.target}</span></div>
-                      <div>Records Impacted: <span className="text-[var(--text-primary,#e6edf3)]">{t.records}</span></div>
-                      <div>Financial Value: <span className="text-[var(--text-primary,#e6edf3)]">{t.amount}</span></div>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs font-mono bg-[var(--surface-primary,#1b1f23)] p-3.5 border border-[var(--border,#262b30)]">
+                      <div>
+                        <div className="text-[10px] text-[var(--text-secondary,#8b949e)] uppercase">Network Target:</div>
+                        <div className="text-[var(--text-primary,#e6edf3)] font-semibold mt-0.5">{t.target}</div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] text-[var(--text-secondary,#8b949e)] uppercase">Impacted Records:</div>
+                        <div className="text-[var(--text-primary,#e6edf3)] font-semibold mt-0.5">{t.records} entities</div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] text-[var(--text-secondary,#8b949e)] uppercase">Financial Value / Risk:</div>
+                        <div className="text-emerald-400 font-semibold mt-0.5">{t.amount}</div>
+                      </div>
                     </div>
 
-                    <div className="flex items-center justify-end gap-3 pt-1">
+                    <div className="flex items-center justify-end gap-3 pt-2 border-t border-[var(--border,#262b30)]">
                       <button
                         onClick={() => handleRejectHitl(t.id)}
-                        className="px-3 py-1.5 text-xs font-mono text-rose-400 border border-rose-500/30 hover:bg-rose-500/10 uppercase"
+                        style={{ padding: '8px 18px' }}
+                        className="text-xs font-mono font-bold text-rose-400 border border-rose-500/30 hover:bg-rose-500/10 uppercase transition-all"
                       >
                         Reject Action
                       </button>
                       <button
                         onClick={() => handleApproveHitl(t.id)}
-                        className="px-3 py-1.5 text-xs font-mono bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 hover:bg-emerald-500/30 uppercase font-bold"
+                        style={{ padding: '8px 18px' }}
+                        className="text-xs font-mono bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 hover:bg-emerald-500/30 uppercase font-bold transition-all shadow-sm"
                       >
-                        Authorize & Sign (HITL)
+                        Authorize & Cryptographically Sign (HITL)
                       </button>
                     </div>
                   </div>

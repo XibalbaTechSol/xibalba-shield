@@ -11,7 +11,9 @@ import {
   RefreshCw,
   Download,
   Radio,
+  Share2,
 } from 'lucide-react'
+import { KnowledgeGraph } from './KnowledgeGraph'
 import { resolveBridge } from './bridge'
 import { EXPORT_LABEL, STATE_LABEL, canResume, formatMs } from './format'
 
@@ -152,6 +154,7 @@ function ActivityGraph({ title, eyebrow, buckets, series, maxOverride = null, un
 
 const NAV_ITEMS = [
   { id: 'dashboard', label: 'Command Center', icon: LayoutDashboard },
+  { id: 'graph', label: 'Topology Graph', icon: Share2 },
   { id: 'telemetry', label: 'Live Telemetry', icon: Activity },
   { id: 'agents', label: 'Agent Fleet & Tasks', icon: Bot },
   { id: 'network', label: 'Network Sentinel', icon: Wifi },
@@ -172,7 +175,7 @@ export function App() {
   const [activeTab, setActiveTab] = useState(() => {
     try {
       const h = (window.location.hash || '').replace(/^#/, '')
-      if (['dashboard', 'telemetry', 'agents', 'network', 'vault', 'posture', 'audit'].includes(h)) {
+      if (['dashboard', 'graph', 'telemetry', 'agents', 'network', 'vault', 'posture', 'audit'].includes(h)) {
         return h
       }
     } catch {}
@@ -862,6 +865,11 @@ export function App() {
                 </section>
               )}
             </>
+          )}
+
+          {/* VIEW: TOPOLOGY KNOWLEDGE GRAPH */}
+          {activeTab === 'graph' && (
+            <KnowledgeGraph />
           )}
 
           {/* VIEW: TELEMETRY (Silicon & Deep Resource Graphs) */}

@@ -964,3 +964,324 @@ code {
     overflow-x: auto;
   }
 }
+
+/* --------------------------------------------------------------------------
+   Knowledge Graph Component (Industry Blue Steel 0px)
+   -------------------------------------------------------------------------- */
+.kg-view-container {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 650px;
+}
+
+.kg-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  background: var(--surface-panel);
+  border: 1px solid var(--border-subtle);
+}
+
+.kg-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 240px;
+}
+
+.kg-search-icon {
+  position: absolute;
+  left: 10px;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.kg-search-input {
+  width: 100%;
+  padding: 6px 10px 6px 32px;
+  background: var(--surface-ground);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-main);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.kg-search-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.kg-filter-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.kg-filter-btn {
+  padding: 5px 10px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  background: var(--surface-ground);
+  border: 1px solid var(--border-subtle);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.kg-filter-btn:hover {
+  color: var(--text-main);
+  border-color: var(--border-medium);
+}
+
+.kg-filter-btn.active {
+  color: #0c121d;
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.kg-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.kg-blast-btn.active {
+  background: var(--accent);
+  color: #0c121d;
+  border-color: var(--accent);
+}
+
+.kg-zoom-group {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-ground);
+}
+
+.kg-zoom-btn {
+  padding: 4px 10px;
+  color: var(--text-muted);
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.kg-zoom-btn:hover {
+  color: var(--text-main);
+  background: var(--surface-panel);
+}
+
+.kg-zoom-label {
+  padding: 0 8px;
+  font-size: 10px;
+  color: var(--text-secondary);
+}
+
+.kg-reset-btn {
+  padding: 6px 10px;
+}
+
+.kg-canvas-wrapper {
+  position: relative;
+  width: 100%;
+  height: 560px;
+  background: var(--surface-ground);
+  border: 1px solid var(--border-subtle);
+  overflow: hidden;
+}
+
+.kg-svg-canvas {
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+}
+
+.kg-svg-canvas:active {
+  cursor: grabbing;
+}
+
+.kg-legend {
+  position: absolute;
+  bottom: 12px;
+  left: 12px;
+  padding: 8px 12px;
+  background: rgba(12, 18, 29, 0.88);
+  border: 1px solid var(--border-subtle);
+  backdrop-filter: blur(4px);
+  z-index: 10;
+}
+
+.kg-legend-title {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  margin-bottom: 6px;
+  letter-spacing: 0.05em;
+}
+
+.kg-legend-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.kg-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-secondary);
+}
+
+.kg-legend-item i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+}
+
+.kg-drawer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 320px;
+  height: 100%;
+  background: var(--surface-panel);
+  border-left: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  z-index: 20;
+  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.4);
+}
+
+.kg-drawer-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--surface-panel-elevated);
+}
+
+.kg-badge {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  padding: 2px 6px;
+  background: var(--accent-subtle);
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  margin-bottom: 4px;
+}
+
+.kg-drawer-header h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  font-family: var(--font-mono);
+  color: var(--text-main);
+}
+
+.kg-close-btn {
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  font-size: 18px;
+  cursor: pointer;
+  padding: 0 4px;
+}
+
+.kg-close-btn:hover {
+  color: var(--text-main);
+}
+
+.kg-drawer-body {
+  padding: 16px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  flex: 1;
+}
+
+.kg-meta-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.kg-meta-row small {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: var(--text-muted);
+  text-transform: uppercase;
+}
+
+.kg-meta-row .mono {
+  font-size: 10px;
+  word-break: break-all;
+  color: var(--text-secondary);
+}
+
+.kg-connections-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.kg-connections-section h4 {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  margin: 0;
+}
+
+.kg-connections-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 140px;
+  overflow-y: auto;
+}
+
+.kg-connection-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 8px;
+  background: var(--surface-ground);
+  border: 1px solid var(--border-subtle);
+  font-size: 10px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.kg-connection-item:hover {
+  border-color: var(--accent);
+}
+
+.kg-connection-item .relationship-label {
+  color: var(--accent);
+  font-size: 9px;
+}
+
+.kg-drawer-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+}

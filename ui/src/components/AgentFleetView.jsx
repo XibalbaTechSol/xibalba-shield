@@ -176,63 +176,67 @@ export default function AgentFleetView({ currentProfile, onRefresh }) {
 
       {/* Metric Tiles */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <div className="p-4 bg-[var(--surface-primary,#1b1f23)] border border-[var(--border,#262b30)]">
-          <div className="flex items-center justify-between text-xs text-[var(--text-secondary,#8b949e)] mb-1 font-mono uppercase">
+        <div className="p-5 bg-[var(--surface-primary,#111827)] border border-[var(--border,#1e293b)] border-t-2 border-t-emerald-400 shadow-sm">
+          <div className="flex items-center justify-between text-xs text-[var(--text-secondary,#94a3b8)] mb-2 font-mono uppercase tracking-wider font-semibold">
             <span>Verified Agents</span>
             <ShieldCheck className="w-4 h-4 text-emerald-400" />
           </div>
-          <div className="text-2xl font-bold font-mono text-[var(--text-primary,#e6edf3)]">
+          <div className="text-3xl font-bold font-mono text-[var(--text-primary,#f8fafc)]">
             {agents.filter(a => !a.isShadow).length}
           </div>
-          <div className="text-[10px] text-emerald-400/80 mt-1">
+          <div className="text-[11px] font-mono text-emerald-400/90 mt-2 flex items-center gap-1.5">
+            <span className="w-1.5 h-1.5 bg-emerald-400 rounded-none inline-block"></span>
             4 active on Base Sepolia
           </div>
         </div>
 
-        <div className="p-4 bg-[var(--surface-primary,#1b1f23)] border border-[var(--border,#262b30)]">
-          <div className="flex items-center justify-between text-xs text-[var(--text-secondary,#8b949e)] mb-1 font-mono uppercase">
+        <div className="p-5 bg-[var(--surface-primary,#111827)] border border-[var(--border,#1e293b)] border-t-2 border-t-amber-400 shadow-sm">
+          <div className="flex items-center justify-between text-xs text-[var(--text-secondary,#94a3b8)] mb-2 font-mono uppercase tracking-wider font-semibold">
             <span>Shadow AI Detected</span>
             <AlertTriangle className="w-4 h-4 text-amber-400" />
           </div>
-          <div className="text-2xl font-bold font-mono text-amber-400">
+          <div className="text-3xl font-bold font-mono text-amber-400">
             {agents.filter(a => a.isShadow).length}
           </div>
-          <div className="text-[10px] text-amber-400/80 mt-1">
+          <div className="text-[11px] font-mono text-amber-400/90 mt-2 flex items-center gap-1.5">
+            <span className="w-1.5 h-1.5 bg-amber-400 rounded-none inline-block"></span>
             Untracked process flagged
           </div>
         </div>
 
-        <div className="p-4 bg-[var(--surface-primary,#1b1f23)] border border-[var(--border,#262b30)]">
-          <div className="flex items-center justify-between text-xs text-[var(--text-secondary,#8b949e)] mb-1 font-mono uppercase">
+        <div className="p-5 bg-[var(--surface-primary,#111827)] border border-[var(--border,#1e293b)] border-t-2 border-t-rose-400 shadow-sm">
+          <div className="flex items-center justify-between text-xs text-[var(--text-secondary,#94a3b8)] mb-2 font-mono uppercase tracking-wider font-semibold">
             <span>Quarantined Agents</span>
             <ShieldX className="w-4 h-4 text-rose-400" />
           </div>
-          <div className="text-2xl font-bold font-mono text-rose-400">
+          <div className="text-3xl font-bold font-mono text-rose-400">
             {agents.filter(a => a.quarantined).length}
           </div>
-          <div className="text-[10px] text-rose-400/80 mt-1">
+          <div className="text-[11px] font-mono text-rose-400/90 mt-2 flex items-center gap-1.5">
+            <span className="w-1.5 h-1.5 bg-rose-400 rounded-none inline-block"></span>
             0% egress / frozen execution
           </div>
         </div>
 
-        <div className="p-4 bg-[var(--surface-primary,#1b1f23)] border border-[var(--border,#262b30)]">
-          <div className="flex items-center justify-between text-xs text-[var(--text-secondary,#8b949e)] mb-1 font-mono uppercase">
+        <div className="p-5 bg-[var(--surface-primary,#111827)] border border-[var(--border,#1e293b)] border-t-2 border-t-[#38bdf8] shadow-sm">
+          <div className="flex items-center justify-between text-xs text-[var(--text-secondary,#94a3b8)] mb-2 font-mono uppercase tracking-wider font-semibold">
             <span>Protected Paths</span>
-            <FolderLock className="w-4 h-4 text-[var(--accent-400,#8cb2d9)]" />
+            <FolderLock className="w-4 h-4 text-[#38bdf8]" />
           </div>
-          <div className="text-2xl font-bold font-mono text-[var(--text-primary,#e6edf3)]">
+          <div className="text-3xl font-bold font-mono text-[var(--text-primary,#f8fafc)]">
             {protectedPaths.length} Vaults
           </div>
-          <div className="text-[10px] text-[var(--accent-400,#8cb2d9)] mt-1">
+          <div className="text-[11px] font-mono text-[#38bdf8]/90 mt-2 flex items-center gap-1.5">
+            <span className="w-1.5 h-1.5 bg-[#38bdf8] rounded-none inline-block"></span>
             Zero secret leak events
           </div>
         </div>
       </div>
 
       {/* Tabs & Content */}
-      <div className="bg-[var(--surface-primary,#1b1f23)] border border-[var(--border,#262b30)]">
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between border-b border-[var(--border,#262b30)] px-4">
-          <div role="tablist" aria-label="Agent Fleet Tabs" className="flex overflow-x-auto">
+      <div className="bg-[var(--surface-primary,#0c121d)] border border-[var(--border,#1e293b)] shadow-sm">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between border-b border-[var(--border,#1e293b)] px-4 py-2 gap-3 bg-[#0a0e17]">
+          <div role="tablist" aria-label="Agent Fleet Tabs" className="flex items-center gap-2 overflow-x-auto py-1">
             <button
               role="tab"
               id="tab-roster"
@@ -240,12 +244,14 @@ export default function AgentFleetView({ currentProfile, onRefresh }) {
               aria-controls="panel-roster"
               tabIndex={activeTab === 'roster' ? 0 : -1}
               onClick={() => setActiveTab('roster')}
-              className={`px-4 py-3 text-xs font-mono font-semibold uppercase tracking-wider transition-all border-b-2 whitespace-nowrap ${
+              style={{ padding: '10px 18px', display: 'inline-flex', alignItems: 'center', gap: '8px' }}
+              className={`text-xs font-mono font-bold uppercase tracking-wider transition-all border whitespace-nowrap cursor-pointer ${
                 activeTab === 'roster'
-                  ? 'border-[var(--accent-500,#749dc4)] text-[var(--accent-400,#8cb2d9)] bg-[var(--surface-secondary,#262b30)]/40'
-                  : 'border-transparent text-[var(--text-secondary,#8b949e)] hover:text-[var(--text-primary,#e6edf3)]'
+                  ? 'border-[#38bdf8] text-[#38bdf8] bg-[#162032]'
+                  : 'border-[#1e293b] text-[#94a3b8] bg-[#111827] hover:text-[#f1f5f9] hover:bg-[#1e293b]'
               }`}
             >
+              <Users className="w-3.5 h-3.5 text-[#38bdf8]" />
               Active Agent Roster ({agents.length})
             </button>
             <button
@@ -255,12 +261,14 @@ export default function AgentFleetView({ currentProfile, onRefresh }) {
               aria-controls="panel-vault"
               tabIndex={activeTab === 'vault' ? 0 : -1}
               onClick={() => setActiveTab('vault')}
-              className={`px-4 py-3 text-xs font-mono font-semibold uppercase tracking-wider transition-all border-b-2 whitespace-nowrap ${
+              style={{ padding: '10px 18px', display: 'inline-flex', alignItems: 'center', gap: '8px' }}
+              className={`text-xs font-mono font-bold uppercase tracking-wider transition-all border whitespace-nowrap cursor-pointer ${
                 activeTab === 'vault'
-                  ? 'border-[var(--accent-500,#749dc4)] text-[var(--accent-400,#8cb2d9)] bg-[var(--surface-secondary,#262b30)]/40'
-                  : 'border-transparent text-[var(--text-secondary,#8b949e)] hover:text-[var(--text-primary,#e6edf3)]'
+                  ? 'border-[#38bdf8] text-[#38bdf8] bg-[#162032]'
+                  : 'border-[#1e293b] text-[#94a3b8] bg-[#111827] hover:text-[#f1f5f9] hover:bg-[#1e293b]'
               }`}
             >
+              <FolderLock className="w-3.5 h-3.5 text-[#38bdf8]" />
               Protected Paths & Secret Vault ({protectedPaths.length})
             </button>
             <button
@@ -270,37 +278,41 @@ export default function AgentFleetView({ currentProfile, onRefresh }) {
               aria-controls="panel-erc8004"
               tabIndex={activeTab === 'erc8004' ? 0 : -1}
               onClick={() => setActiveTab('erc8004')}
-              className={`px-4 py-3 text-xs font-mono font-semibold uppercase tracking-wider transition-all border-b-2 whitespace-nowrap ${
+              style={{ padding: '10px 18px', display: 'inline-flex', alignItems: 'center', gap: '8px' }}
+              className={`text-xs font-mono font-bold uppercase tracking-wider transition-all border whitespace-nowrap cursor-pointer ${
                 activeTab === 'erc8004'
-                  ? 'border-[var(--accent-500,#749dc4)] text-[var(--accent-400,#8cb2d9)] bg-[var(--surface-secondary,#262b30)]/40'
-                  : 'border-transparent text-[var(--text-secondary,#8b949e)] hover:text-[var(--text-primary,#e6edf3)]'
+                  ? 'border-[#38bdf8] text-[#38bdf8] bg-[#162032]'
+                  : 'border-[#1e293b] text-[#94a3b8] bg-[#111827] hover:text-[#f1f5f9] hover:bg-[#1e293b]'
               }`}
             >
+              <Coins className="w-3.5 h-3.5 text-[#38bdf8]" />
               ERC-8004 On-Chain Tokens
             </button>
           </div>
 
-          <div className="flex items-center gap-2 py-2 sm:py-0">
+          <div className="flex items-center gap-3 py-1">
             <div className="relative">
-              <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-secondary,#8b949e)]" />
+              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#64748b]" />
               <input
                 type="text"
-                placeholder="Search agents..."
+                placeholder="Search agents by name, DID, or role..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="pl-8 pr-3 py-1.5 text-xs font-mono bg-[var(--surface-secondary,#14171a)] border border-[var(--border,#262b30)] text-[var(--text-primary,#e6edf3)] focus:border-[var(--accent-500,#749dc4)] focus:outline-none w-44"
+                style={{ paddingLeft: '32px', height: '36px' }}
+                className="pr-3 text-xs font-mono bg-[#111827] border border-[#1e293b] text-[#f1f5f9] focus:border-[#38bdf8] focus:outline-none w-64"
               />
             </div>
             {activeTab === 'roster' && (
               <select
                 value={filterType}
                 onChange={(e) => setFilterType(e.target.value)}
-                className="px-2 py-1.5 text-xs font-mono bg-[var(--surface-secondary,#14171a)] border border-[var(--border,#262b30)] text-[var(--text-primary,#e6edf3)] focus:outline-none"
+                style={{ height: '36px', padding: '0 12px' }}
+                className="text-xs font-mono bg-[#111827] border border-[#1e293b] text-[#f1f5f9] focus:outline-none cursor-pointer"
               >
-                <option value="ALL">All Agents</option>
-                <option value="ACTIVE">Verified Only</option>
-                <option value="SHADOW">Shadow AI</option>
-                <option value="QUARANTINED">Quarantined</option>
+                <option value="ALL">Filter: All Agents</option>
+                <option value="ACTIVE">Filter: Verified Only</option>
+                <option value="SHADOW">Filter: Shadow AI</option>
+                <option value="QUARANTINED">Filter: Quarantined</option>
               </select>
             )}
           </div>
@@ -317,64 +329,68 @@ export default function AgentFleetView({ currentProfile, onRefresh }) {
           >
             <table className="w-full text-left text-xs font-mono border-collapse">
               <thead>
-                <tr className="border-b border-[var(--border,#262b30)] bg-[var(--surface-secondary,#14171a)] text-[var(--text-secondary,#8b949e)] sticky top-0">
-                  <th scope="col" className="p-3 uppercase">Status</th>
-                  <th scope="col" className="p-3 uppercase">Agent Identity & Role</th>
-                  <th scope="col" className="p-3 uppercase">Decentralized ID (DID)</th>
-                  <th scope="col" className="p-3 uppercase">Trust Tier</th>
-                  <th scope="col" className="p-3 uppercase">Active Tools</th>
-                  <th scope="col" className="p-3 uppercase text-right">Quarantine Action</th>
+                <tr className="border-b border-[#1e293b] bg-[#0c121d] text-[#64748b] sticky top-0">
+                  <th scope="col" style={{ padding: '14px 18px' }} className="uppercase font-bold tracking-wider">Status</th>
+                  <th scope="col" style={{ padding: '14px 18px' }} className="uppercase font-bold tracking-wider">Agent Identity & Role</th>
+                  <th scope="col" style={{ padding: '14px 18px' }} className="uppercase font-bold tracking-wider">Decentralized ID (DID)</th>
+                  <th scope="col" style={{ padding: '14px 18px' }} className="uppercase font-bold tracking-wider">Trust Tier</th>
+                  <th scope="col" style={{ padding: '14px 18px' }} className="uppercase font-bold tracking-wider">Active Tools</th>
+                  <th scope="col" style={{ padding: '14px 18px' }} className="uppercase font-bold tracking-wider text-right">Quarantine Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[var(--border,#262b30)]">
+              <tbody className="divide-y divide-[#1e293b]">
                 {filteredAgents.map(agent => (
-                  <tr key={agent.id} className="hover:bg-[var(--surface-secondary,#262b30)]/30 transition-colors">
-                    <td className="p-3">
+                  <tr key={agent.id} className="hover:bg-[#162032]/40 transition-colors">
+                    <td style={{ padding: '16px 18px' }}>
                       {agent.isShadow ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold bg-amber-500/10 text-amber-400 border border-amber-500/30">
-                          <AlertTriangle className="w-3 h-3" />
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-bold bg-amber-500/10 text-amber-400 border border-amber-500/40">
+                          <AlertTriangle className="w-3.5 h-3.5" />
                           SHADOW AI
                         </span>
                       ) : agent.quarantined ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold bg-rose-500/10 text-rose-400 border border-rose-500/30">
-                          <ShieldX className="w-3 h-3" />
-                          QUARANTINE
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-bold bg-rose-500/10 text-rose-400 border border-rose-500/40">
+                          <ShieldX className="w-3.5 h-3.5" />
+                          QUARANTINED
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
-                          <ShieldCheck className="w-3 h-3" />
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/40">
+                          <ShieldCheck className="w-3.5 h-3.5" />
                           ACTIVE
                         </span>
                       )}
                     </td>
-                    <td className="p-3">
-                      <div className="font-semibold text-[var(--text-primary,#e6edf3)]">{agent.name}</div>
-                      <div className="text-[10px] text-[var(--text-secondary,#8b949e)]">{agent.role} • {agent.worktree}</div>
+                    <td style={{ padding: '16px 18px' }}>
+                      <div className="font-bold text-[#f1f5f9] text-sm">{agent.name}</div>
+                      <div className="text-[11px] text-[#94a3b8] mt-0.5">{agent.role} · <span className="text-[#38bdf8] font-mono">{agent.worktree}</span></div>
                     </td>
-                    <td className="p-3 text-[var(--text-secondary,#8b949e)]">
-                      <div className="truncate max-w-xs font-mono">{agent.did}</div>
+                    <td style={{ padding: '16px 18px' }} className="text-[#94a3b8]">
+                      <div className="font-mono text-xs bg-[#080c14] px-2.5 py-1 border border-[#1e293b] inline-block text-[#38bdf8] max-w-sm truncate" title={agent.did}>
+                        {agent.did}
+                      </div>
                     </td>
-                    <td className="p-3">
-                      <span className="px-1.5 py-0.5 text-[10px] border border-[var(--border,#3b434c)] bg-[var(--surface-secondary,#14171a)] text-[var(--text-secondary,#8b949e)]">
+                    <td style={{ padding: '16px 18px' }}>
+                      <span className="px-2 py-1 text-[10px] font-mono font-semibold border border-[#334155] bg-[#111827] text-[#cbd5e1]">
                         {agent.tier}
                       </span>
                     </td>
-                    <td className="p-3">
-                      <div className="flex flex-wrap gap-1 max-w-xs">
+                    <td style={{ padding: '16px 18px' }}>
+                      <div className="flex flex-wrap gap-1.5 max-w-xs">
                         {agent.activeTools.map(t => (
-                          <span key={t} className="px-1.5 py-0.2 text-[9px] bg-[var(--surface-secondary,#14171a)] border border-[var(--border,#262b30)] text-[var(--text-secondary,#8b949e)]">
+                          <span key={t} className="px-2 py-0.5 text-[10px] font-mono bg-[#111827] border border-[#1e293b] text-[#94a3b8]">
                             {t}
                           </span>
                         ))}
                       </div>
                     </td>
-                    <td className="p-3 text-right">
+                    <td style={{ padding: '16px 18px' }} className="text-right">
                       <button
+                        type="button"
                         onClick={() => handleToggleQuarantine(agent.id)}
-                        className={`px-3 py-1 text-[10px] uppercase font-bold border transition-colors ${
+                        style={{ padding: '8px 16px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                        className={`text-xs uppercase font-bold border transition-colors cursor-pointer ${
                           agent.quarantined
-                            ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40 hover:bg-emerald-500/30'
-                            : 'bg-rose-500/20 text-rose-400 border-rose-500/40 hover:bg-rose-500/30'
+                            ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/50 hover:bg-emerald-500/30'
+                            : 'bg-rose-500/20 text-rose-400 border-rose-500/50 hover:bg-rose-500/30'
                         }`}
                       >
                         {agent.quarantined ? 'Release Isolation' : 'Quarantine Agent'}
