@@ -1,3 +1,4 @@
+import { DeviceBridgePill } from "./DeviceBridgePill"
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   Activity,
@@ -77,6 +78,10 @@ export function Dashboard({ connection, logout, onUnauthorized }) {
       if (window.location.pathname.replace(/\/+$/, '') === '/billing') return 'billing'
       const search = window.location.search || ''
       if (search.includes('checkout=')) return 'billing'
+      const hash = (window.location.hash || '').replace(/^#\/?/, '').toLowerCase()
+      if (hash && (NAV.some(([id]) => id === hash) || ['network', 'policies', 'response', 'agents', 'settings', 'scanning', 'graph', 'evidence', 'billing', 'commissioning'].includes(hash))) {
+        return hash
+      }
     } catch {}
     return 'overview'
   })
@@ -235,9 +240,25 @@ export function Dashboard({ connection, logout, onUnauthorized }) {
   const openView = (id) => {
     // a new page starts at its top, as in Cortex; the previous page's scroll position is not its
     if (id !== view) window.scrollTo({ top: 0 })
+    try {
+      window.location.hash = `#${id}`
+    } catch {}
     setView(id)
     setMenu(false)
   }
+
+  useEffect(() => {
+    const handleHashChange = () => {
+      try {
+        const hash = (window.location.hash || '').replace(/^#\/?/, '').toLowerCase()
+        if (hash && (NAV.some(([id]) => id === hash) || ['network', 'policies', 'response', 'agents', 'settings', 'scanning', 'graph', 'evidence', 'billing', 'commissioning'].includes(hash))) {
+          setView(hash)
+        }
+      } catch {}
+    }
+    window.addEventListener('hashchange', handleHashChange)
+    return () => window.removeEventListener('hashchange', handleHashChange)
+  }, [])
 
   return (
     <main className="console theme-command-center">
@@ -342,6 +363,7 @@ export function Dashboard({ connection, logout, onUnauthorized }) {
             <small>{connection.tenant || 'Authenticated tenant'}</small>
           </div>
           <div className="tools">
+            <DeviceBridgePill />
             <label className="shared-agent-picker">
               <span>Namespace</span>
               <select

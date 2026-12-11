@@ -119,6 +119,16 @@ function createLoopbackBridge(cfg) {
         body: JSON.stringify({ enabled }),
       }),
     exportAuditBundle: () => req('/local/audit-export'),
+    enrollCloudTenant: (enrollmentToken) =>
+      req('/local/enroll', {
+        method: 'POST',
+        body: JSON.stringify({ enrollment_token: enrollmentToken }),
+      }),
+    syncCloudGateway: () =>
+      req('/local/cloud/sync', {
+        method: 'POST',
+        body: '{}',
+      }),
   }
 }
 

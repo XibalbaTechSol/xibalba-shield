@@ -1,3 +1,4 @@
+import { DevicePairingModal } from "./DevicePairingModal"
 import React, { useState, useMemo } from 'react';
 import {
   Users,
@@ -17,6 +18,7 @@ import {
   FileCode,
   CheckCircle2,
   Terminal,
+  Laptop,
   Activity
 } from 'lucide-react';
 
@@ -115,7 +117,8 @@ export default function AgentFleetView({ currentProfile, onRefresh }) {
   const [agents, setAgents] = useState(INITIAL_AGENTS);
   const [protectedPaths, setProtectedPaths] = useState(INITIAL_PROTECTED_PATHS);
   const [activeTab, setActiveTab] = useState('roster'); // 'roster' | 'vault' | 'erc8004'
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState('')
+  const [pairingOpen, setPairingOpen] = useState(false);
   const [filterType, setFilterType] = useState('ALL');
 
   const handleToggleQuarantine = (agentId) => {
@@ -167,6 +170,14 @@ export default function AgentFleetView({ currentProfile, onRefresh }) {
         </div>
 
         <div className="flex items-center gap-3">
+          <button
+            onClick={() => setPairingOpen(true)}
+            className="px-3 py-1.5 bg-[var(--surface-secondary,#1e293b)] hover:bg-[var(--border,#334155)] text-sky-400 border border-sky-500/40 text-xs font-mono font-bold flex items-center gap-2 cursor-pointer transition-colors"
+            title="Enroll an edge workstation / desktop agent daemon"
+          >
+            <Laptop className="w-3.5 h-3.5 text-sky-400" />
+            <span>ENROLL DEVICE</span>
+          </button>
           <div className="px-3 py-1.5 bg-rose-500/10 border border-rose-500/30 text-rose-400 text-xs font-mono flex items-center gap-2">
             <ShieldAlert className="w-3.5 h-3.5" />
             <span>1 Shadow AI Isolated</span>
@@ -490,6 +501,7 @@ export default function AgentFleetView({ currentProfile, onRefresh }) {
           </div>
         )}
       </div>
+      <DevicePairingModal isOpen={pairingOpen} onClose={() => setPairingOpen(false)} />
     </div>
   );
 }

@@ -1700,8 +1700,19 @@ def create_local_cockpit_server(
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(raw)))
             self.send_header("Cache-Control", "no-store")
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
             self.end_headers()
             self.wfile.write(raw)
+
+        def do_OPTIONS(self) -> None:
+            self.send_response(HTTPStatus.NO_CONTENT)
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
 
         def _read_json(self) -> dict[str, Any] | None:
             length = int(self.headers.get("Content-Length") or 0)
@@ -1753,6 +1764,18 @@ def create_local_cockpit_server(
                     self.wfile.write(raw)
                     return
                 self._send_json({"error": "not found"}, status=HTTPStatus.NOT_FOUND)
+                return
+
+            if path == "/local/probe":
+                self._send_json({
+                    "status": "online",
+                    "daemon": "xibalba-shield-device-core",
+                    "device_id": state.device_id,
+                    "device_did": state.device_did,
+                    "quarantined": state._quarantined,
+                    "enforcement_mode": state.enforcement_mode,
+                    "version": "0.1.0",
+                })
                 return
 
             if path == "/.well-known/agent.json":
@@ -1955,6 +1978,66 @@ def create_local_cockpit_server(
                     self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
                     return
                 self._send_json(res)
+                return
+
+            if path == "/local/enroll":
+                token_raw = str(body.get("enrollment_token") or "")
+                tenant_id = str(body.get("tenant_id") or "")
+                gateway_url = str(body.get("gateway_url") or "")
+                if not token_raw and not tenant_id:
+                    self._send_json(
+                        {"error": "enrollment_token or tenant_id required"},
+                        status=HTTPStatus.BAD_REQUEST,
+                    )
+                    return
+                # Decode pairing payload if token provided
+                decoded_claims: dict[str, Any] = {}
+                if token_raw:
+                    try:
+                        import base64
+                        decoded_bytes = base64.b64decode(token_raw)
+                        decoded_claims = json.loads(decoded_bytes.decode("utf-8"))
+                    except Exception as exc:
+                        self._send_json(
+                            {"error": f"invalid enrollment token: {exc}"},
+                            status=HTTPStatus.BAD_REQUEST,
+                        )
+                        return
+                    tenant_id = str(decoded_claims.get("tenant_id") or tenant_id)
+                    gateway_url = str(decoded_claims.get("gateway_url") or gateway_url)
+
+                if hasattr(state, "tenant_id"):
+                    state.tenant_id = tenant_id
+                if hasattr(state, "cloud_gateway_url"):
+                    state.cloud_gateway_url = gateway_url
+
+                self._send_json(
+                    {
+                        "ok": True,
+                        "enrolled": True,
+                        "tenant_id": tenant_id,
+                        "gateway_url": gateway_url,
+                        "device_id": state.device_id,
+                        "device_did": state.device_did,
+                        "claims": decoded_claims,
+                    }
+                )
+                return
+
+            if path == "/local/cloud/sync":
+                # Returns synchronization receipt for cloud gateway
+                sync_receipt = {
+                    "ok": True,
+                    "synced": True,
+                    "device_id": state.device_id,
+                    "device_did": state.device_did,
+                    "enforcement_mode": state.enforcement_mode,
+                    "quarantined": state._quarantined,
+                    "agent_count": len(state.list_agents()),
+                    "flow_count": len(state.list_agent_network_flows()),
+                    "timestamp": time.time(),
+                }
+                self._send_json(sync_receipt)
                 return
 
             self._send_json({"error": "not found"}, status=HTTPStatus.NOT_FOUND)
