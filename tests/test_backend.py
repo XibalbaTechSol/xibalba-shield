@@ -1549,3 +1549,38 @@ def test_commissioning_metrics_requires_admin(tmp_path):
     finally:
         server.shutdown()
         store.close()
+
+
+def test_backend_default_operator_account_seeded_for_1_click_dev(tmp_path):
+    server, store, base = _start_backend(tmp_path)
+    try:
+        status, login, token = _request_capture_cookie(
+            f"{base}/api/shield/auth/login",
+            method="POST",
+            token="",
+            body={"email": "operator@xibalba.io", "password": "Password123!"},
+        )
+        assert status == 200
+        assert login["account"]["email"] == "operator@xibalba.io"
+        assert login["account"]["role"] == "tenant_admin"
+        assert login["tenant_id"] == "tenant-a"
+        assert token
+
+        # Verify access with the operator session cookie
+        status, dash = _request(f"{base}/api/shield/dashboard-summary?tenant_id=tenant-a", token=token)
+        assert status == 200
+        assert dash["tenant_id"] == "tenant-a"
+
+        # Verify quick fill dev account
+        status, dev_login, _ = _request_capture_cookie(
+            f"{base}/api/shield/auth/login",
+            method="POST",
+            token="",
+            body={"email": "dev@example.com", "password": "DevPassword123!"},
+        )
+        assert status == 200
+        assert dev_login["account"]["email"] == "dev@example.com"
+    finally:
+        server.shutdown()
+        store.close()
+
