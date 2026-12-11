@@ -14,6 +14,8 @@ import {
   Share2,
 } from 'lucide-react'
 import { KnowledgeGraph } from './KnowledgeGraph'
+import { CloudUplinkPill } from './CloudUplinkPill'
+import { CloudEnrollModal } from './CloudEnrollModal'
 import shieldLogo from './shield-logo.png'
 import { resolveBridge } from './bridge'
 import { EXPORT_LABEL, STATE_LABEL, canResume, formatMs } from './format'
@@ -171,6 +173,7 @@ export function App() {
   const [confirming, setConfirming] = useState(null) // pid awaiting confirmation
   const [busy, setBusy] = useState(null) // pid being resumed
   const [result, setResult] = useState(null) // last resume outcome
+  const [enrollModalOpen, setEnrollModalOpen] = useState(false)
   const tauriResHistoryRef = useRef([])
 
   const [activeTab, setActiveTab] = useState(() => {
@@ -398,8 +401,12 @@ export function App() {
             </div>
             <div className="brand-text">
               <span className="brand-title">Xibalba Shield</span>
-              <span className="brand-sub">Desktop Cockpit</span>
+              <span className="brand-sub">{bridge?.transport === 'tauri' ? 'Desktop Cockpit' : 'Localhost Cockpit'}</span>
             </div>
+          </div>
+          <div className="plane-pill edge" title="Edge Sentinel Plane: Real-time Host EDR & Kernel Enforcement">
+            <span className="pulse-dot" style={{ background: '#38bdf8' }} />
+            <span>EDGE SENTINEL</span>
           </div>
           <div className={`host-status-pill ${isQuarantined ? 'quarantined' : ''}`}>
             <span className="pulse-dot" />
@@ -437,6 +444,12 @@ export function App() {
         </nav>
 
         <div className="sidebar-footer">
+          <CloudUplinkPill
+            deviceInfo={info}
+            bridge={bridge}
+            onSync={refresh}
+            onOpenEnroll={() => setEnrollModalOpen(true)}
+          />
           <div className="footer-meta">
             <span className="footer-meta-label">Endpoint DID</span>
             <button
@@ -874,7 +887,7 @@ export function App() {
 
           {/* VIEW: TOPOLOGY KNOWLEDGE GRAPH */}
           {activeTab === 'graph' && (
-            <KnowledgeGraph />
+            <KnowledgeGraph cloudConsoleUrl={info?.backend_url || 'https://xibalba-shield.onrender.com'} />
           )}
 
           {/* VIEW: TELEMETRY (Silicon & Deep Resource Graphs) */}
@@ -1509,6 +1522,13 @@ export function App() {
           )}
         </main>
       </div>
+
+      <CloudEnrollModal
+        isOpen={enrollModalOpen}
+        onClose={() => setEnrollModalOpen(false)}
+        bridge={bridge}
+        onEnrolled={refresh}
+      />
     </div>
   )
 }

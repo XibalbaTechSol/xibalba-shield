@@ -552,6 +552,31 @@ export function KnowledgeGraphView() {
 
               {/* Remediation & Quick Actions */}
               <div className="drawer-actions">
+                {(selectedNode.type === 'host' || selectedNode.type === 'agent') && (
+                  <a
+                    href={`http://127.0.0.1:8788/#${selectedNode.type === 'host' ? 'graph' : 'agents'}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="secondary-btn"
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 6,
+                      fontSize: 11,
+                      textDecoration: 'none',
+                      color: '#38bdf8',
+                      border: '1px solid #38bdf8',
+                      background: '#091824',
+                      padding: '8px 12px',
+                      marginBottom: 8,
+                    }}
+                    title="Drill down into local Edge Cockpit subgraph"
+                  >
+                    <ExternalLink size={13} />
+                    <span>Drill Down to Edge Cockpit</span>
+                  </a>
+                )}
                 {selectedNode.type === 'agent' && (
                   <button
                     type="button"

@@ -363,6 +363,14 @@ export function Dashboard({ connection, logout, onUnauthorized }) {
             <small>{connection.tenant || 'Authenticated tenant'}</small>
           </div>
           <div className="tools">
+            <div
+              className="plane-badge cloud flex items-center gap-1.5 px-2 py-1 bg-[#162238] border border-[#38bdf8]/40 text-[#38bdf8] font-mono text-[10px] font-bold tracking-wider select-none"
+              title="Cloud Control Plane: Multi-Tenant Fleet Governance, Global OPA Rules, Central SIEM"
+              style={{ borderRadius: 0 }}
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-[#38bdf8] animate-pulse" />
+              <span>CLOUD CONTROL</span>
+            </div>
             <DeviceBridgePill />
             <label className="shared-agent-picker">
               <span>Namespace</span>

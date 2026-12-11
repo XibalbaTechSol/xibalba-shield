@@ -170,6 +170,16 @@ export default function AgentFleetView({ currentProfile, onRefresh }) {
         </div>
 
         <div className="flex items-center gap-3">
+          <a
+            href="http://127.0.0.1:8788/#agents"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="px-3 py-1.5 bg-[#091824] hover:bg-[#0c2233] text-[#38bdf8] border border-[#0284c7] text-xs font-mono font-bold flex items-center gap-2 cursor-pointer transition-colors"
+            title="Open Edge Cockpit Agent Fleet & Tasks (http://127.0.0.1:8788/#agents)"
+          >
+            <ExternalLink className="w-3.5 h-3.5 text-[#38bdf8]" />
+            <span>EDGE COCKPIT</span>
+          </a>
           <button
             onClick={() => setPairingOpen(true)}
             className="px-3 py-1.5 bg-[var(--surface-secondary,#1e293b)] hover:bg-[var(--border,#334155)] text-sky-400 border border-sky-500/40 text-xs font-mono font-bold flex items-center gap-2 cursor-pointer transition-colors"

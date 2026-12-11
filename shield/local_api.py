@@ -1272,6 +1272,10 @@ def _render_cockpit_html(token: str, cloud_url: str) -> bytes:
         <span style="color:#64748b;">·</span>
         <span style="color:#94a3b8;">BREAK-GLASS COCKPIT</span>
       </div>
+      <div class="plane-pill plane-edge" title="Edge Sentinel Plane: Real-time Host EDR &amp; Kernel Enforcement" style="display:inline-flex;align-items:center;gap:6px;padding:4px 8px;font-size:10px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;background:rgba(56,189,248,0.12);border:1px solid rgba(56,189,248,0.4);color:#38bdf8;">
+        <span class="pulse-dot" style="background:#38bdf8;box-shadow:0 0 6px #38bdf8;"></span>
+        <span>EDGE SENTINEL</span>
+      </div>
       <div id="host-pill" class="status-pill">
         <span class="pulse-dot"></span>
         <span id="host-pill-text">HOST ENFORCING</span>
@@ -1279,7 +1283,8 @@ def _render_cockpit_html(token: str, cloud_url: str) -> bytes:
       <div id="did" class="muted" style="margin-left:8px;">Connecting...</div>
     </div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-      <a href="{safe_cloud}" target="_blank" rel="noopener">Shield on Render ↗</a>
+      <button class="btn" onclick="openEnrollModal()">Enroll Cloud</button>
+      <a href="{safe_cloud}" target="_blank" rel="noopener" class="btn" style="border-color:#38bdf8;color:#38bdf8;">Cloud Console ↗</a>
       <button class="btn ok" onclick="exportAudit()">Export Signed Audit</button>
       <button class="btn" onclick="refreshAll()">Refresh</button>
     </div>
@@ -1370,7 +1375,8 @@ def _render_cockpit_html(token: str, cloud_url: str) -> bytes:
     <div class="card" style="grid-column: 1 / -1;">
       <div class="card-header">
         <h2>Topological Knowledge Graph · Agent &amp; Tool Confinement</h2>
-        <div style="display:flex;gap:6px;">
+        <div style="display:flex;gap:8px;align-items:center;">
+          <a href="{safe_cloud}/#graph" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:4px;">Macro Topology ↗</a>
           <span class="badge loopback">5 Agents</span>
           <span class="badge">4 Policies</span>
           <span class="badge public">1 Shadow Proc</span>
@@ -1522,6 +1528,42 @@ def _render_cockpit_html(token: str, cloud_url: str) -> bytes:
       URL.revokeObjectURL(url);
     }}
 
+    function openEnrollModal() {{
+      document.getElementById('enroll-modal').style.display = 'flex';
+      document.getElementById('enroll-token-input').value = '';
+      document.getElementById('enroll-msg').style.display = 'none';
+    }}
+    function closeEnrollModal() {{
+      document.getElementById('enroll-modal').style.display = 'none';
+    }}
+    async function submitEnroll() {{
+      const tokenVal = document.getElementById('enroll-token-input').value.trim();
+      const msg = document.getElementById('enroll-msg');
+      if (!tokenVal) {{
+        msg.style.display = 'block';
+        msg.style.background = 'rgba(239,68,68,0.15)';
+        msg.style.color = '#f87171';
+        msg.textContent = 'Please paste an enrollment token';
+        return;
+      }}
+      const res = await api('/local/enroll', {{
+        method: 'POST',
+        body: JSON.stringify({{ enrollment_token: tokenVal }})
+      }});
+      if (res.enrolled) {{
+        msg.style.display = 'block';
+        msg.style.background = 'rgba(16,185,129,0.15)';
+        msg.style.color = '#34d399';
+        msg.textContent = 'Enrolled successfully to tenant: ' + (res.tenant_id || 'tenant-corp');
+        setTimeout(() => {{ closeEnrollModal(); refreshAll(); }}, 1200);
+      }} else {{
+        msg.style.display = 'block';
+        msg.style.background = 'rgba(239,68,68,0.15)';
+        msg.style.color = '#f87171';
+        msg.textContent = 'Enrollment failed: ' + (res.error || 'Unknown error');
+      }}
+    }}
+
     const KG_NODES = {{
       'rachel': {{ label: 'Nurse Rachel (Clinical OS)', did: 'did:integrity:b812...50346', threat: 'none', policy: 'hipaa_phi_confinement', notes: 'Protected Personal Care Agency OS. Gated by RFC 8785 BCCCommitments.' }},
       'agy': {{ label: 'AGY Antigravity (Operator)', did: 'did:integrity:b1a7...32e39a', threat: 'none', policy: 'mcp_firewall.rego', notes: 'Autonomous Orchestrator. Registered Tier 1 with Oracle.' }},
@@ -1635,6 +1677,22 @@ def _render_cockpit_html(token: str, cloud_url: str) -> bytes:
     refreshAll();
     setInterval(refreshAll, 3000);
   </script>
+
+  <div id="enroll-modal" style="display:none;position:fixed;inset:0;background:rgba(10,14,23,0.85);backdrop-filter:blur(4px);z-index:9999;align-items:center;justify-content:center;padding:20px;">
+    <div style="background:#111827;border:1px solid #38bdf8;max-width:520px;width:100%;padding:20px;box-shadow:0 12px 32px rgba(0,0,0,0.6);">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;border-bottom:1px solid #1e293b;padding-bottom:10px;">
+        <h2 style="font-size:12px;color:#38bdf8;letter-spacing:0.08em;">ENROLL DEVICE WITH CLOUD CONSOLE</h2>
+        <button class="btn" onclick="closeEnrollModal()" style="padding:2px 8px;">✕</button>
+      </div>
+      <p class="muted" style="margin-bottom:12px;font-size:11px;">Paste your Base64 enrollment token from the Cloud Console Device Pairing modal.</p>
+      <textarea id="enroll-token-input" rows="4" style="width:100%;background:#0c121d;border:1px solid #1e293b;color:#f8fafc;padding:10px;font-family:inherit;font-size:11px;resize:vertical;margin-bottom:12px;" placeholder="Paste token here..."></textarea>
+      <div id="enroll-msg" style="display:none;padding:8px;font-size:11px;margin-bottom:12px;"></div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;">
+        <button class="btn" onclick="closeEnrollModal()">Cancel</button>
+        <button class="btn ok" onclick="submitEnroll()">Enroll Device</button>
+      </div>
+    </div>
+  </div>
 </body>
 </html>"""
     return doc.encode("utf-8")
@@ -1748,13 +1806,26 @@ def create_local_cockpit_server(
                 self.wfile.write(raw)
                 return
 
-            if dist_root is not None and path.startswith("/assets/"):
+            if dist_root is not None and not path.startswith("/local/") and path != "/.well-known/agent.json":
                 rel = path.lstrip("/")
                 target = (dist_root / rel).resolve()
-                if dist_root in target.parents and target.is_file():
-                    ctype = "application/javascript; charset=utf-8" if target.suffix == ".js" else (
-                        "text/css; charset=utf-8" if target.suffix == ".css" else "application/octet-stream"
-                    )
+                if (dist_root in target.parents or target == dist_root) and target.is_file():
+                    content_types = {
+                        ".js": "application/javascript; charset=utf-8",
+                        ".mjs": "application/javascript; charset=utf-8",
+                        ".css": "text/css; charset=utf-8",
+                        ".html": "text/html; charset=utf-8",
+                        ".json": "application/json",
+                        ".png": "image/png",
+                        ".jpg": "image/jpeg",
+                        ".jpeg": "image/jpeg",
+                        ".svg": "image/svg+xml",
+                        ".ico": "image/x-icon",
+                        ".woff": "font/woff",
+                        ".woff2": "font/woff2",
+                        ".ttf": "font/ttf",
+                    }
+                    ctype = content_types.get(target.suffix.lower(), "application/octet-stream")
                     raw = target.read_bytes()
                     self.send_response(HTTPStatus.OK)
                     self.send_header("Content-Type", ctype)
@@ -1834,7 +1905,7 @@ def create_local_cockpit_server(
             if path == "/local/resources":
                 self._send_json(state.resources_snapshot())
                 return
-            if path == "/local/audit-export":
+            if path in ("/local/audit-export", "/local/audit/export"):
                 signed_bundle = state.export_signed_audit_bundle()
                 raw = json.dumps(signed_bundle, sort_keys=True, indent=2).encode("utf-8")
                 self.send_response(HTTPStatus.OK)
