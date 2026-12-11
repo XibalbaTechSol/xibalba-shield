@@ -243,7 +243,7 @@ export function Dashboard({ connection, logout, onUnauthorized }) {
     <main className="console theme-command-center">
       <aside className={`side${menu ? ' open' : ''}${navCollapsed ? ' collapsed' : ''}`} aria-label="Console navigation">
         <header>
-          <Brand />
+          <Brand asLink={true} href="https://xibalba-shield.onrender.com" />
           <button
             type="button"
             className="nav-collapse-btn"
@@ -328,7 +328,7 @@ export function Dashboard({ connection, logout, onUnauthorized }) {
             <Menu aria-hidden="true" />
           </button>
           <div className="command-brand">
-            <Brand />
+            <Brand asLink={true} href="https://xibalba-shield.onrender.com" />
           </div>
           <div className="top-title">
             <h1>{VIEW_LABELS[view] || 'Shield console'}</h1>
@@ -385,6 +385,15 @@ export function Dashboard({ connection, logout, onUnauthorized }) {
                 ? 'Connecting'
                 : 'Disconnected'}
             </span>
+            <a
+              href="https://xibalba-shield.onrender.com"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="render-link-btn"
+              title="Open Shield on Render (Production)"
+            >
+              Shield on Render ↗
+            </a>
             <button
               type="button"
               className="audit-packet-button"
