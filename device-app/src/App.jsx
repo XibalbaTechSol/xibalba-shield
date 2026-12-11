@@ -17,13 +17,36 @@ import { EXPORT_LABEL, STATE_LABEL, canResume, formatMs } from './format'
 
 const POLL_MS = 5000
 
+// Catmull-Rom or Monotone cubic spline path generator for smooth aerospace SVG curves
+function createSmoothPath(points) {
+  if (points.length === 0) return ''
+  if (points.length === 1) return `M ${points[0][0]},${points[0][1]}`
+  if (points.length === 2) return `M ${points[0][0]},${points[0][1]} L ${points[1][0]},${points[1][1]}`
+
+  let d = `M ${points[0][0]},${points[0][1]}`
+  for (let i = 0; i < points.length - 1; i++) {
+    const p0 = i > 0 ? points[i - 1] : points[i]
+    const p1 = points[i]
+    const p2 = points[i + 1]
+    const p3 = i < points.length - 2 ? points[i + 2] : p2
+
+    const cp1x = p1[0] + (p2[0] - p0[0]) / 6
+    const cp1y = p1[1] + (p2[1] - p0[1]) / 6
+    const cp2x = p2[0] - (p3[0] - p1[0]) / 6
+    const cp2y = p2[1] - (p3[1] - p1[1]) / 6
+
+    d += ` C ${cp1x.toFixed(1)},${cp1y.toFixed(1)} ${cp2x.toFixed(1)},${cp2y.toFixed(1)} ${p2[0].toFixed(1)},${p2[1].toFixed(1)}`
+  }
+  return d
+}
+
 function ActivityGraph({ title, eyebrow, buckets, series, maxOverride = null, unit = '', badgeText = '', id = 'graph' }) {
   const width = 520
-  const height = 140
-  const padL = 44
-  const padR = 12
-  const padT = 12
-  const padB = 24
+  const height = 150
+  const padL = 46
+  const padR = 14
+  const padT = 16
+  const padB = 28
   const plotW = width - padL - padR
   const plotH = height - padT - padB
   const maxVal = maxOverride ?? Math.max(
@@ -38,7 +61,7 @@ function ActivityGraph({ title, eyebrow, buckets, series, maxOverride = null, un
   }
 
   return (
-    <div className="frame">
+    <div className="frame telemetry-frame">
       <div className="card-header">
         <div>
           <p className="eyebrow">{eyebrow}</p>
@@ -57,7 +80,7 @@ function ActivityGraph({ title, eyebrow, buckets, series, maxOverride = null, un
         </div>
       </div>
       {badgeText && series.length > 1 && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginTop: 4 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginTop: -4, marginBottom: 8 }}>
           {series.map((s) => (
             <span key={s.key} className="mono" style={{ fontSize: 11, color: s.color }}>
               ■ {s.label}
@@ -65,12 +88,12 @@ function ActivityGraph({ title, eyebrow, buckets, series, maxOverride = null, un
           ))}
         </div>
       )}
-      <svg viewBox={`0 0 ${width} ${height}`} style={{ width: '100%', height: 150, display: 'block', marginTop: 8 }}>
+      <svg viewBox={`0 0 ${width} ${height}`} style={{ width: '100%', height: 160, display: 'block', overflow: 'visible' }}>
         <defs>
           {series.map((s) => (
             <linearGradient key={s.key} id={`grad-${id}-${s.key}`} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={s.color} stopOpacity="0.25" />
-              <stop offset="100%" stopColor={s.color} stopOpacity="0.02" />
+              <stop offset="0%" stopColor={s.color} stopOpacity="0.22" />
+              <stop offset="100%" stopColor={s.color} stopOpacity="0.01" />
             </linearGradient>
           ))}
         </defs>
@@ -78,31 +101,32 @@ function ActivityGraph({ title, eyebrow, buckets, series, maxOverride = null, un
           const y = padT + plotH * (1 - f)
           return (
             <g key={f}>
-              <line x1={padL} y1={y} x2={width - padR} y2={y} stroke="#1e293b" strokeWidth="1" strokeDasharray={f === 0.5 ? '2,3' : 'none'} />
-              <text x={padL - 6} y={y + 3} textAnchor="end" fill="#64748b" fontSize="9" fontFamily="monospace">
+              <line x1={padL} y1={y} x2={width - padR} y2={y} stroke="#1e293b" strokeWidth="1" strokeDasharray={f === 0.5 ? '3,3' : 'none'} />
+              <text x={padL - 8} y={y + 3.5} textAnchor="end" fill="#64748b" fontSize="10" fontFamily="monospace">
                 {formatTick(maxVal * f)}
               </text>
             </g>
           )
         })}
         {series.map((s) => {
-          const pts = buckets.map((b, i) => {
+          const rawPts = buckets.map((b, i) => {
             const x = padL + i * stepX
             const ratio = Math.min(1, Math.max(0, Number(b[s.key] || 0) / maxVal))
             const y = padT + plotH * (1 - ratio)
-            return `${x.toFixed(1)},${y.toFixed(1)}`
+            return [x, y]
           })
-          const areaPts = `${padL},${padT + plotH} ${pts.join(' ')} ${(padL + (buckets.length - 1) * stepX).toFixed(1)},${padT + plotH}`
+          const smoothPath = createSmoothPath(rawPts)
+          const lastX = padL + (buckets.length - 1) * stepX
+          const baseY = padT + plotH
+          const areaD = `${smoothPath} L ${lastX.toFixed(1)},${baseY.toFixed(1)} L ${padL},${baseY.toFixed(1)} Z`
+
           return (
             <g key={s.key}>
-              <polygon points={areaPts} fill={`url(#grad-${id}-${s.key})`} />
-              <polyline fill="none" stroke={s.color} strokeWidth="2" points={pts.join(' ')} />
-              {buckets.map((b, i) => {
-                const x = padL + i * stepX
-                const ratio = Math.min(1, Math.max(0, Number(b[s.key] || 0) / maxVal))
-                const y = padT + plotH * (1 - ratio)
-                return <rect key={i} x={x - 2} y={y - 2} width="4" height="4" fill={s.color} />
-              })}
+              <path d={areaD} fill={`url(#grad-${id}-${s.key})`} />
+              <path d={smoothPath} fill="none" stroke={s.color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+              {rawPts.map(([x, y], i) => (
+                <rect key={i} x={x - 2} y={y - 2} width="4" height="4" fill={s.color} />
+              ))}
             </g>
           )
         })}
@@ -111,10 +135,10 @@ function ActivityGraph({ title, eyebrow, buckets, series, maxOverride = null, un
             <text
               key={b.label + i}
               x={padL + i * stepX}
-              y={height - 6}
+              y={height - 8}
               textAnchor="middle"
               fill="#64748b"
-              fontSize="9"
+              fontSize="10"
               fontFamily="monospace"
             >
               {b.label}
@@ -411,9 +435,19 @@ export function App() {
         <div className="sidebar-footer">
           <div className="footer-meta">
             <span className="footer-meta-label">Endpoint DID</span>
-            <span className="footer-meta-val" title={info?.agent_did || 'local-host'}>
-              {info?.agent_did ? `${info.agent_did.slice(0, 24)}…` : 'did:integrity:local'}
-            </span>
+            <button
+              type="button"
+              className="mono footer-did-button"
+              title={info?.agent_did || 'local-host'}
+              onClick={() => {
+                if (info?.agent_did) {
+                  navigator.clipboard?.writeText(info.agent_did)
+                }
+              }}
+            >
+              <span>{info?.agent_did ? `${info.agent_did.slice(0, 22)}…` : 'did:integrity:local'}</span>
+              <span className="did-copy-hint">COPY</span>
+            </button>
           </div>
           <div className="footer-meta">
             <span className="footer-meta-label">Protection Mode</span>
@@ -494,8 +528,10 @@ export function App() {
                       <span className="badge accent">{info.device_role || 'hybrid_real'}</span>
                       <span className="badge success">0600 POSIX Bound</span>
                     </div>
-                    <div>
-                      <span className="mono sub">Device ID: {info.device_id || 'unconfigured'}</span>
+                    <div className="identity-extra-meta">
+                      <span className="badge subtle">
+                        TENANT: {info.tenant_id || 'local-sovereign'}
+                      </span>
                     </div>
                   </div>
                   <div className="identity-grid">
@@ -508,8 +544,8 @@ export function App() {
                       <span className="mono field-value">{info.key_path || '~/.shield/did/private_key.pem'} (Strictly Local)</span>
                     </div>
                     <div className="identity-field">
-                      <span className="field-label">Organization Tenant</span>
-                      <span className="mono field-value">{info.tenant_id || 'Unassigned'}</span>
+                      <span className="field-label">Device Identifier</span>
+                      <span className="mono field-value">{info.device_id || 'unconfigured'}</span>
                     </div>
                   </div>
                 </section>
@@ -717,8 +753,24 @@ export function App() {
 
               {/* Frozen Processes Triage */}
               <section className="frame" aria-labelledby="frozen-title">
-                <h2 id="frozen-title">Frozen processes</h2>
-                {overview && frozen.length === 0 && <p className="empty">No open freezes.</p>}
+                <div className="card-header">
+                  <div>
+                    <p className="eyebrow">PROCESS CONFINEMENT (SIGSTOP)</p>
+                    <h2 id="frozen-title">Frozen Processes</h2>
+                  </div>
+                  <span className={`badge ${frozen.length > 0 ? 'warning' : 'success'}`}>
+                    {frozen.length === 0 ? 'Clean State' : `${frozen.length} Intercepted`}
+                  </span>
+                </div>
+                {overview && frozen.length === 0 && (
+                  <div className="empty-state-box">
+                    <Shield size={22} className="empty-icon-shield" />
+                    <div className="empty-state-text">
+                      <span className="empty-title">All Host Processes Unconstrained</span>
+                      <span className="empty-sub">JEV eBPF kernel monitors are active. Zero anomalous syscalls or freezes detected.</span>
+                    </div>
+                  </div>
+                )}
                 {frozen.length > 0 && (
                   <table>
                     <thead>
@@ -765,8 +817,24 @@ export function App() {
 
               {/* Recent Decisions */}
               <section className="frame" aria-labelledby="decisions-title">
-                <h2 id="decisions-title">Recent decisions</h2>
-                {overview && overview.recent_decisions.length === 0 && <p className="empty">No decisions recorded yet.</p>}
+                <div className="card-header">
+                  <div>
+                    <p className="eyebrow">CRYPTOGRAPHIC PROVENANCE LEDGER</p>
+                    <h2 id="decisions-title">Recent Decisions</h2>
+                  </div>
+                  <span className="badge accent">
+                    {overview?.recent_decisions?.length || 0} Recorded
+                  </span>
+                </div>
+                {overview && overview.recent_decisions.length === 0 && (
+                  <div className="empty-state-box">
+                    <FileText size={22} className="empty-icon-shield" />
+                    <div className="empty-state-text">
+                      <span className="empty-title">Audit Ledger Clean</span>
+                      <span className="empty-sub">No recent enforcement verdicts or violations recorded in local telemetry ring buffer.</span>
+                    </div>
+                  </div>
+                )}
                 {overview && overview.recent_decisions.length > 0 && (
                   <table>
                     <thead>

@@ -1114,8 +1114,13 @@ def _render_cockpit_html(token: str, cloud_url: str) -> bytes:
     .kpi-card {{
       background: #111827;
       border: 1px solid #1e293b;
+      border-top: 2px solid rgba(56, 189, 248, 0.2);
       padding: 12px 14px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.25);
     }}
+    .kpi-card.warn {{ border-top-color: #f59e0b; }}
+    .kpi-card.danger {{ border-top-color: #ef4444; }}
+    .kpi-card.safe {{ border-top-color: #10b981; }}
     .kpi-label {{
       font-size: 10px;
       font-weight: 700;
@@ -1141,8 +1146,10 @@ def _render_cockpit_html(token: str, cloud_url: str) -> bytes:
     .card {{
       background: #111827;
       border: 1px solid #1e293b;
+      border-top: 2px solid #38bdf8;
       padding: 18px;
       min-width: 0;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.2);
     }}
     .card-header {{
       display: flex;
@@ -1449,9 +1456,12 @@ def _render_cockpit_html(token: str, cloud_url: str) -> bytes:
       ).join('') : '<div class="muted">No active agent runtimes detected</div>';
 
       // Ports
-      document.getElementById('ports-body').innerHTML = ports.length ? ports.slice(0, 8).map(p =>
-        '<div class="row"><div><span>Port ' + p.port + '/' + p.proto + '</span> <span class="badge ' + (p.exposure === 'public' ? 'public' : 'loopback') + '">' + p.exposure + '</span></div><button class="btn danger" onclick="blockPort(' + p.port + ',\\'' + p.proto + '\\')">Block</button></div>'
-      ).join('') : '<div class="muted">No exposed TCP ports</div>';
+      document.getElementById('ports-body').innerHTML = ports.length ? ports.slice(0, 8).map(p => {{
+        const proto = p.protocol || p.proto || 'TCP';
+        const proc = p.process_name ? ' · ' + p.process_name : '';
+        const isExp = p.exposure === 'LAN_EXPOSED' || p.exposure === 'public';
+        return '<div class="row"><div><span>Port ' + p.port + '/' + proto + '</span> <span class="badge ' + (isExp ? 'public' : 'loopback') + '">' + p.exposure + '</span><span class="muted">' + proc + '</span></div><button class="btn danger" onclick="blockPort(' + p.port + ',\\'' + proto + '\\')">Block</button></div>';
+      }}).join('') : '<div class="muted">No exposed TCP ports</div>';
 
       // Vault
       const paths = vt.protected_paths || [];
