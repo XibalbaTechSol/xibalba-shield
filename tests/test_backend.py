@@ -1571,6 +1571,11 @@ def test_backend_default_operator_account_seeded_for_1_click_dev(tmp_path):
         assert status == 200
         assert dash["tenant_id"] == "tenant-a"
 
+        # Verify tenant auto-resolution fallback when query param is omitted
+        status_no_query, dash_no_query = _request(f"{base}/api/shield/dashboard-summary", token=token)
+        assert status_no_query == 200
+        assert dash_no_query["tenant_id"] == "tenant-a"
+
         # Verify quick fill dev account
         status, dev_login, _ = _request_capture_cookie(
             f"{base}/api/shield/auth/login",
@@ -1580,6 +1585,32 @@ def test_backend_default_operator_account_seeded_for_1_click_dev(tmp_path):
         )
         assert status == 200
         assert dev_login["account"]["email"] == "dev@example.com"
+    finally:
+        server.shutdown()
+        store.close()
+
+
+def test_production_health_probes_and_head_requests(tmp_path):
+    server, store, base = _start_backend(tmp_path)
+    try:
+        for path in ("/healthz", "/health", "/api/health", "/api/shield/health"):
+            status, payload = _request(f"{base}{path}")
+            assert status == 200
+            assert payload["ok"] is True
+            assert payload["status"] == "healthy"
+            assert payload["service"] == "xibalba-shield-backend"
+
+            # Test HEAD request
+            req = urllib.request.Request(f"{base}{path}", method="HEAD")
+            with urllib.request.urlopen(req, timeout=5) as res:
+                assert res.status == 200
+                assert res.read() == b""
+
+        # Test tenant admin token fallback without query parameter
+        tenant_token = store.mint_tenant_admin_token(tenant_id="tenant-pro")
+        status, dash = _request(f"{base}/api/shield/dashboard-summary", token=tenant_token)
+        assert status == 200
+        assert dash["tenant_id"] == "tenant-pro"
     finally:
         server.shutdown()
         store.close()
