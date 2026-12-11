@@ -1,3 +1,9 @@
+import { 
+  AISScoreTrajectory, 
+  ClosedLoopControlHUD, 
+  ThreatSpectrumDistribution, 
+  SystemKernelLatencyRadar 
+} from "./CommandVisuals"
 import { useEffect, useState, useMemo } from 'react'
 import {
   Activity,
@@ -536,6 +542,22 @@ export function Overview({ data, protectedCount, openView, preview: _preview = f
           </button>
         </section>
       )}
+
+      {/* ── Autonomous Integrity Score (AIS) & Control Barrier Visuals ──── */}
+      <section style={{ marginBottom: 16 }}>
+        <AISScoreTrajectory liveScore={0.984} />
+      </section>
+
+      {/* ── Vector Control HUD: y = Cx + v & Kalman/Barrier State ───────── */}
+      <section style={{ marginBottom: 16 }}>
+        <ClosedLoopControlHUD />
+      </section>
+
+      {/* ── Containment Spectrum & Sub-Millisecond Kernel Latency Radar ─────── */}
+      <section className="grid-2" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(360px, 1fr))", gap: 16, marginBottom: 16 }}>
+        <ThreatSpectrumDistribution />
+        <SystemKernelLatencyRadar />
+      </section>
 
       {/* ── Preserved Cloud Quick Launch Modules ───────────────────────────── */}
       <section className="grid-3" style={{ marginBottom: 16 }}>

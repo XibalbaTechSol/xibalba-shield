@@ -177,7 +177,7 @@ export default function ResponseCenterView({ currentProfile, onRefresh }) {
       <div className="bg-[var(--surface-primary,#1b1f23)] border border-[var(--border,#262b30)]">
         {/* Tabs Strip */}
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between border-b border-[var(--border,#262b30)] px-6 pt-2 bg-[var(--surface-secondary,#14171a)]">
-          <div role="tablist" aria-label="Response Tabs" className="flex overflow-x-auto gap-3">
+          <div role="tablist" aria-label="Response Tabs" className="shield-tablist">
             <button
               role="tab"
               id="tab-frozen"
@@ -185,12 +185,7 @@ export default function ResponseCenterView({ currentProfile, onRefresh }) {
               aria-controls="panel-frozen"
               tabIndex={activeTab === 'frozen' ? 0 : -1}
               onClick={() => setActiveTab('frozen')}
-              style={{ padding: '12px 20px' }}
-              className={`text-xs font-mono font-bold uppercase tracking-wider transition-all border-b-2 whitespace-nowrap flex items-center gap-2 ${
-                activeTab === 'frozen'
-                  ? 'border-rose-500 text-rose-400 bg-[var(--surface-primary,#1b1f23)] shadow-sm'
-                  : 'border-transparent text-[var(--text-secondary,#8b949e)] hover:text-[var(--text-primary,#e6edf3)] hover:bg-[var(--surface-primary,#1b1f23)]/50'
-              }`}
+              className={`shield-tab ${activeTab === "frozen" ? "active-danger danger-tab" : ""}`}
             >
               <Pause className="w-3.5 h-3.5 text-rose-400" />
               <span>Frozen Kernel Processes ({frozenProcesses.length})</span>
@@ -202,12 +197,7 @@ export default function ResponseCenterView({ currentProfile, onRefresh }) {
               aria-controls="panel-hitl"
               tabIndex={activeTab === 'hitl' ? 0 : -1}
               onClick={() => setActiveTab('hitl')}
-              style={{ padding: '12px 20px' }}
-              className={`text-xs font-mono font-bold uppercase tracking-wider transition-all border-b-2 whitespace-nowrap flex items-center gap-2 ${
-                activeTab === 'hitl'
-                  ? 'border-[var(--accent-500,#749dc4)] text-[var(--accent-400,#8cb2d9)] bg-[var(--surface-primary,#1b1f23)] shadow-sm'
-                  : 'border-transparent text-[var(--text-secondary,#8b949e)] hover:text-[var(--text-primary,#e6edf3)] hover:bg-[var(--surface-primary,#1b1f23)]/50'
-              }`}
+              className={`shield-tab ${activeTab === "hitl" ? "active" : ""}`}
             >
               <Clock className="w-3.5 h-3.5 text-[var(--accent-400,#8cb2d9)]" />
               <span>HITL Approval Queue ({hitlTasks.length})</span>
@@ -219,12 +209,7 @@ export default function ResponseCenterView({ currentProfile, onRefresh }) {
               aria-controls="panel-killswitch"
               tabIndex={activeTab === 'killswitch' ? 0 : -1}
               onClick={() => setActiveTab('killswitch')}
-              style={{ padding: '12px 20px' }}
-              className={`text-xs font-mono font-bold uppercase tracking-wider transition-all border-b-2 whitespace-nowrap flex items-center gap-2 ${
-                activeTab === 'killswitch'
-                  ? 'border-rose-500 text-rose-400 bg-[var(--surface-primary,#1b1f23)] shadow-sm'
-                  : 'border-transparent text-[var(--text-secondary,#8b949e)] hover:text-[var(--text-primary,#e6edf3)] hover:bg-[var(--surface-primary,#1b1f23)]/50'
-              }`}
+              className={`shield-tab ${activeTab === "killswitch" ? "active-danger danger-tab" : ""}`}
             >
               <AlertOctagon className="w-3.5 h-3.5 text-rose-400" />
               <span>Emergency Kill Switches</span>
