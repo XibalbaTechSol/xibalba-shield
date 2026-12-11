@@ -643,7 +643,6 @@ class ShieldStore:
         # Backfill membership rows for accounts created before the membership table existed.
         self._conn.execute("INSERT OR IGNORE INTO account_tenant_memberships(account_id,tenant_id,role,created_at) SELECT account_id,tenant_id,role,created_at FROM accounts")
         self._conn.commit()
-        self.ensure_default_accounts()
 
     def ensure_default_accounts(self, for_email: str | None = None) -> None:
         """Seed or update built-in development / operator accounts for 1-click console launch."""

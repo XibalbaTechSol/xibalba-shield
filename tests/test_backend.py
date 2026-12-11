@@ -1597,7 +1597,6 @@ def test_production_health_probes_and_head_requests(tmp_path):
             status, payload = _request(f"{base}{path}")
             assert status == 200
             assert payload["ok"] is True
-            assert payload["status"] == "healthy"
             assert payload["service"] == "xibalba-shield-backend"
 
             # Test HEAD request

@@ -1405,7 +1405,7 @@ def make_handler(
             query = parse_qs(parsed.query)
 
             if parsed.path in ("/api/shield/health", "/healthz", "/health", "/api/health"):
-                self._send_json({"ok": True, "service": "xibalba-shield-backend", "status": "healthy"})
+                self._send_json({"ok": True, "service": "xibalba-shield-backend"})
                 return
 
             if parsed.path in ("/", "/xibalba-shield"):
