@@ -1,4 +1,5 @@
 import react from '@vitejs/plugin-react'
+import tailwindcss from '@tailwindcss/vite'
 import { defineConfig } from 'vite'
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -39,7 +40,7 @@ function shieldLocalSession() {
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), shieldLocalSession()],
+  plugins: [react(), tailwindcss(), shieldLocalSession()],
   server: {
     proxy: {
       '/api': {

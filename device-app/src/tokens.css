@@ -1,22 +1,40 @@
-/* Xibalba Console design tokens (dark only), from the design system's tokens.json:
-   graphite ground, border-led, square. Shield's product accent is the cool one. */
+/* Xibalba Shield Device App — Industry Blue Steel Dark Theme
+   High-density cyber-minimalism, zero-radius geometry, aerospace blue-slate palette */
 :root {
-  --ground: #14171a;
-  --elevated: #262b30;
-  --hairline: rgba(255, 255, 255, 0.14);
-  --hairline-strong: rgba(255, 255, 255, 0.35);
-  --hairline-faint: rgba(255, 255, 255, 0.08);
-  --frame-line: rgba(92, 100, 106, 0.28);
-  --ink: #eef0f1;
-  --ink-muted: #b7bcc1;
-  --ink-dim: #9aa1a8;
-  --ink-on-accent: #102027;
-  --shield-accent: #9fc3df;
-  --shield-accent-hover: #cfe4f3;
-  --status-review: #d7aa6c;
-  --status-conflict: #d88383;
-  --font-condensed: "Barlow Condensed", "Arial Narrow", system-ui, sans-serif;
+  --ground: #0a0e17;
+  --steel-sidebar: #0c121d;
+  --elevated: #111827;
+  --elevated-2: #162032;
+  --elevated-hover: #1c283f;
+  --elevated-active: #1e293b;
+  --steel-border: #1e293b;
+  
+  --hairline: rgba(148, 163, 184, 0.18);
+  --hairline-strong: rgba(148, 163, 184, 0.36);
+  --hairline-faint: rgba(148, 163, 184, 0.08);
+  --frame-line: rgba(56, 189, 248, 0.22);
+  --frame-line-subtle: #1e293b;
+  
+  --ink: #f1f5f9;
+  --ink-muted: #94a3b8;
+  --ink-dim: #64748b;
+  --ink-on-accent: #04121e;
+  
+  --shield-accent: #38bdf8;
+  --shield-accent-hover: #7dd3fc;
+  --shield-accent-glow: rgba(56, 189, 248, 0.15);
+  --shield-accent-subtle: rgba(56, 189, 248, 0.08);
+  
+  --status-safe: #10b981;
+  --status-review: #f59e0b;
+  --status-conflict: #ef4444;
+  --accent-cyan: #06b6d4;
+  --accent-violet: #818cf8;
+  --accent-emerald: #10b981;
+  
+  --font-condensed: "Barlow Condensed", "Arial Narrow", system-ui, -apple-system, sans-serif;
   --font-body: "Barlow", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  
   color-scheme: dark;
 }

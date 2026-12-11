@@ -429,6 +429,9 @@ export function Dashboard({ connection, logout, onUnauthorized }) {
               openView={openView}
               timeRange={timeRange}
               preview={status.state !== 'live'}
+              api={api}
+              connection={connection}
+              refresh={refresh}
             />
           ) : (
               <ResourceView

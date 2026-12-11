@@ -1,10 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  LayoutDashboard,
+  Activity,
+  Bot,
+  Wifi,
+  Lock,
+  Cpu,
+  FileText,
+  Shield,
+  RefreshCw,
+  Download,
+  Radio,
+} from 'lucide-react'
 import { resolveBridge } from './bridge'
 import { EXPORT_LABEL, STATE_LABEL, canResume, formatMs } from './format'
 
 const POLL_MS = 5000
 
-function ActivityGraph({ title, eyebrow, buckets, series, maxOverride = null, unit = '', badgeText = '' }) {
+function ActivityGraph({ title, eyebrow, buckets, series, maxOverride = null, unit = '', badgeText = '', id = 'graph' }) {
   const width = 520
   const height = 140
   const padL = 44
@@ -53,11 +66,19 @@ function ActivityGraph({ title, eyebrow, buckets, series, maxOverride = null, un
         </div>
       )}
       <svg viewBox={`0 0 ${width} ${height}`} style={{ width: '100%', height: 150, display: 'block', marginTop: 8 }}>
+        <defs>
+          {series.map((s) => (
+            <linearGradient key={s.key} id={`grad-${id}-${s.key}`} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={s.color} stopOpacity="0.25" />
+              <stop offset="100%" stopColor={s.color} stopOpacity="0.02" />
+            </linearGradient>
+          ))}
+        </defs>
         {[0, 0.5, 1].map((f) => {
           const y = padT + plotH * (1 - f)
           return (
             <g key={f}>
-              <line x1={padL} y1={y} x2={width - padR} y2={y} stroke="#1e293b" strokeWidth="1" />
+              <line x1={padL} y1={y} x2={width - padR} y2={y} stroke="#1e293b" strokeWidth="1" strokeDasharray={f === 0.5 ? '2,3' : 'none'} />
               <text x={padL - 6} y={y + 3} textAnchor="end" fill="#64748b" fontSize="9" fontFamily="monospace">
                 {formatTick(maxVal * f)}
               </text>
@@ -74,7 +95,7 @@ function ActivityGraph({ title, eyebrow, buckets, series, maxOverride = null, un
           const areaPts = `${padL},${padT + plotH} ${pts.join(' ')} ${(padL + (buckets.length - 1) * stepX).toFixed(1)},${padT + plotH}`
           return (
             <g key={s.key}>
-              <polygon points={areaPts} fill={s.color} fillOpacity="0.12" />
+              <polygon points={areaPts} fill={`url(#grad-${id}-${s.key})`} />
               <polyline fill="none" stroke={s.color} strokeWidth="2" points={pts.join(' ')} />
               {buckets.map((b, i) => {
                 const x = padL + i * stepX
@@ -105,8 +126,17 @@ function ActivityGraph({ title, eyebrow, buckets, series, maxOverride = null, un
   )
 }
 
+const NAV_ITEMS = [
+  { id: 'dashboard', label: 'Command Center', icon: LayoutDashboard },
+  { id: 'telemetry', label: 'Live Telemetry', icon: Activity },
+  { id: 'agents', label: 'Agent Fleet & Tasks', icon: Bot },
+  { id: 'network', label: 'Network Sentinel', icon: Wifi },
+  { id: 'vault', label: 'Sentry Vault', icon: Lock },
+  { id: 'posture', label: 'Hardware Posture', icon: Cpu },
+  { id: 'audit', label: 'Audit SIEM', icon: FileText },
+]
+
 export function App() {
-  // Resolved once: whether we are inside the device app does not change while it runs.
   const bridge = useRef(resolveBridge()).current
   const [overview, setOverview] = useState(null)
   const [error, setError] = useState('')
@@ -114,6 +144,23 @@ export function App() {
   const [busy, setBusy] = useState(null) // pid being resumed
   const [result, setResult] = useState(null) // last resume outcome
   const tauriResHistoryRef = useRef([])
+
+  const [activeTab, setActiveTab] = useState(() => {
+    try {
+      const h = (window.location.hash || '').replace(/^#/, '')
+      if (['dashboard', 'telemetry', 'agents', 'network', 'vault', 'posture', 'audit'].includes(h)) {
+        return h
+      }
+    } catch {}
+    return 'dashboard'
+  })
+
+  const handleTabChange = (tabId) => {
+    setActiveTab(tabId)
+    try {
+      window.location.hash = `#${tabId}`
+    } catch {}
+  }
 
   const refresh = useCallback(async () => {
     if (!bridge) return
@@ -143,7 +190,6 @@ export function App() {
   useEffect(() => {
     if (!bridge) return undefined
     window.scrollTo(0, 0)
-    // Initial load and polling share one path; the first tick is scheduled, not synchronous.
     const first = setTimeout(refresh, 0)
     const timer = setInterval(refresh, POLL_MS)
     return () => { clearTimeout(first); clearInterval(timer) }
@@ -308,822 +354,1080 @@ export function App() {
   const frozen = overview?.frozen || []
   const confirmed = frozen.filter((f) => f.state === 'stopped').length
   const info = overview?.device_info
+  const maliciousCount = overview?.malicious_tasks?.length || 0
+  const listeningCount = overview?.ports_monitor?.listening_count || 0
+  const scrubbedCount = overview?.vault?.total_redactions || 0
+  const isQuarantined = overview?.protection?.device_quarantined || false
 
   return (
-    <main className="device">
-      <header className="device-header">
-        <div>
-          <p className="eyebrow">XIBALBA SHIELD · ENDPOINT CONFINEMENT</p>
-          <h1>{overview ? (confirmed === 0 ? 'Nothing frozen' : `${confirmed} frozen`) : 'Reading device state…'}</h1>
-          <p className="sub">
-            Counted only where the operating system shows the process stopped, not where a log says it was.
-          </p>
+    <div className="app-shell">
+      {/* Industry Blue Steel Navigation Sidebar */}
+      <aside className="device-sidebar" aria-label="Shield Navigation">
+        <div className="sidebar-header">
+          <div className="brand-row">
+            <div className="brand-icon">
+              <Shield size={18} />
+            </div>
+            <div className="brand-text">
+              <span className="brand-title">Xibalba Shield</span>
+              <span className="brand-sub">Desktop Cockpit</span>
+            </div>
+          </div>
+          <div className={`host-status-pill ${isQuarantined ? 'quarantined' : ''}`}>
+            <span className="pulse-dot" />
+            <span>{isQuarantined ? 'HOST QUARANTINED' : 'HOST ENFORCING'}</span>
+          </div>
         </div>
-        <div className="header-actions">
-          {info?.backend_url && (
-            <a className="badge success" href={info.backend_url} target="_blank" rel="noopener noreferrer">
-              Control Plane: Paired ↗
-            </a>
-          )}
-          {bridge?.exportAuditBundle && (
-            <button type="button" className="secondary" onClick={downloadAuditBundle}>Export Signed Audit</button>
-          )}
-          <button type="button" className="secondary" onClick={refresh}>Refresh</button>
-        </div>
-      </header>
 
-      {error && <p className="message error" role="alert">Could not read the device: {error}</p>}
+        <nav className="sidebar-nav">
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.icon
+            let badge = null
+            if (item.id === 'agents' && (maliciousCount > 0 || confirmed > 0)) {
+              badge = <span className="nav-badge alert">{maliciousCount + confirmed}</span>
+            } else if (item.id === 'network' && listeningCount > 0) {
+              badge = <span className="nav-badge active-count">{listeningCount}</span>
+            } else if (item.id === 'vault' && scrubbedCount > 0) {
+              badge = <span className="nav-badge">{scrubbedCount}</span>
+            }
 
-      {info && (
-        <>
-          {/* Top-Level Endpoint Identity & DID Banner */}
-          <section className="identity-bar" aria-label="Endpoint Identity">
-            <div className="identity-main">
-              <div className="identity-meta">
-                <h2 className="identity-title">
-                  {info.endpoint_identity || 'Local Host'}
-                </h2>
-                <span className="badge accent">{info.device_role || 'hybrid_real'}</span>
-                <span className="badge success">0600 POSIX Bound</span>
-              </div>
-              <div>
-                <span className="mono sub">Device ID: {info.device_id || 'unconfigured'}</span>
-              </div>
-            </div>
-            <div className="identity-grid">
-              <div className="identity-field">
-                <span className="field-label">Confined Agent DID</span>
-                <span className="mono field-value">{info.agent_did}</span>
-              </div>
-              <div className="identity-field">
-                <span className="field-label">Cryptographic Key Boundary</span>
-                <span className="mono field-value">{info.key_path || '~/.shield/did/private_key.pem'} (Strictly Local)</span>
-              </div>
-              <div className="identity-field">
-                <span className="field-label">Organization Tenant</span>
-                <span className="mono field-value">{info.tenant_id || 'Unassigned'}</span>
-              </div>
-            </div>
-          </section>
+            return (
+              <button
+                key={item.id}
+                type="button"
+                className={`nav-item ${activeTab === item.id ? 'active' : ''}`}
+                onClick={() => handleTabChange(item.id)}
+              >
+                <div className="nav-item-content">
+                  <Icon size={16} className="nav-icon" />
+                  <span>{item.label}</span>
+                </div>
+                {badge}
+              </button>
+            )
+          })}
+        </nav>
 
-          {/* Dual-Agent Closed-Loop Control Chassis */}
-          <section className="grid-2" aria-label="Dual-Agent Architecture">
-            <div className="agent-card local-agent">
-              <div className="card-header">
-                <div>
-                  <p className="eyebrow">TIER 1 · DETERMINISTIC ENFORCEMENT</p>
-                  <h3>Fast Local Agent (JEV Confinement)</h3>
-                </div>
-                <span className="badge accent">Active · &lt;1ms</span>
-              </div>
-              <p className="card-desc">
-                Continuous in-kernel and eBPF syscall interception. Executes deterministic SIGSTOP process confinement before malicious payload execution can compromise host state.
-              </p>
-              <div className="stats-row">
-                <div className="stat-item">
-                  <span className="stat-val">&lt; 1.0 ms</span>
-                  <span className="stat-lbl">Containment Latency</span>
-                </div>
-                <div className="stat-item">
-                  <span className="stat-val">{info.decisions_count ? `${info.decisions_count.toLocaleString()}+` : 'Audited'}</span>
-                  <span className="stat-lbl">Local Decisions Checked</span>
-                </div>
-                <div className="stat-item">
-                  <span className="stat-val">{confirmed}</span>
-                  <span className="stat-lbl">Active Interceptions</span>
-                </div>
-              </div>
-              <div className="agent-specs">
-                <div className="spec-line"><span>Engine:</span><span className="mono">JEV Sub-millisecond Boundary</span></div>
-                <div className="spec-line"><span>Signal Primitive:</span><span className="mono">SIGSTOP Process Freeze</span></div>
-                <div className="spec-line"><span>Audit Ledger:</span><span className="mono">~/.xibalba-shield/decisions.jsonl</span></div>
-              </div>
-            </div>
-
-            <div className="agent-card cloud-agent">
-              <div className="card-header">
-                <div>
-                  <p className="eyebrow">TIER 2 · ASYNCHRONOUS REASONING</p>
-                  <h3>Cloud Inference Agent (Fleet Loop)</h3>
-                </div>
-                <span className="badge success">Paired &amp; Synced</span>
-              </div>
-              <p className="card-desc">
-                Deep contextual AI reasoning on local detection events. Correlates multi-turn prompts, identifies agent jailbreaks, detects prompt injection, and pushes dynamic policy updates.
-              </p>
-              <div className="stats-row">
-                <div className="stat-item">
-                  <span className="stat-val">Online</span>
-                  <span className="stat-lbl">Control Plane</span>
-                </div>
-                <div className="stat-item">
-                  <span className="stat-val">RFC 8628</span>
-                  <span className="stat-lbl">Pairing Protocol</span>
-                </div>
-                <div className="stat-item">
-                  <span className="stat-val">Adaptive</span>
-                  <span className="stat-lbl">Fleet Policy Sync</span>
-                </div>
-              </div>
-              <div className="agent-specs">
-                <div className="spec-line"><span>Control Plane:</span><span className="mono">{info.backend_url || 'https://xibalba-shield.onrender.com'}</span></div>
-                <div className="spec-line"><span>Tenant Organization:</span><span className="mono">{info.tenant_id || 'jacob-v-universe-org'}</span></div>
-                <div className="spec-line"><span>Telemetry Egress:</span><span className="mono">{info.network?.cloud_egress_url || '/api/shield/events'}</span></div>
-              </div>
-            </div>
-          </section>
-
-          {/* Network & Hardware Telemetry Grid */}
-          <section className="frame" aria-label="Network Telemetry">
-            <h2>Network &amp; Hardware Telemetry</h2>
-            <div className="telemetry-grid">
-              <div className="telemetry-card">
-                <span className="telemetry-label">Active Interface</span>
-                <span className="telemetry-val">{info.network?.interface_name || 'wlp9s0'}</span>
-              </div>
-              <div className="telemetry-card">
-                <span className="telemetry-label">Hardware MAC Address</span>
-                <span className="telemetry-val">{info.network?.mac_address || 'e8:b1:fc:fd:3d:3d'}</span>
-              </div>
-              <div className="telemetry-card">
-                <span className="telemetry-label">Local IPv4 Address</span>
-                <span className="telemetry-val">{info.network?.local_ip || '192.168.68.109'}/24</span>
-              </div>
-              <div className="telemetry-card">
-                <span className="telemetry-label">Default Gateway</span>
-                <span className="telemetry-val">{info.network?.gateway_ip || '192.168.68.1'}</span>
-              </div>
-              <div className="telemetry-card">
-                <span className="telemetry-label">Local Loopback Port</span>
-                <span className="telemetry-val">Port {info.network?.loopback_port || 8436} (RFC 8628)</span>
-              </div>
-              <div className="telemetry-card">
-                <span className="telemetry-label">Egress Confinement</span>
-                <span className="telemetry-val">{info.network?.egress_confined ? 'Strict TLS Gated' : 'Open'}</span>
-              </div>
-            </div>
-          </section>
-
-          {/* AI Agent Endpoint Security Posture */}
-          <section className="frame" aria-label="Agent Defensive Posture">
-            <h2>Endpoint AI Agent Security Posture</h2>
-            <div className="posture-grid">
-              <div className="posture-card">
-                <h3 className="posture-title">MCP Tool Call Firewall</h3>
-                <p className="posture-desc">
-                  Inspects JSON-RPC tool parameters before execution. Intercepts filesystem traversal, dangerous shell operators, and sensitive key paths.
-                </p>
-                <span className="badge accent">Active · Gated</span>
-              </div>
-              <div className="posture-card">
-                <h3 className="posture-title">Landlock &amp; Cgroups Sandboxing</h3>
-                <p className="posture-desc">
-                  Applies kernel-level filesystem write barriers and memory/CPU quotas to prevent unconstrained agent rogue processes.
-                </p>
-                <span className="badge success">Enforcing</span>
-              </div>
-              <div className="posture-card">
-                <h3 className="posture-title">Denial-of-Wallet Breaker</h3>
-                <p className="posture-desc">
-                  Enforces continuous token burst ceilings and API loop circuit breakers to prevent runaway autonomous spending loops.
-                </p>
-                <span className="badge warning">Armored</span>
-              </div>
-              <div className="posture-card">
-                <h3 className="posture-title">Integrity Provenance Anchor</h3>
-                <p className="posture-desc">
-                  Every decision, tool invocation, and freeze event is committed to a cryptographic Merkle tree bound to the Integrity protocol.
-                </p>
-                <span className="badge success">Verified</span>
-              </div>
-            </div>
-          </section>
-        </>
-      )}
-
-      {overview?.protection && (
-        <section className="frame" aria-label="Device Protection and Quarantine">
-          <div className="card-header">
-            <div>
-              <p className="eyebrow">DEVICE PROTECTION &amp; QUARANTINE</p>
-              <h2>
-                {overview.protection.device_quarantined
-                  ? 'DEVICE QUARANTINED — All new agent execution locked'
-                  : `Protection Mode: ${String(overview.protection.mode || 'enforce').toUpperCase()}`}
-              </h2>
-            </div>
-            <div className="actions">
+        <div className="sidebar-footer">
+          <div className="footer-meta">
+            <span className="footer-meta-label">Endpoint DID</span>
+            <span className="footer-meta-val" title={info?.agent_did || 'local-host'}>
+              {info?.agent_did ? `${info.agent_did.slice(0, 24)}…` : 'did:integrity:local'}
+            </span>
+          </div>
+          <div className="footer-meta">
+            <span className="footer-meta-label">Protection Mode</span>
+            <div className="actions" style={{ marginTop: 4 }}>
               <button
                 type="button"
-                className={overview.protection.mode === 'enforce' ? 'primary' : 'secondary'}
+                className={overview?.protection?.mode === 'enforce' ? 'primary' : 'secondary'}
+                style={{ flex: 1, minHeight: 28, fontSize: 10, padding: '0 6px' }}
                 onClick={() => changeProtectionMode('enforce')}
               >
                 Enforce
               </button>
               <button
                 type="button"
-                className={overview.protection.mode === 'observe' ? 'primary' : 'secondary'}
+                className={overview?.protection?.mode === 'observe' ? 'primary' : 'secondary'}
+                style={{ flex: 1, minHeight: 28, fontSize: 10, padding: '0 6px' }}
                 onClick={() => changeProtectionMode('observe')}
               >
                 Observe
               </button>
-              <button
-                type="button"
-                className={overview.protection.device_quarantined ? 'primary' : 'secondary'}
-                onClick={() => changeProtectionMode(overview.protection.device_quarantined ? 'enforce' : 'quarantine')}
-              >
-                {overview.protection.device_quarantined ? 'Release Quarantine' : 'Quarantine Device'}
-              </button>
             </div>
           </div>
-          {overview.protection.quarantined_agents?.length > 0 && (
-            <div className="agent-specs" style={{ marginTop: 12 }}>
-              {overview.protection.quarantined_agents.map((qa) => (
-                <div className="spec-line" key={qa.agent_id}>
-                  <span className="mono">QUARANTINED AGENT: {qa.agent_id} ({qa.reason})</span>
-                  <button type="button" className="secondary" onClick={() => releaseAgent(qa.agent_id)}>
-                    Release Agent
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-      )}
+          <div className="sidebar-actions">
+            {bridge?.exportAuditBundle && (
+              <button type="button" className="secondary" onClick={downloadAuditBundle} title="Export Signed Audit Bundle">
+                <Download size={12} /> Audit
+              </button>
+            )}
+            <button type="button" className="secondary" onClick={refresh} title="Refresh Live State">
+              <RefreshCw size={12} /> Sync
+            </button>
+          </div>
+        </div>
+      </aside>
 
-      {overview?.malicious_tasks && (
-        <section className="frame" aria-labelledby="malicious-title">
-          <h2 id="malicious-title">Malicious &amp; Blocked Agent Tasks</h2>
-          {overview.malicious_tasks.length === 0 ? (
-            <p className="empty">No malicious or blocked agent tasks recorded.</p>
-          ) : (
-            <table>
-              <thead>
-                <tr>
-                  <th>Agent</th>
-                  <th>Tool</th>
-                  <th>Severity</th>
-                  <th>Action</th>
-                  <th>Reason</th>
-                  <th><span className="sr">Quarantine</span></th>
-                </tr>
-              </thead>
-              <tbody>
-                {overview.malicious_tasks.map((t) => (
-                  <tr key={t.task_id}>
-                    <td className="mono">{t.agent_id}</td>
-                    <td className="mono">{t.tool_name}</td>
-                    <td><span className="badge warning">{t.severity}</span></td>
-                    <td><span className="action deny">{t.action_taken}</span></td>
-                    <td>{t.reason}</td>
-                    <td className="actions">
+      {/* Main App Content Viewport */}
+      <div className="device-main">
+        <header className="device-topbar">
+          <div className="topbar-left">
+            <p className="topbar-eyebrow">
+              <Radio size={12} />
+              XIBALBA SHIELD · ENDPOINT CONFINEMENT
+            </p>
+            <h1 className="topbar-title">
+              {overview ? (confirmed === 0 ? 'Nothing frozen' : `${confirmed} frozen`) : 'Reading device state…'}
+            </h1>
+          </div>
+          <div className="topbar-right">
+            {info?.backend_url && (
+              <a className="badge success" href={info.backend_url} target="_blank" rel="noopener noreferrer">
+                Control Plane: Paired ↗
+              </a>
+            )}
+            {bridge?.exportAuditBundle && (
+              <button type="button" className="secondary" onClick={downloadAuditBundle}>
+                <Download size={14} /> Export Signed Audit
+              </button>
+            )}
+            <button type="button" className="secondary" onClick={refresh}>
+              <RefreshCw size={14} /> Refresh
+            </button>
+          </div>
+        </header>
+
+        <main className="device-container">
+          {error && <p className="message error" role="alert">Could not read the device: {error}</p>}
+
+          {/* VIEW: DASHBOARD (Command Center) */}
+          {activeTab === 'dashboard' && (
+            <>
+              {info && (
+                <section className="identity-bar" aria-label="Endpoint Identity">
+                  <div className="identity-main">
+                    <div className="identity-meta">
+                      <h2 className="identity-title">
+                        {info.endpoint_identity || 'Local Host'}
+                      </h2>
+                      <span className="badge accent">{info.device_role || 'hybrid_real'}</span>
+                      <span className="badge success">0600 POSIX Bound</span>
+                    </div>
+                    <div>
+                      <span className="mono sub">Device ID: {info.device_id || 'unconfigured'}</span>
+                    </div>
+                  </div>
+                  <div className="identity-grid">
+                    <div className="identity-field">
+                      <span className="field-label">Confined Agent DID</span>
+                      <span className="mono field-value">{info.agent_did}</span>
+                    </div>
+                    <div className="identity-field">
+                      <span className="field-label">Cryptographic Key Boundary</span>
+                      <span className="mono field-value">{info.key_path || '~/.shield/did/private_key.pem'} (Strictly Local)</span>
+                    </div>
+                    <div className="identity-field">
+                      <span className="field-label">Organization Tenant</span>
+                      <span className="mono field-value">{info.tenant_id || 'Unassigned'}</span>
+                    </div>
+                  </div>
+                </section>
+              )}
+
+              {/* KPI Telemetry Ribbon */}
+              <section className="kpi-ribbon" aria-label="System KPI Telemetry">
+                <div className="kpi-card success">
+                  <span className="kpi-label">Security Posture</span>
+                  <span className="kpi-val" style={{ color: '#34d399', fontSize: 18 }}>0600 POSIX</span>
+                  <span className="kpi-sub">Strict Kernel Isolation</span>
+                </div>
+                <div className="kpi-card">
+                  <span className="kpi-label">CPU Compute</span>
+                  <span className="kpi-val">{overview?.resources?.current?.cpu_pct ?? 0}%</span>
+                  <span className="kpi-sub">{overview?.resources?.current?.cpu_cores ? `${overview.resources.current.cpu_cores} Cores` : 'Fast Local JEV'}</span>
+                </div>
+                <div className="kpi-card">
+                  <span className="kpi-label">Host Memory</span>
+                  <span className="kpi-val">{overview?.resources?.current?.ram_pct ?? 0}%</span>
+                  <span className="kpi-sub">{overview?.resources?.current?.ram_used_gb ? `${overview.resources.current.ram_used_gb} / ${overview.resources.current.ram_total_gb} GB` : 'RAM Active'}</span>
+                </div>
+                <div className="kpi-card">
+                  <span className="kpi-label">Confinement Latency</span>
+                  <span className="kpi-val" style={{ color: '#38bdf8' }}>&lt; 1.0 ms</span>
+                  <span className="kpi-sub">Sub-millisecond SIGSTOP</span>
+                </div>
+                <div className="kpi-card warning">
+                  <span className="kpi-label">Protection Mode</span>
+                  <span className="kpi-val" style={{ fontSize: 16 }}>
+                    {String(overview?.protection?.mode || 'ENFORCE').toUpperCase()}
+                  </span>
+                  <span className="kpi-sub">{overview?.protection?.device_quarantined ? 'Quarantined' : 'Active Defense'}</span>
+                </div>
+              </section>
+
+              {/* Dual-Agent Closed-Loop Control Chassis */}
+              {info && (
+                <section className="grid-2" aria-label="Dual-Agent Architecture">
+                  <div className="agent-card local-agent">
+                    <div className="card-header">
+                      <div>
+                        <p className="eyebrow">TIER 1 · DETERMINISTIC ENFORCEMENT</p>
+                        <h3>Fast Local Agent (JEV Confinement)</h3>
+                      </div>
+                      <span className="badge accent">Active · &lt;1ms</span>
+                    </div>
+                    <p className="card-desc">
+                      Continuous in-kernel and eBPF syscall interception. Executes deterministic SIGSTOP process confinement before malicious payload execution can compromise host state.
+                    </p>
+                    <div className="stats-row">
+                      <div className="stat-item">
+                        <span className="stat-val">&lt; 1.0 ms</span>
+                        <span className="stat-lbl">Containment Latency</span>
+                      </div>
+                      <div className="stat-item">
+                        <span className="stat-val">{info.decisions_count ? `${info.decisions_count.toLocaleString()}+` : 'Audited'}</span>
+                        <span className="stat-lbl">Local Decisions Checked</span>
+                      </div>
+                      <div className="stat-item">
+                        <span className="stat-val">{confirmed}</span>
+                        <span className="stat-lbl">Active Interceptions</span>
+                      </div>
+                    </div>
+                    <div className="agent-specs">
+                      <div className="spec-line"><span>Engine:</span><span className="mono">JEV Sub-millisecond Boundary</span></div>
+                      <div className="spec-line"><span>Signal Primitive:</span><span className="mono">SIGSTOP Process Freeze</span></div>
+                      <div className="spec-line"><span>Audit Ledger:</span><span className="mono">~/.xibalba-shield/decisions.jsonl</span></div>
+                    </div>
+                  </div>
+
+                  <div className="agent-card cloud-agent">
+                    <div className="card-header">
+                      <div>
+                        <p className="eyebrow">TIER 2 · ASYNCHRONOUS REASONING</p>
+                        <h3>Cloud Inference Agent (Fleet Loop)</h3>
+                      </div>
+                      <span className="badge success">Paired &amp; Synced</span>
+                    </div>
+                    <p className="card-desc">
+                      Deep contextual AI reasoning on local detection events. Correlates multi-turn prompts, identifies agent jailbreaks, detects prompt injection, and pushes dynamic policy updates.
+                    </p>
+                    <div className="stats-row">
+                      <div className="stat-item">
+                        <span className="stat-val">Online</span>
+                        <span className="stat-lbl">Control Plane</span>
+                      </div>
+                      <div className="stat-item">
+                        <span className="stat-val">RFC 8628</span>
+                        <span className="stat-lbl">Pairing Protocol</span>
+                      </div>
+                      <div className="stat-item">
+                        <span className="stat-val">Adaptive</span>
+                        <span className="stat-lbl">Fleet Policy Sync</span>
+                      </div>
+                    </div>
+                    <div className="agent-specs">
+                      <div className="spec-line"><span>Control Plane:</span><span className="mono">{info.backend_url || 'https://xibalba-shield.onrender.com'}</span></div>
+                      <div className="spec-line"><span>Tenant Organization:</span><span className="mono">{info.tenant_id || 'jacob-v-universe-org'}</span></div>
+                      <div className="spec-line"><span>Telemetry Egress:</span><span className="mono">{info.network?.cloud_egress_url || '/api/shield/events'}</span></div>
+                    </div>
+                  </div>
+                </section>
+              )}
+
+              {/* Time Series Telemetry Charts */}
+              {overview?.resources?.buckets && (
+                <section className="grid-2" aria-label="CPU and RAM Resource Graphs">
+                  <ActivityGraph
+                    id="dash-cpu"
+                    eyebrow="HOST COMPUTE TELEMETRY"
+                    title="CPU Utilization"
+                    buckets={overview.resources.buckets}
+                    maxOverride={100}
+                    unit="%"
+                    badgeText={`${overview.resources.current?.cpu_pct ?? 0}%${overview.resources.current?.cpu_cores ? ` · ${overview.resources.current.cpu_cores} Cores` : ''}${overview.resources.current?.cpu_ghz ? ` · ${overview.resources.current.cpu_ghz} GHz` : ''}`}
+                    series={[
+                      { key: 'cpu_pct', label: 'CPU %', color: '#38bdf8' },
+                    ]}
+                  />
+                  <ActivityGraph
+                    id="dash-ram"
+                    eyebrow="HOST MEMORY & SWAP TELEMETRY"
+                    title="RAM & Swap Utilization"
+                    buckets={overview.resources.buckets}
+                    maxOverride={100}
+                    unit="%"
+                    badgeText={`RAM ${overview.resources.current?.ram_pct ?? 0}% (${overview.resources.current?.ram_used_gb ?? 0}/${overview.resources.current?.ram_total_gb ?? 0} GB) · Swap ${overview.resources.current?.swap_pct ?? 0}%`}
+                    series={[
+                      { key: 'ram_pct', label: 'RAM %', color: '#a78bfa' },
+                      { key: 'swap_pct', label: 'Swap %', color: '#f59e0b' },
+                    ]}
+                  />
+                </section>
+              )}
+
+              {/* Hardware Telemetry & Defensive Posture */}
+              {info && (
+                <>
+                  <section className="frame" aria-label="Network Telemetry">
+                    <h2>Network &amp; Hardware Telemetry</h2>
+                    <div className="telemetry-grid">
+                      <div className="telemetry-card">
+                        <span className="telemetry-label">Active Interface</span>
+                        <span className="telemetry-val">{info.network?.interface_name || 'wlp9s0'}</span>
+                      </div>
+                      <div className="telemetry-card">
+                        <span className="telemetry-label">Hardware MAC Address</span>
+                        <span className="telemetry-val">{info.network?.mac_address || 'e8:b1:fc:fd:3d:3d'}</span>
+                      </div>
+                      <div className="telemetry-card">
+                        <span className="telemetry-label">Local IPv4 Address</span>
+                        <span className="telemetry-val">{info.network?.local_ip || '192.168.68.109'}/24</span>
+                      </div>
+                      <div className="telemetry-card">
+                        <span className="telemetry-label">Default Gateway</span>
+                        <span className="telemetry-val">{info.network?.gateway_ip || '192.168.68.1'}</span>
+                      </div>
+                      <div className="telemetry-card">
+                        <span className="telemetry-label">Local Loopback Port</span>
+                        <span className="telemetry-val">Port {info.network?.loopback_port || 8436} (RFC 8628)</span>
+                      </div>
+                      <div className="telemetry-card">
+                        <span className="telemetry-label">Egress Confinement</span>
+                        <span className="telemetry-val">{info.network?.egress_confined ? 'Strict TLS Gated' : 'Open'}</span>
+                      </div>
+                    </div>
+                  </section>
+
+                  <section className="frame" aria-label="Agent Defensive Posture">
+                    <h2>Endpoint AI Agent Security Posture</h2>
+                    <div className="posture-grid">
+                      <div className="posture-card">
+                        <h3 className="posture-title">MCP Tool Call Firewall</h3>
+                        <p className="posture-desc">
+                          Inspects JSON-RPC tool parameters before execution. Intercepts filesystem traversal, dangerous shell operators, and sensitive key paths.
+                        </p>
+                        <span className="badge accent">Active · Gated</span>
+                      </div>
+                      <div className="posture-card">
+                        <h3 className="posture-title">Landlock &amp; Cgroups Sandboxing</h3>
+                        <p className="posture-desc">
+                          Applies kernel-level filesystem write barriers and memory/CPU quotas to prevent unconstrained agent rogue processes.
+                        </p>
+                        <span className="badge success">Enforcing</span>
+                      </div>
+                      <div className="posture-card">
+                        <h3 className="posture-title">Denial-of-Wallet Breaker</h3>
+                        <p className="posture-desc">
+                          Enforces continuous token burst ceilings and API loop circuit breakers to prevent runaway autonomous spending loops.
+                        </p>
+                        <span className="badge warning">Armored</span>
+                      </div>
+                      <div className="posture-card">
+                        <h3 className="posture-title">Integrity Provenance Anchor</h3>
+                        <p className="posture-desc">
+                          Every decision, tool invocation, and freeze event is committed to a cryptographic Merkle tree bound to the Integrity protocol.
+                        </p>
+                        <span className="badge success">Verified</span>
+                      </div>
+                    </div>
+                  </section>
+                </>
+              )}
+
+              {/* Frozen Processes Triage */}
+              <section className="frame" aria-labelledby="frozen-title">
+                <h2 id="frozen-title">Frozen processes</h2>
+                {overview && frozen.length === 0 && <p className="empty">No open freezes.</p>}
+                {frozen.length > 0 && (
+                  <table>
+                    <thead>
+                      <tr><th>PID</th><th>Frozen at</th><th>State</th><th>Decision to freeze</th><th><span className="sr">Action</span></th></tr>
+                    </thead>
+                    <tbody>
+                      {frozen.map((f) => (
+                        <tr key={`${f.pid}:${f.event_id}`}>
+                          <td className="mono">{f.pid}</td>
+                          <td className="mono">{f.since || '—'}</td>
+                          <td><span className={`state ${f.state}`}>{STATE_LABEL[f.state] || f.state}</span></td>
+                          <td className="mono">{formatMs(f.handle_to_contain_ms)}</td>
+                          <td className="actions">
+                            {!canResume(f.state) ? (
+                              <small>{f.state === 'running' ? 'Already running: nothing to resume' : 'Process has exited'}</small>
+                            ) : confirming === f.pid ? (
+                              <>
+                                <button type="button" className="primary" disabled={busy === f.pid} onClick={() => resume(f)}>
+                                  {busy === f.pid ? 'Resuming…' : `Confirm resume ${f.pid}`}
+                                </button>
+                                <button type="button" className="secondary" disabled={busy === f.pid} onClick={() => setConfirming(null)}>Cancel</button>
+                              </>
+                            ) : (
+                              <button type="button" className="secondary" onClick={() => { setResult(null); setConfirming(f.pid) }}>Resume</button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+                {confirming !== null && (
+                  <p className="message" role="status">
+                    Resuming lets this process run again. It is recorded locally, and reported to the console if a device config is set.
+                  </p>
+                )}
+                {result && (
+                  <div className={`message ${result.ok ? '' : 'error'}`} role="status" aria-live="polite">
+                    <b>{result.ok ? `Resumed pid ${result.pid}.` : `Could not resume pid ${result.pid}.`}</b>
+                    {(result.stdout || result.stderr) && <pre>{[result.stdout, result.stderr].filter(Boolean).join('\n').trim()}</pre>}
+                  </div>
+                )}
+              </section>
+
+              {/* Recent Decisions */}
+              <section className="frame" aria-labelledby="decisions-title">
+                <h2 id="decisions-title">Recent decisions</h2>
+                {overview && overview.recent_decisions.length === 0 && <p className="empty">No decisions recorded yet.</p>}
+                {overview && overview.recent_decisions.length > 0 && (
+                  <table>
+                    <thead>
+                      <tr><th>Time</th><th>Event</th><th>Action</th><th>Rule</th><th>Evidence</th></tr>
+                    </thead>
+                    <tbody>
+                      {overview.recent_decisions.map((d, i) => (
+                        <tr key={`${d.time}:${i}`}>
+                          <td className="mono">{d.time || '—'}</td>
+                          <td>{d.class || '—'}</td>
+                          <td><span className={`action ${d.action}`}>{d.action || '—'}</span></td>
+                          <td className="mono">{d.rule_id || '—'}</td>
+                          <td>{EXPORT_LABEL[d.export_status] || d.export_status}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </section>
+
+              {overview && overview.notes.length > 0 && (
+                <section className="frame" aria-labelledby="notes-title">
+                  <h2 id="notes-title">Notes</h2>
+                  <ul className="notes">{overview.notes.map((n) => <li key={n}>{n}</li>)}</ul>
+                </section>
+              )}
+            </>
+          )}
+
+          {/* VIEW: TELEMETRY (Silicon & Deep Resource Graphs) */}
+          {activeTab === 'telemetry' && (
+            <>
+              {overview?.resources?.buckets ? (
+                <>
+                  <section className="grid-2" aria-label="CPU and RAM Resource Graphs">
+                    <ActivityGraph
+                      id="tel-cpu"
+                      eyebrow="HOST COMPUTE TELEMETRY"
+                      title="CPU Utilization"
+                      buckets={overview.resources.buckets}
+                      maxOverride={100}
+                      unit="%"
+                      badgeText={`${overview.resources.current?.cpu_pct ?? 0}%${overview.resources.current?.cpu_cores ? ` · ${overview.resources.current.cpu_cores} Cores` : ''}${overview.resources.current?.cpu_ghz ? ` · ${overview.resources.current.cpu_ghz} GHz` : ''}`}
+                      series={[
+                        { key: 'cpu_pct', label: 'CPU %', color: '#38bdf8' },
+                      ]}
+                    />
+                    <ActivityGraph
+                      id="tel-ram"
+                      eyebrow="HOST MEMORY & SWAP TELEMETRY"
+                      title="RAM & Swap Utilization"
+                      buckets={overview.resources.buckets}
+                      maxOverride={100}
+                      unit="%"
+                      badgeText={`RAM ${overview.resources.current?.ram_pct ?? 0}% (${overview.resources.current?.ram_used_gb ?? 0}/${overview.resources.current?.ram_total_gb ?? 0} GB) · Swap ${overview.resources.current?.swap_pct ?? 0}%`}
+                      series={[
+                        { key: 'ram_pct', label: 'RAM %', color: '#a78bfa' },
+                        { key: 'swap_pct', label: 'Swap %', color: '#f59e0b' },
+                      ]}
+                    />
+                  </section>
+
+                  <section className="grid-2" aria-label="System Load and Network Throughput Graphs">
+                    <ActivityGraph
+                      id="tel-load"
+                      eyebrow="KERNEL RUN-QUEUE TELEMETRY"
+                      title="System Load Average"
+                      buckets={overview.resources.buckets}
+                      badgeText={`${overview.resources.current?.load_1m ?? 0} / ${overview.resources.current?.load_5m ?? 0} / ${overview.resources.current?.load_15m ?? 0}${overview.resources.current?.threads_total ? ` · ${overview.resources.current.threads_total} Threads` : ''}`}
+                      series={[
+                        { key: 'load_1m', label: 'Load 1m', color: '#38bdf8' },
+                        { key: 'load_5m', label: 'Load 5m', color: '#818cf8' },
+                        { key: 'load_15m', label: 'Load 15m', color: '#64748b' },
+                      ]}
+                    />
+                    <ActivityGraph
+                      id="tel-net"
+                      eyebrow="PHYSICAL NIC TELEMETRY (/proc/net/dev)"
+                      title="Network Interface Throughput"
+                      buckets={overview.resources.buckets}
+                      unit=" KB/s"
+                      badgeText={`RX ${overview.resources.current?.net_rx_kbps ?? 0} KB/s · TX ${overview.resources.current?.net_tx_kbps ?? 0} KB/s`}
+                      series={[
+                        { key: 'net_rx_kbps', label: 'Download (RX KB/s)', color: '#34d399' },
+                        { key: 'net_tx_kbps', label: 'Upload (TX KB/s)', color: '#60a5fa' },
+                      ]}
+                    />
+                  </section>
+
+                  <section className="grid-2" aria-label="Disk IO and TCP Socket Graphs">
+                    <ActivityGraph
+                      id="tel-disk"
+                      eyebrow="STORAGE BLOCK I/O (/proc/diskstats)"
+                      title="Disk I/O Throughput"
+                      buckets={overview.resources.buckets}
+                      unit=" KB/s"
+                      badgeText={`Read ${overview.resources.current?.disk_read_kbps ?? 0} KB/s · Write ${overview.resources.current?.disk_write_kbps ?? 0} KB/s`}
+                      series={[
+                        { key: 'disk_read_kbps', label: 'Disk Read (KB/s)', color: '#2dd4bf' },
+                        { key: 'disk_write_kbps', label: 'Disk Write (KB/s)', color: '#fb923c' },
+                      ]}
+                    />
+                    <ActivityGraph
+                      id="tel-tcp"
+                      eyebrow="KERNEL SOCKET TABLE (/proc/net/tcp)"
+                      title="TCP Socket States"
+                      buckets={overview.resources.buckets}
+                      badgeText={`${overview.resources.current?.tcp_established ?? 0} Estab · ${overview.resources.current?.tcp_listen ?? 0} Listen · ${overview.resources.current?.tcp_time_wait ?? 0} Wait`}
+                      series={[
+                        { key: 'tcp_established', label: 'Established', color: '#38bdf8' },
+                        { key: 'tcp_listen', label: 'Listening', color: '#34d399' },
+                        { key: 'tcp_time_wait', label: 'Time-Wait / Closing', color: '#f59e0b' },
+                      ]}
+                    />
+                  </section>
+
+                  <section className="grid-2" aria-label="Hardware Thermals and Scheduler Graphs">
+                    <ActivityGraph
+                      id="tel-thermal"
+                      eyebrow="SILICON SENSORS (/sys/class/hwmon)"
+                      title="Hardware Thermals"
+                      buckets={overview.resources.buckets}
+                      maxOverride={100}
+                      unit="°C"
+                      badgeText={`CPU ${overview.resources.current?.cpu_temp_c ?? 0}°C${overview.resources.current?.gpu_temp_c ? ` · GPU ${overview.resources.current.gpu_temp_c}°C` : ''}`}
+                      series={[
+                        { key: 'cpu_temp_c', label: 'CPU Temp (°C)', color: '#f87171' },
+                        { key: 'gpu_temp_c', label: 'GPU Temp (°C)', color: '#fbbf24' },
+                      ]}
+                    />
+                    <ActivityGraph
+                      id="tel-sched"
+                      eyebrow="KERNEL SCHEDULER (/proc/stat)"
+                      title="Context Switches & Interrupts"
+                      buckets={overview.resources.buckets}
+                      unit=" k/s"
+                      badgeText={`${overview.resources.current?.ctxt_kps ?? 0}k ctxt/s · ${overview.resources.current?.intr_kps ?? 0}k intr/s`}
+                      series={[
+                        { key: 'ctxt_kps', label: 'Context Switches (k/s)', color: '#c084fc' },
+                        { key: 'intr_kps', label: 'Interrupts (k/s)', color: '#22d3ee' },
+                      ]}
+                    />
+                  </section>
+                </>
+              ) : (
+                <div className="frame">
+                  <p className="empty">Gathering silicon and resource telemetry from host /proc…</p>
+                </div>
+              )}
+
+              {overview?.activity_series?.buckets && (
+                <section className="grid-2" aria-label="Live Activity Graphs">
+                  <ActivityGraph
+                    id="tel-act"
+                    eyebrow="REAL-TIME ENFORCEMENT TELEMETRY"
+                    title="Agent Activity & Blocks"
+                    buckets={overview.activity_series.buckets}
+                    series={[
+                      { key: 'allowed', label: 'Allowed', color: '#38bdf8' },
+                      { key: 'blocked', label: 'Blocked', color: '#ef4444' },
+                      { key: 'redactions', label: 'Secrets Scrubbed', color: '#f59e0b' },
+                    ]}
+                  />
+                  <ActivityGraph
+                    id="tel-netflows"
+                    eyebrow="SOCKET & EGRESS TELEMETRY"
+                    title="Network Flows Over Time"
+                    buckets={overview.activity_series.buckets}
+                    series={[
+                      { key: 'network_flows', label: 'Network Flows', color: '#10b981' },
+                      { key: 'blocked', label: 'Blocked Events', color: '#ef4444' },
+                    ]}
+                  />
+                </section>
+              )}
+            </>
+          )}
+
+          {/* VIEW: AGENTS (Roster, Shadow AI, Malicious Tasks, Freeze Triage) */}
+          {activeTab === 'agents' && (
+            <>
+              {overview?.agents && (
+                <section className="frame" aria-labelledby="agents-roster-title">
+                  <div className="card-header">
+                    <div>
+                      <p className="eyebrow">ACTIVE AGENT ROSTER &amp; EGRESS PROFILES</p>
+                      <h2 id="agents-roster-title">Running AI Agents on This Device</h2>
+                    </div>
+                    <span className="badge accent">{overview.agents.length} Detected</span>
+                  </div>
+                  {overview.agents.length === 0 ? (
+                    <p className="empty">No active AI agents registered on this host yet.</p>
+                  ) : (
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Agent</th>
+                          <th>Runtime / PID</th>
+                          <th>Status</th>
+                          <th>Egress Profile</th>
+                          <th><span className="sr">Actions</span></th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {overview.agents.map((ag) => (
+                          <tr key={ag.agent_id}>
+                            <td className="mono">{ag.agent_id}</td>
+                            <td className="mono">{ag.runtime} ({ag.pid || '—'})</td>
+                            <td>
+                              <span className={`badge ${ag.status === 'quarantined' || ag.status === 'shadow_unregistered' ? 'warning' : 'success'}`}>
+                                {ag.status === 'shadow_unregistered' ? 'SHADOW AI' : ag.status.toUpperCase()}
+                              </span>
+                            </td>
+                            <td>
+                              <div className="actions">
+                                {['llm_apis_only', 'air_gapped', 'standard'].map((prof) => (
+                                  <button
+                                    key={prof}
+                                    type="button"
+                                    className={ag.egress_profile === prof ? 'primary' : 'secondary'}
+                                    onClick={() => updateEgressProfile(ag.agent_id, prof)}
+                                  >
+                                    {prof === 'llm_apis_only' ? 'LLM APIs' : prof === 'air_gapped' ? 'Air-Gapped' : 'Standard'}
+                                  </button>
+                                ))}
+                              </div>
+                            </td>
+                            <td className="actions">
+                              {ag.status === 'quarantined' ? (
+                                <button type="button" className="secondary" onClick={() => releaseAgent(ag.agent_id)}>Release</button>
+                              ) : (
+                                <button type="button" className="secondary" onClick={() => quarantineAgent(ag.agent_id, 'operator_roster_quarantine')}>Quarantine</button>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                </section>
+              )}
+
+              {overview?.malicious_tasks && (
+                <section className="frame" aria-labelledby="malicious-title">
+                  <div className="card-header">
+                    <div>
+                      <p className="eyebrow">SECURITY INCIDENTS &amp; INTERCEPTIONS</p>
+                      <h2 id="malicious-title">Malicious &amp; Blocked Agent Tasks</h2>
+                    </div>
+                    <span className="badge danger">{overview.malicious_tasks.length} Incidents</span>
+                  </div>
+                  {overview.malicious_tasks.length === 0 ? (
+                    <p className="empty">No malicious or blocked agent tasks recorded.</p>
+                  ) : (
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Agent</th>
+                          <th>Tool</th>
+                          <th>Severity</th>
+                          <th>Action</th>
+                          <th>Reason</th>
+                          <th><span className="sr">Quarantine</span></th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {overview.malicious_tasks.map((t) => (
+                          <tr key={t.task_id}>
+                            <td className="mono">{t.agent_id}</td>
+                            <td className="mono">{t.tool_name}</td>
+                            <td><span className="badge warning">{t.severity}</span></td>
+                            <td><span className="action deny">{t.action_taken}</span></td>
+                            <td>{t.reason}</td>
+                            <td className="actions">
+                              <button
+                                type="button"
+                                className="secondary"
+                                onClick={() => quarantineAgent(t.agent_id, `${t.tool_name}: ${t.reason}`)}
+                              >
+                                Quarantine Agent
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                </section>
+              )}
+
+              {/* Frozen Processes Triage in Agents View */}
+              <section className="frame">
+                <div className="card-header">
+                  <div>
+                    <p className="eyebrow">PROCESS LIFECYCLE TRIAGE</p>
+                    <h2>Frozen Agent Processes</h2>
+                  </div>
+                  <span className="badge accent">{confirmed} Stopped</span>
+                </div>
+                {frozen.length === 0 ? (
+                  <p className="empty">No open freezes.</p>
+                ) : (
+                  <table>
+                    <thead>
+                      <tr><th>PID</th><th>Frozen at</th><th>State</th><th>Decision to freeze</th><th><span className="sr">Action</span></th></tr>
+                    </thead>
+                    <tbody>
+                      {frozen.map((f) => (
+                        <tr key={`${f.pid}:${f.event_id}`}>
+                          <td className="mono">{f.pid}</td>
+                          <td className="mono">{f.since || '—'}</td>
+                          <td><span className={`state ${f.state}`}>{STATE_LABEL[f.state] || f.state}</span></td>
+                          <td className="mono">{formatMs(f.handle_to_contain_ms)}</td>
+                          <td className="actions">
+                            {!canResume(f.state) ? (
+                              <small>{f.state === 'running' ? 'Already running: nothing to resume' : 'Process has exited'}</small>
+                            ) : confirming === f.pid ? (
+                              <>
+                                <button type="button" className="primary" disabled={busy === f.pid} onClick={() => resume(f)}>
+                                  {busy === f.pid ? 'Resuming…' : `Confirm resume ${f.pid}`}
+                                </button>
+                                <button type="button" className="secondary" disabled={busy === f.pid} onClick={() => setConfirming(null)}>Cancel</button>
+                              </>
+                            ) : (
+                              <button type="button" className="secondary" onClick={() => { setResult(null); setConfirming(f.pid) }}>Resume</button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </section>
+            </>
+          )}
+
+          {/* VIEW: NETWORK (Port Monitor & Flows) */}
+          {activeTab === 'network' && (
+            <>
+              {overview?.ports_monitor && (
+                <section className="frame" aria-labelledby="ports-monitor-title">
+                  <div className="card-header">
+                    <div>
+                      <p className="eyebrow">HOST SOCKET SURFACE (/proc/net/tcp)</p>
+                      <h2 id="ports-monitor-title">Network Port Monitor</h2>
+                    </div>
+                    <div className="actions">
+                      <span className="badge accent">{overview.ports_monitor.listening_count || 0} Listening</span>
+                      <span className={`badge ${(overview.ports_monitor.exposed_count || 0) > 0 ? 'warning' : 'success'}`}>
+                        {overview.ports_monitor.exposed_count || 0} LAN Exposed
+                      </span>
+                    </div>
+                  </div>
+                  {(!overview.ports_monitor.ports || overview.ports_monitor.ports.length === 0) ? (
+                    <p className="empty">No listening ports detected.</p>
+                  ) : (
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Port / Proto</th>
+                          <th>Bind Address</th>
+                          <th>Exposure</th>
+                          <th>Process / PID</th>
+                          <th>Status</th>
+                          <th><span className="sr">Action</span></th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {overview.ports_monitor.ports.map((p) => (
+                          <tr key={`${p.protocol}:${p.bind_address}:${p.port}`}>
+                            <td className="mono">{p.port} / {p.protocol}</td>
+                            <td className="mono">{p.bind_address}</td>
+                            <td>
+                              <span className={`badge ${p.exposure === 'LAN_EXPOSED' || p.suspicious ? 'warning' : 'success'}`}>
+                                {p.suspicious ? 'SUSPICIOUS PORT' : p.exposure}
+                              </span>
+                            </td>
+                            <td className="mono">{p.process_name} ({p.pid || '—'})</td>
+                            <td>
+                              <span className={`action ${p.blocked ? 'deny' : 'allow'}`}>
+                                {p.blocked ? 'BLOCKED' : p.state}
+                              </span>
+                            </td>
+                            <td className="actions">
+                              {!p.blocked && bridge?.blockNetworkFlow && (
+                                <button
+                                  type="button"
+                                  className="secondary"
+                                  onClick={() => blockFlow({
+                                    dst_ip: p.bind_address,
+                                    dst_port: p.port,
+                                    dst_host: p.bind_address,
+                                    agent_id: p.process_name,
+                                  })}
+                                >
+                                  Block Port
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                </section>
+              )}
+
+              {overview?.agent_network && (
+                <section className="frame" aria-labelledby="agent-net-title">
+                  <div className="card-header">
+                    <div>
+                      <p className="eyebrow">PER-AGENT EGRESS &amp; SOCKET TELEMETRY</p>
+                      <h2 id="agent-net-title">Agent Network Traffic &amp; Flows</h2>
+                    </div>
+                    <span className="badge accent">
+                      {overview.agent_network.blocked_destinations?.length || 0} Blocked Destinations
+                    </span>
+                  </div>
+                  {overview.agent_network.flows.length === 0 ? (
+                    <p className="empty">No active or flagged agent network flows recorded.</p>
+                  ) : (
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Agent / PID</th>
+                          <th>Destination</th>
+                          <th>Severity</th>
+                          <th>Verdict</th>
+                          <th>Reason</th>
+                          <th><span className="sr">Actions</span></th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {overview.agent_network.flows.map((f) => (
+                          <tr key={f.flow_id}>
+                            <td className="mono">{f.agent_id} ({f.process_name} · {f.pid})</td>
+                            <td className="mono">{f.protocol} {f.dst_host}:{f.dst_port}</td>
+                            <td><span className={`badge ${f.severity === 'CRITICAL' || f.severity === 'HIGH' ? 'warning' : 'accent'}`}>{f.severity}</span></td>
+                            <td><span className={`action ${f.verdict === 'BLOCKED' ? 'deny' : 'allow'}`}>{f.verdict}</span></td>
+                            <td>{f.reason || '—'}</td>
+                            <td className="actions">
+                              {f.verdict !== 'BLOCKED' && (
+                                <button type="button" className="secondary" onClick={() => blockFlow(f)}>
+                                  Block Flow
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                className="secondary"
+                                onClick={() => quarantineAgent(f.agent_id, `Network ${f.dst_host}:${f.dst_port}`)}
+                              >
+                                Quarantine Agent
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                </section>
+              )}
+            </>
+          )}
+
+          {/* VIEW: VAULT (Protected Paths & Sentry Zero-Leak Secrets) */}
+          {activeTab === 'vault' && (
+            <>
+              {overview?.vault && (
+                <section className="grid-2" aria-label="Protected Paths and Secret Vault">
+                  <div className="frame">
+                    <p className="eyebrow">CREDENTIAL &amp; FILE GUARD</p>
+                    <h2>Protected Sensitive Paths</h2>
+                    <div className="agent-specs">
+                      {(overview.vault.protected_paths || []).map((vp) => (
+                        <div className="spec-line" key={vp.path}>
+                          <span className="mono">{vp.path} · {vp.label}</span>
+                          <button
+                            type="button"
+                            className={vp.locked ? 'primary' : 'secondary'}
+                            onClick={() => toggleVaultPath(vp.path, !vp.locked)}
+                          >
+                            {vp.locked ? 'LOCKED' : 'Unlocked (Lock)'}
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="frame">
+                    <div className="card-header">
+                      <div>
+                        <p className="eyebrow">SENTRY ZERO-LEAK SCRUBBER</p>
+                        <h2>Secrets Blocked from Leaving Device</h2>
+                      </div>
+                      <span className="badge success">{overview.vault.total_redactions || 0} Scrubbed</span>
+                    </div>
+                    {(!overview.vault.recent_redactions || overview.vault.recent_redactions.length === 0) ? (
+                      <p className="empty">No secret leaks intercepted yet.</p>
+                    ) : (
+                      <div className="agent-specs">
+                        {overview.vault.recent_redactions.map((r, idx) => (
+                          <div className="spec-line" key={`${r.agent_id}:${idx}`}>
+                            <span className="mono">{r.agent_id} · {r.tool_name}</span>
+                            <span className="badge warning">{r.secret_kind}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </section>
+              )}
+            </>
+          )}
+
+          {/* VIEW: POSTURE (Hardware, Air-Gap, Kill Switches, HITL) */}
+          {activeTab === 'posture' && (
+            <>
+              {overview?.posture && (
+                <section className="grid-2" aria-label="Host Posture and Privacy Boundary">
+                  <div className="frame">
+                    <p className="eyebrow">HOST HARDWARE &amp; SELF-INTEGRITY</p>
+                    <h2>Device Security Posture</h2>
+                    <div className="agent-specs">
+                      <div className="spec-line"><span>Secure Boot:</span><span className="mono">{String(overview.posture.hardware?.secure_boot || 'unknown').toUpperCase()}</span></div>
+                      <div className="spec-line"><span>Disk Encryption:</span><span className="mono">{String(overview.posture.hardware?.disk_encryption || 'unknown').toUpperCase()}</span></div>
+                      <div className="spec-line"><span>TPM 2.0 Module:</span><span className="mono">{String(overview.posture.hardware?.tpm || 'unknown').toUpperCase()}</span></div>
+                      <div className="spec-line"><span>MCP Firewall:</span><span className="badge success">{overview.posture.self_integrity?.mcp_firewall || 'active'}</span></div>
+                      <div className="spec-line"><span>Policy Signature:</span><span className="badge success">{overview.posture.self_integrity?.policy_signature || 'verified'}</span></div>
+                      <div className="spec-line"><span>Receipt Chain:</span><span className="badge success">{overview.posture.self_integrity?.receipt_chain || 'chained'}</span></div>
+                    </div>
+                  </div>
+                  <div className="frame">
+                    <div className="card-header">
+                      <div>
+                        <p className="eyebrow">LOCAL-FIRST GUARANTEE</p>
+                        <h2>Privacy Boundary</h2>
+                      </div>
                       <button
                         type="button"
-                        className="secondary"
-                        onClick={() => quarantineAgent(t.agent_id, `${t.tool_name}: ${t.reason}`)}
+                        className={overview.posture.privacy_boundary?.air_gapped ? 'primary' : 'secondary'}
+                        onClick={() => toggleAirGap(!overview.posture.privacy_boundary?.air_gapped)}
                       >
-                        Quarantine Agent
+                        {overview.posture.privacy_boundary?.air_gapped ? 'AIR-GAPPED (Go Online)' : 'Enable Air-Gap'}
                       </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </section>
-      )}
+                    </div>
+                    <div className="agent-specs">
+                      <div className="spec-line"><span>Stays 100% Local:</span><span className="mono">{(overview.posture.privacy_boundary?.stays_local || []).join(' · ')}</span></div>
+                      <div className="spec-line">
+                        <span>Synced to Cloud:</span>
+                        <span className="mono">
+                          {overview.posture.privacy_boundary?.air_gapped
+                            ? 'NONE (Air-Gapped Local-Only Mode)'
+                            : (overview.posture.privacy_boundary?.synced_to_cloud || []).join(' · ')}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+              )}
 
-      {overview?.resources?.buckets && (
-        <>
-          <section className="grid-2" aria-label="CPU and RAM Resource Graphs">
-            <ActivityGraph
-              eyebrow="HOST COMPUTE TELEMETRY"
-              title="CPU Utilization"
-              buckets={overview.resources.buckets}
-              maxOverride={100}
-              unit="%"
-              badgeText={`${overview.resources.current?.cpu_pct ?? 0}%${overview.resources.current?.cpu_cores ? ` · ${overview.resources.current.cpu_cores} Cores` : ''}${overview.resources.current?.cpu_ghz ? ` · ${overview.resources.current.cpu_ghz} GHz` : ''}`}
-              series={[
-                { key: 'cpu_pct', label: 'CPU %', color: '#38bdf8' },
-              ]}
-            />
-            <ActivityGraph
-              eyebrow="HOST MEMORY & SWAP TELEMETRY"
-              title="RAM & Swap Utilization"
-              buckets={overview.resources.buckets}
-              maxOverride={100}
-              unit="%"
-              badgeText={`RAM ${overview.resources.current?.ram_pct ?? 0}% (${overview.resources.current?.ram_used_gb ?? 0}/${overview.resources.current?.ram_total_gb ?? 0} GB) · Swap ${overview.resources.current?.swap_pct ?? 0}%`}
-              series={[
-                { key: 'ram_pct', label: 'RAM %', color: '#a78bfa' },
-                { key: 'swap_pct', label: 'Swap %', color: '#f59e0b' },
-              ]}
-            />
-          </section>
-
-          <section className="grid-2" aria-label="System Load and Network Throughput Graphs">
-            <ActivityGraph
-              eyebrow="KERNEL RUN-QUEUE TELEMETRY"
-              title="System Load Average"
-              buckets={overview.resources.buckets}
-              badgeText={`${overview.resources.current?.load_1m ?? 0} / ${overview.resources.current?.load_5m ?? 0} / ${overview.resources.current?.load_15m ?? 0}${overview.resources.current?.threads_total ? ` · ${overview.resources.current.threads_total} Threads` : ''}`}
-              series={[
-                { key: 'load_1m', label: 'Load 1m', color: '#38bdf8' },
-                { key: 'load_5m', label: 'Load 5m', color: '#818cf8' },
-                { key: 'load_15m', label: 'Load 15m', color: '#64748b' },
-              ]}
-            />
-            <ActivityGraph
-              eyebrow="PHYSICAL NIC TELEMETRY (/proc/net/dev)"
-              title="Network Interface Throughput"
-              buckets={overview.resources.buckets}
-              unit=" KB/s"
-              badgeText={`RX ${overview.resources.current?.net_rx_kbps ?? 0} KB/s · TX ${overview.resources.current?.net_tx_kbps ?? 0} KB/s`}
-              series={[
-                { key: 'net_rx_kbps', label: 'Download (RX KB/s)', color: '#34d399' },
-                { key: 'net_tx_kbps', label: 'Upload (TX KB/s)', color: '#60a5fa' },
-              ]}
-            />
-          </section>
-
-          <section className="grid-2" aria-label="Disk IO and TCP Socket Graphs">
-            <ActivityGraph
-              eyebrow="STORAGE BLOCK I/O (/proc/diskstats)"
-              title="Disk I/O Throughput"
-              buckets={overview.resources.buckets}
-              unit=" KB/s"
-              badgeText={`Read ${overview.resources.current?.disk_read_kbps ?? 0} KB/s · Write ${overview.resources.current?.disk_write_kbps ?? 0} KB/s`}
-              series={[
-                { key: 'disk_read_kbps', label: 'Disk Read (KB/s)', color: '#2dd4bf' },
-                { key: 'disk_write_kbps', label: 'Disk Write (KB/s)', color: '#fb923c' },
-              ]}
-            />
-            <ActivityGraph
-              eyebrow="KERNEL SOCKET TABLE (/proc/net/tcp)"
-              title="TCP Socket States"
-              buckets={overview.resources.buckets}
-              badgeText={`${overview.resources.current?.tcp_established ?? 0} Estab · ${overview.resources.current?.tcp_listen ?? 0} Listen · ${overview.resources.current?.tcp_time_wait ?? 0} Wait`}
-              series={[
-                { key: 'tcp_established', label: 'Established', color: '#38bdf8' },
-                { key: 'tcp_listen', label: 'Listening', color: '#34d399' },
-                { key: 'tcp_time_wait', label: 'Time-Wait / Closing', color: '#f59e0b' },
-              ]}
-            />
-          </section>
-
-          <section className="grid-2" aria-label="Hardware Thermals and Scheduler Graphs">
-            <ActivityGraph
-              eyebrow="SILICON SENSORS (/sys/class/hwmon)"
-              title="Hardware Thermals"
-              buckets={overview.resources.buckets}
-              maxOverride={100}
-              unit="°C"
-              badgeText={`CPU ${overview.resources.current?.cpu_temp_c ?? 0}°C${overview.resources.current?.gpu_temp_c ? ` · GPU ${overview.resources.current.gpu_temp_c}°C` : ''}`}
-              series={[
-                { key: 'cpu_temp_c', label: 'CPU Temp (°C)', color: '#f87171' },
-                { key: 'gpu_temp_c', label: 'GPU Temp (°C)', color: '#fbbf24' },
-              ]}
-            />
-            <ActivityGraph
-              eyebrow="KERNEL SCHEDULER (/proc/stat)"
-              title="Context Switches & Interrupts"
-              buckets={overview.resources.buckets}
-              unit=" k/s"
-              badgeText={`${overview.resources.current?.ctxt_kps ?? 0}k ctxt/s · ${overview.resources.current?.intr_kps ?? 0}k intr/s`}
-              series={[
-                { key: 'ctxt_kps', label: 'Context Switches (k/s)', color: '#c084fc' },
-                { key: 'intr_kps', label: 'Interrupts (k/s)', color: '#22d3ee' },
-              ]}
-            />
-          </section>
-        </>
-      )}
-
-      {overview?.activity_series?.buckets && (
-        <section className="grid-2" aria-label="Live Activity Graphs">
-          <ActivityGraph
-            eyebrow="REAL-TIME ENFORCEMENT TELEMETRY"
-            title="Agent Activity & Blocks"
-            buckets={overview.activity_series.buckets}
-            series={[
-              { key: 'allowed', label: 'Allowed', color: '#38bdf8' },
-              { key: 'blocked', label: 'Blocked', color: '#ef4444' },
-              { key: 'redactions', label: 'Secrets Scrubbed', color: '#f59e0b' },
-            ]}
-          />
-          <ActivityGraph
-            eyebrow="SOCKET & EGRESS TELEMETRY"
-            title="Network Flows Over Time"
-            buckets={overview.activity_series.buckets}
-            series={[
-              { key: 'network_flows', label: 'Network Flows', color: '#10b981' },
-              { key: 'blocked', label: 'Blocked Events', color: '#ef4444' },
-            ]}
-          />
-        </section>
-      )}
-
-      {overview?.ports_monitor && (
-        <section className="frame" aria-labelledby="ports-monitor-title">
-          <div className="card-header">
-            <div>
-              <p className="eyebrow">HOST SOCKET SURFACE (/proc/net/tcp)</p>
-              <h2 id="ports-monitor-title">Network Port Monitor</h2>
-            </div>
-            <div className="actions">
-              <span className="badge accent">{overview.ports_monitor.listening_count || 0} Listening</span>
-              <span className={`badge ${(overview.ports_monitor.exposed_count || 0) > 0 ? 'warning' : 'success'}`}>
-                {overview.ports_monitor.exposed_count || 0} LAN Exposed
-              </span>
-            </div>
-          </div>
-          {(!overview.ports_monitor.ports || overview.ports_monitor.ports.length === 0) ? (
-            <p className="empty">No listening ports detected.</p>
-          ) : (
-            <table>
-              <thead>
-                <tr>
-                  <th>Port / Proto</th>
-                  <th>Bind Address</th>
-                  <th>Exposure</th>
-                  <th>Process / PID</th>
-                  <th>Status</th>
-                  <th><span className="sr">Action</span></th>
-                </tr>
-              </thead>
-              <tbody>
-                {overview.ports_monitor.ports.slice(0, 12).map((p) => (
-                  <tr key={`${p.protocol}:${p.bind_address}:${p.port}`}>
-                    <td className="mono">{p.port} / {p.protocol}</td>
-                    <td className="mono">{p.bind_address}</td>
-                    <td>
-                      <span className={`badge ${p.exposure === 'LAN_EXPOSED' || p.suspicious ? 'warning' : 'success'}`}>
-                        {p.suspicious ? 'SUSPICIOUS PORT' : p.exposure}
-                      </span>
-                    </td>
-                    <td className="mono">{p.process_name} ({p.pid || '—'})</td>
-                    <td>
-                      <span className={`action ${p.blocked ? 'deny' : 'allow'}`}>
-                        {p.blocked ? 'BLOCKED' : p.state}
-                      </span>
-                    </td>
-                    <td className="actions">
-                      {!p.blocked && bridge?.blockNetworkFlow && (
+              {(overview?.kill_switches || overview?.hitl_pending) && (
+                <section className="grid-2" aria-label="A2A Kill Switches and Local HITL">
+                  <div className="frame">
+                    <h2>A2A Kill Switches (Offline-Safe)</h2>
+                    <div className="agent-specs">
+                      <div className="spec-line">
+                        <span>A2A Outbox Pending:</span>
+                        <span className="mono">{overview?.a2a?.outbox_pending ?? 0}</span>
+                      </div>
+                      <div className="spec-line">
+                        <span>Tier 3 Autonomous Release:</span>
                         <button
                           type="button"
                           className="secondary"
-                          onClick={() => blockFlow({
-                            dst_ip: p.bind_address,
-                            dst_port: p.port,
-                            dst_host: p.bind_address,
-                            agent_id: p.process_name,
-                          })}
+                          disabled={!bridge?.setKillSwitch}
+                          onClick={() => toggleKillSwitch('tier3_disabled', !overview.kill_switches?.tier3_disabled)}
                         >
-                          Block Port
+                          {overview.kill_switches?.tier3_disabled ? 'DISABLED (Re-enable)' : 'ACTIVE (Kill)'}
                         </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </section>
-      )}
-
-      {overview?.agent_network && (
-        <section className="frame" aria-labelledby="agent-net-title">
-          <div className="card-header">
-            <div>
-              <p className="eyebrow">PER-AGENT EGRESS &amp; SOCKET TELEMETRY</p>
-              <h2 id="agent-net-title">Agent Network Traffic &amp; Flows</h2>
-            </div>
-            <span className="badge accent">
-              {overview.agent_network.blocked_destinations?.length || 0} Blocked Destinations
-            </span>
-          </div>
-          {overview.agent_network.flows.length === 0 ? (
-            <p className="empty">No active or flagged agent network flows recorded.</p>
-          ) : (
-            <table>
-              <thead>
-                <tr>
-                  <th>Agent / PID</th>
-                  <th>Destination</th>
-                  <th>Severity</th>
-                  <th>Verdict</th>
-                  <th>Reason</th>
-                  <th><span className="sr">Actions</span></th>
-                </tr>
-              </thead>
-              <tbody>
-                {overview.agent_network.flows.map((f) => (
-                  <tr key={f.flow_id}>
-                    <td className="mono">{f.agent_id} ({f.process_name} · {f.pid})</td>
-                    <td className="mono">{f.protocol} {f.dst_host}:{f.dst_port}</td>
-                    <td><span className={`badge ${f.severity === 'CRITICAL' || f.severity === 'HIGH' ? 'warning' : 'accent'}`}>{f.severity}</span></td>
-                    <td><span className={`action ${f.verdict === 'BLOCKED' ? 'deny' : 'allow'}`}>{f.verdict}</span></td>
-                    <td>{f.reason || '—'}</td>
-                    <td className="actions">
-                      {f.verdict !== 'BLOCKED' && (
-                        <button type="button" className="secondary" onClick={() => blockFlow(f)}>
-                          Block Flow
+                      </div>
+                      <div className="spec-line">
+                        <span>Remote A2A Commands:</span>
+                        <button
+                          type="button"
+                          className="secondary"
+                          disabled={!bridge?.setKillSwitch}
+                          onClick={() => toggleKillSwitch('remote_commands_disabled', !overview.kill_switches?.remote_commands_disabled)}
+                        >
+                          {overview.kill_switches?.remote_commands_disabled ? 'DISABLED (Re-enable)' : 'ACTIVE (Kill)'}
                         </button>
-                      )}
-                      <button
-                        type="button"
-                        className="secondary"
-                        onClick={() => quarantineAgent(f.agent_id, `Network ${f.dst_host}:${f.dst_port}`)}
-                      >
-                        Quarantine Agent
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </section>
-      )}
-
-      {overview?.agents && (
-        <section className="frame" aria-labelledby="agents-roster-title">
-          <div className="card-header">
-            <div>
-              <p className="eyebrow">ACTIVE AGENT ROSTER &amp; EGRESS PROFILES</p>
-              <h2 id="agents-roster-title">Running AI Agents on This Device</h2>
-            </div>
-            <span className="badge accent">{overview.agents.length} Detected</span>
-          </div>
-          {overview.agents.length === 0 ? (
-            <p className="empty">No active AI agents registered on this host yet.</p>
-          ) : (
-            <table>
-              <thead>
-                <tr>
-                  <th>Agent</th>
-                  <th>Runtime / PID</th>
-                  <th>Status</th>
-                  <th>Egress Profile</th>
-                  <th><span className="sr">Actions</span></th>
-                </tr>
-              </thead>
-              <tbody>
-                {overview.agents.map((ag) => (
-                  <tr key={ag.agent_id}>
-                    <td className="mono">{ag.agent_id}</td>
-                    <td className="mono">{ag.runtime} ({ag.pid || '—'})</td>
-                    <td>
-                      <span className={`badge ${ag.status === 'quarantined' || ag.status === 'shadow_unregistered' ? 'warning' : 'success'}`}>
-                        {ag.status === 'shadow_unregistered' ? 'SHADOW AI' : ag.status.toUpperCase()}
-                      </span>
-                    </td>
-                    <td>
-                      <div className="actions">
-                        {['llm_apis_only', 'air_gapped', 'standard'].map((prof) => (
-                          <button
-                            key={prof}
-                            type="button"
-                            className={ag.egress_profile === prof ? 'primary' : 'secondary'}
-                            onClick={() => updateEgressProfile(ag.agent_id, prof)}
-                          >
-                            {prof === 'llm_apis_only' ? 'LLM APIs' : prof === 'air_gapped' ? 'Air-Gapped' : 'Standard'}
-                          </button>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="frame">
+                    <h2>Pending Local HITL Approvals</h2>
+                    {(!overview.hitl_pending || overview.hitl_pending.length === 0) ? (
+                      <p className="empty">No pending approvals.</p>
+                    ) : (
+                      <div className="agent-specs">
+                        {overview.hitl_pending.map((h) => (
+                          <div className="spec-line" key={h.request_id}>
+                            <span className="mono">{h.tool_name} · {h.reason}</span>
+                            <span className="actions">
+                              <button type="button" className="primary" onClick={() => decideHitl(h.request_id, 'approve')}>Approve</button>
+                              <button type="button" className="secondary" onClick={() => decideHitl(h.request_id, 'deny')}>Deny</button>
+                            </span>
+                          </div>
                         ))}
                       </div>
-                    </td>
-                    <td className="actions">
-                      {ag.status === 'quarantined' ? (
-                        <button type="button" className="secondary" onClick={() => releaseAgent(ag.agent_id)}>Release</button>
-                      ) : (
-                        <button type="button" className="secondary" onClick={() => quarantineAgent(ag.agent_id, 'operator_roster_quarantine')}>Quarantine</button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </section>
-      )}
-
-      {overview?.vault && (
-        <section className="grid-2" aria-label="Protected Paths and Secret Vault">
-          <div className="frame">
-            <p className="eyebrow">CREDENTIAL &amp; FILE GUARD</p>
-            <h2>Protected Sensitive Paths</h2>
-            <div className="agent-specs">
-              {(overview.vault.protected_paths || []).map((vp) => (
-                <div className="spec-line" key={vp.path}>
-                  <span className="mono">{vp.path} · {vp.label}</span>
-                  <button
-                    type="button"
-                    className={vp.locked ? 'primary' : 'secondary'}
-                    onClick={() => toggleVaultPath(vp.path, !vp.locked)}
-                  >
-                    {vp.locked ? 'LOCKED' : 'Unlocked (Lock)'}
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-          <div className="frame">
-            <div className="card-header">
-              <div>
-                <p className="eyebrow">SENTRY ZERO-LEAK SCRUBBER</p>
-                <h2>Secrets Blocked from Leaving Device</h2>
-              </div>
-              <span className="badge success">{overview.vault.total_redactions || 0} Scrubbed</span>
-            </div>
-            {(!overview.vault.recent_redactions || overview.vault.recent_redactions.length === 0) ? (
-              <p className="empty">No secret leaks intercepted yet.</p>
-            ) : (
-              <div className="agent-specs">
-                {overview.vault.recent_redactions.map((r, idx) => (
-                  <div className="spec-line" key={`${r.agent_id}:${idx}`}>
-                    <span className="mono">{r.agent_id} · {r.tool_name}</span>
-                    <span className="badge warning">{r.secret_kind}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </section>
-      )}
-
-      {overview?.posture && (
-        <section className="grid-2" aria-label="Host Posture and Privacy Boundary">
-          <div className="frame">
-            <p className="eyebrow">HOST HARDWARE &amp; SELF-INTEGRITY</p>
-            <h2>Device Security Posture</h2>
-            <div className="agent-specs">
-              <div className="spec-line"><span>Secure Boot:</span><span className="mono">{String(overview.posture.hardware?.secure_boot || 'unknown').toUpperCase()}</span></div>
-              <div className="spec-line"><span>Disk Encryption:</span><span className="mono">{String(overview.posture.hardware?.disk_encryption || 'unknown').toUpperCase()}</span></div>
-              <div className="spec-line"><span>TPM 2.0 Module:</span><span className="mono">{String(overview.posture.hardware?.tpm || 'unknown').toUpperCase()}</span></div>
-              <div className="spec-line"><span>MCP Firewall:</span><span className="badge success">{overview.posture.self_integrity?.mcp_firewall || 'active'}</span></div>
-              <div className="spec-line"><span>Policy Signature:</span><span className="badge success">{overview.posture.self_integrity?.policy_signature || 'verified'}</span></div>
-              <div className="spec-line"><span>Receipt Chain:</span><span className="badge success">{overview.posture.self_integrity?.receipt_chain || 'chained'}</span></div>
-            </div>
-          </div>
-          <div className="frame">
-            <div className="card-header">
-              <div>
-                <p className="eyebrow">LOCAL-FIRST GUARANTEE</p>
-                <h2>Privacy Boundary</h2>
-              </div>
-              <button
-                type="button"
-                className={overview.posture.privacy_boundary?.air_gapped ? 'primary' : 'secondary'}
-                onClick={() => toggleAirGap(!overview.posture.privacy_boundary?.air_gapped)}
-              >
-                {overview.posture.privacy_boundary?.air_gapped ? 'AIR-GAPPED (Go Online)' : 'Enable Air-Gap'}
-              </button>
-            </div>
-            <div className="agent-specs">
-              <div className="spec-line"><span>Stays 100% Local:</span><span className="mono">{(overview.posture.privacy_boundary?.stays_local || []).join(' · ')}</span></div>
-              <div className="spec-line">
-                <span>Synced to Cloud:</span>
-                <span className="mono">
-                  {overview.posture.privacy_boundary?.air_gapped
-                    ? 'NONE (Air-Gapped Local-Only Mode)'
-                    : (overview.posture.privacy_boundary?.synced_to_cloud || []).join(' · ')}
-                </span>
-              </div>
-            </div>
-          </div>
-        </section>
-      )}
-
-      {(overview?.kill_switches || overview?.hitl_pending) && (
-        <section className="grid-2" aria-label="A2A Kill Switches and Local HITL">
-          <div className="frame">
-            <h2>A2A Kill Switches (Offline-Safe)</h2>
-            <div className="agent-specs">
-              <div className="spec-line">
-                <span>A2A Outbox Pending:</span>
-                <span className="mono">{overview?.a2a?.outbox_pending ?? 0}</span>
-              </div>
-              <div className="spec-line">
-                <span>Tier 3 Autonomous Release:</span>
-                <button
-                  type="button"
-                  className="secondary"
-                  disabled={!bridge?.setKillSwitch}
-                  onClick={() => toggleKillSwitch('tier3_disabled', !overview.kill_switches?.tier3_disabled)}
-                >
-                  {overview.kill_switches?.tier3_disabled ? 'DISABLED (Re-enable)' : 'ACTIVE (Kill)'}
-                </button>
-              </div>
-              <div className="spec-line">
-                <span>Remote A2A Commands:</span>
-                <button
-                  type="button"
-                  className="secondary"
-                  disabled={!bridge?.setKillSwitch}
-                  onClick={() => toggleKillSwitch('remote_commands_disabled', !overview.kill_switches?.remote_commands_disabled)}
-                >
-                  {overview.kill_switches?.remote_commands_disabled ? 'DISABLED (Re-enable)' : 'ACTIVE (Kill)'}
-                </button>
-              </div>
-            </div>
-          </div>
-          <div className="frame">
-            <h2>Pending Local HITL Approvals</h2>
-            {(!overview.hitl_pending || overview.hitl_pending.length === 0) ? (
-              <p className="empty">No pending approvals.</p>
-            ) : (
-              <div className="agent-specs">
-                {overview.hitl_pending.map((h) => (
-                  <div className="spec-line" key={h.request_id}>
-                    <span className="mono">{h.tool_name} · {h.reason}</span>
-                    <span className="actions">
-                      <button type="button" className="primary" onClick={() => decideHitl(h.request_id, 'approve')}>Approve</button>
-                      <button type="button" className="secondary" onClick={() => decideHitl(h.request_id, 'deny')}>Deny</button>
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </section>
-      )}
-
-      <section className="frame" aria-labelledby="frozen-title">
-        <h2 id="frozen-title">Frozen processes</h2>
-        {overview && frozen.length === 0 && <p className="empty">No open freezes.</p>}
-        {frozen.length > 0 && (
-          <table>
-            <thead>
-              <tr><th>PID</th><th>Frozen at</th><th>State</th><th>Decision to freeze</th><th><span className="sr">Action</span></th></tr>
-            </thead>
-            <tbody>
-              {frozen.map((f) => (
-                <tr key={`${f.pid}:${f.event_id}`}>
-                  <td className="mono">{f.pid}</td>
-                  <td className="mono">{f.since || '—'}</td>
-                  <td><span className={`state ${f.state}`}>{STATE_LABEL[f.state] || f.state}</span></td>
-                  <td className="mono">{formatMs(f.handle_to_contain_ms)}</td>
-                  <td className="actions">
-                    {!canResume(f.state) ? (
-                      <small>{f.state === 'running' ? 'Already running: nothing to resume' : 'Process has exited'}</small>
-                    ) : confirming === f.pid ? (
-                      <>
-                        <button type="button" className="primary" disabled={busy === f.pid} onClick={() => resume(f)}>
-                          {busy === f.pid ? 'Resuming…' : `Confirm resume ${f.pid}`}
-                        </button>
-                        <button type="button" className="secondary" disabled={busy === f.pid} onClick={() => setConfirming(null)}>Cancel</button>
-                      </>
-                    ) : (
-                      <button type="button" className="secondary" onClick={() => { setResult(null); setConfirming(f.pid) }}>Resume</button>
                     )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-        {confirming !== null && (
-          <p className="message" role="status">
-            Resuming lets this process run again. It is recorded locally, and reported to the console if a device config is set.
-          </p>
-        )}
-        {result && (
-          <div className={`message ${result.ok ? '' : 'error'}`} role="status" aria-live="polite">
-            <b>{result.ok ? `Resumed pid ${result.pid}.` : `Could not resume pid ${result.pid}.`}</b>
-            {(result.stdout || result.stderr) && <pre>{[result.stdout, result.stderr].filter(Boolean).join('\n').trim()}</pre>}
-          </div>
-        )}
-      </section>
+                  </div>
+                </section>
+              )}
+            </>
+          )}
 
-      <section className="frame" aria-labelledby="decisions-title">
-        <h2 id="decisions-title">Recent decisions</h2>
-        {overview && overview.recent_decisions.length === 0 && <p className="empty">No decisions recorded yet.</p>}
-        {overview && overview.recent_decisions.length > 0 && (
-          <table>
-            <thead>
-              <tr><th>Time</th><th>Event</th><th>Action</th><th>Rule</th><th>Evidence</th></tr>
-            </thead>
-            <tbody>
-              {overview.recent_decisions.map((d, i) => (
-                <tr key={`${d.time}:${i}`}>
-                  <td className="mono">{d.time || '—'}</td>
-                  <td>{d.class || '—'}</td>
-                  <td><span className={`action ${d.action}`}>{d.action || '—'}</span></td>
-                  <td className="mono">{d.rule_id || '—'}</td>
-                  <td>{EXPORT_LABEL[d.export_status] || d.export_status}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </section>
+          {/* VIEW: AUDIT (Decisions Log, Export Signed Audit, Notes) */}
+          {activeTab === 'audit' && (
+            <>
+              <section className="frame">
+                <div className="card-header">
+                  <div>
+                    <p className="eyebrow">CRYPTOGRAPHIC MERKLE AUDIT TRAIL</p>
+                    <h2>Recent Local Decisions</h2>
+                  </div>
+                  {bridge?.exportAuditBundle && (
+                    <button type="button" className="primary" onClick={downloadAuditBundle}>
+                      <Download size={14} /> Download Signed Audit Bundle (.json)
+                    </button>
+                  )}
+                </div>
+                {overview && overview.recent_decisions.length === 0 && <p className="empty">No decisions recorded yet.</p>}
+                {overview && overview.recent_decisions.length > 0 && (
+                  <table>
+                    <thead>
+                      <tr><th>Time</th><th>Event</th><th>Action</th><th>Rule</th><th>Evidence</th></tr>
+                    </thead>
+                    <tbody>
+                      {overview.recent_decisions.map((d, i) => (
+                        <tr key={`${d.time}:${i}`}>
+                          <td className="mono">{d.time || '—'}</td>
+                          <td>{d.class || '—'}</td>
+                          <td><span className={`action ${d.action}`}>{d.action || '—'}</span></td>
+                          <td className="mono">{d.rule_id || '—'}</td>
+                          <td>{EXPORT_LABEL[d.export_status] || d.export_status}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </section>
 
-      {overview && overview.notes.length > 0 && (
-        <section className="frame" aria-labelledby="notes-title">
-          <h2 id="notes-title">Notes</h2>
-          <ul className="notes">{overview.notes.map((n) => <li key={n}>{n}</li>)}</ul>
-        </section>
-      )}
-    </main>
+              {overview && overview.notes.length > 0 && (
+                <section className="frame" aria-labelledby="notes-title">
+                  <h2 id="notes-title">Notes</h2>
+                  <ul className="notes">{overview.notes.map((n) => <li key={n}>{n}</li>)}</ul>
+                </section>
+              )}
+            </>
+          )}
+        </main>
+      </div>
+    </div>
   )
 }
