@@ -6,6 +6,14 @@
 
 ---
 
+## Table of contents
+
+- [1. Overview](#1-overview)
+- [2. Auth0 OIDC Integration Architecture](#2-auth0-oidc-integration-architecture)
+  - [Configuration Parameters](#configuration-parameters)
+- [3. UI Layout & Accessibility Standard](#3-ui-layout-accessibility-standard)
+- [4. Verification & Testing](#4-verification-testing)
+
 ## 1. Overview
 
 Xibalba Shield's user authentication architecture supports zero-trust operator access, web console single-sign-on (SSO), and cryptographic device pairing for headless or desktop agent environments.

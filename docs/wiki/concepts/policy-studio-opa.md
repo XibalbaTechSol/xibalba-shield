@@ -10,6 +10,11 @@ last_updated: 2026-11-20
 
 Xibalba Shield provides an integrated Policy Pack Studio and live Rego editor within the Operator Console, allowing security administrators to view, edit, validate, and hot-deploy Open Policy Agent (OPA) rules.
 
+## Table of contents
+
+- [Policy Pack Architecture](#policy-pack-architecture)
+- [In-Browser Live Editor & Hot Deployment](#in-browser-live-editor-hot-deployment)
+
 ## Policy Pack Architecture
 
 Policies are organized into modular Rego packs located under `shield/policies/rego/*.rego`:

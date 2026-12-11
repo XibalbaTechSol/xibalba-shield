@@ -561,3 +561,27 @@
 - Published direct leadership communications channels: `jacob@xibalbasolutions.com`, telephone `+1 (262) 864-1589`, and portal `https://xibalbasolutions.com`.
 - Updated `docs/wiki/WIKI_INDEX.md` catalog (18 pages total: 13 concepts) and `docs/wiki/index.md`.
 
+## [2026-12-10] feat(slm,tier3) | Tier 3 reaches a live provider; Tier 2 measured and not enforcement-grade
+
+- Tier 3 is implemented, not planned: `tier3_tokenlab_backend.py` (AMD Token Lab, OpenAI-compatible),
+  `tier3_http_backend.py`, `tier3_consumer.py`, `tier3_evidence.py`, `tier3_safety.py`, plus
+  `EscalationRequest`/`EscalationResponse` and `shield run --tier3-backend {none,http,tokenlab}
+  --tier3-mode {shadow,enforce}`. Merged in `xibalba-shield#144` (squash `3511b4b`).
+- Live exercise against `https://api.tokenlab.amd.com/v1/chat/completions`: reverse shell `confirm`
+  (34.9 s), credential exfiltration `confirm` (10.1 s), benign build `uncertain` (51.7 s). Verified
+  fail-closed for `401`/`404`/`429`/`ReadTimeout`/`ConnectError`, each returning `uncertain` +
+  `contain`.
+- Defect found by the live run and fixed: the catalog model id is case-sensitive, and the code
+  defaulted to `qwen3.8-27b`, so every default configuration returned `404 model_not_found` while
+  failing closed. `DEFAULT_TOKENLAB_MODEL` is now `Qwen3.8-27B`, imported by `cli.py` rather than
+  duplicated, with a regression test pinning the contract.
+- Tier 2 measured with the real 491 MB Qwen2.5-0.5B GGUF on CPU: 2.9–5.3 s per decision (mean
+  4.1 s), and a CONTAIN bias — `git status --porcelain` contained at 0.844 and `python3 -c 'import
+  socket'` at 0.706, with `allow` never the argmax. Tier 2 therefore stays observation-only; the
+  DeBERTa student fine-tune that would address this has still never been run.
+- Open safety item: in `--tier3-mode enforce`, a `release` verdict resumes the contained process,
+  and a small model (`MiniCPM5-2B`) returned `release` for `tar czf /tmp/x.tgz /home/user`. Release
+  needs an adjudicator allowlist or second-opinion gate before enforce is used.
+- See `docs/handoffs/2026-12-10-shield-slm-tier3-live-handoff.md` for evidence paths, hashes, and
+  the parallel cockpit lane's unmerged state.
+

@@ -215,8 +215,9 @@ Tier 3 (A2A Escalation):                  └──────→ Cloud Frontie
 ```
 
 1. **Tier 1 (Deterministic Core, real and wired):** OPA/Rego policy executed locally for baseline known-bad behaviors — see "Policy Model" above for the current OPA-dependency caveat.
-2. **Tier 2 (Local Xibalba SLM, real inference, demo-stage integration):** A local Small Language Model analyzes semantic intent and detects zero-day anomalies without sending telemetry to the cloud.
-3. **Tier 3 (Cloud Frontier Inference, `[PLANNED]`):** When the local SLM encounters ambiguous, high-novelty events, it will use structured Agent-to-Agent (A2A) communication to escalate to a cloud frontier model. No code exists for this tier yet — honestly unbuilt, not a placeholder pretending otherwise.
+2. **Tier 2 (Local Xibalba SLM, real inference, observation-only):** A local Small Language Model analyzes semantic intent and detects zero-day anomalies without sending telemetry to the cloud. Measured on the real 491 MB Qwen2.5-0.5B quantized model (CPU, 2026-12-10): 2.9–5.3 s per decision, and a CONTAIN bias — `git status --porcelain` was contained at 0.844 confidence. It is wired and tested, but it is not accurate enough to freeze processes with, so it stays observation-only until the trained student model exists.
+3. **Tier 3 (Cloud Frontier Inference, real and exercised live):** When the local SLM encounters ambiguous events, Shield escalates bounded, redacted evidence to a cloud frontier model through a structured Agent-to-Agent (A2A) payload. Implemented end to end (`tier3_evidence.py`, `tier3_consumer.py`, `tier3_safety.py`, `tier3_tokenlab_backend.py`) and exercised against AMD Token Lab on 2026-12-10: reverse shell → `confirm`, credential exfiltration → `confirm`, benign build → `uncertain`. It fails closed on every provider error, and it is `shadow` by default: its `release` verdict is not yet gated on adjudicator quality, so `enforce` mode should not be used yet.
+
 
 ### Community: help build Tier 2
 
@@ -245,7 +246,7 @@ contribution moves the project forward faster than solo development can.
 ### Testing the cascade today: real model or simulated
 
 You don't need a fine-tuned model to exercise the Tier-2 escalation path. `shield run` accepts
-`--slm-backend {none,simulated,local}` (default `none`, unchanged behavior):
+`--slm-backend {none,simulated,local,classifier}` (default `none`, unchanged behavior):
 
 ```bash
 # Deterministic, synthetic Tier-2 stand-in -- no model file needed, safe for CI:
@@ -261,17 +262,18 @@ You don't need a fine-tuned model to exercise the Tier-2 escalation path. `shiel
 `shield/agent_core/slm_backend.py` defines the `SlmBackend` interface both implementations
 satisfy — a Tier-2 backend is only ever consulted for events Tier 1 already decided `escalate`;
 `--slm-backend none` never calls it at all. Unknown synthetic patterns remain unresolved
-`escalate` decisions, which the router fails closed because Tier 3 is not implemented. A
+`escalate` decisions; they are handed to the Tier-3 backend when one is configured
+(`--tier3-backend tokenlab`), and otherwise the router fails closed to `contain`. A
 `contain` decision from either backend still routes through the real `ActionBroker`
 (SIGSTOP-based), never through `slm_training/app.py`'s own SIGKILL-only demo containment.
 
-For high-risk cases where contextual defense is necessary, the Action Broker pauses the suspicious local process while the SLM (or, once Tier 3 is built, a Cloud Agent via A2A) returns a structured decision. Bounded actions Shield can execute on a `contain` decision:
+For high-risk cases where contextual defense is necessary, the Action Broker pauses the suspicious local process while the SLM (or, for escalated events, a cloud adjudicator via the Tier-3 A2A payload) returns a structured decision. Bounded actions Shield can execute on a `contain` decision:
 - Terminating or pausing a process
 - Revoking a specific tool capability (guardrail hooks, when an agent runtime calls them)
 - Isolating a network destination or quarantining a workspace (`[PLANNED]`)
 - Escalating severity and requiring operator approval
 
-This layered control system is designed to ensure privacy by default and reserve cloud latency/cost for the smallest slice of complex evaluations, without making endpoint security depend exclusively on the cloud — Tier 3 is the piece that isn't built yet.
+This layered control system is designed to ensure privacy by default and reserve cloud latency/cost for the smallest slice of complex evaluations, without making endpoint security depend exclusively on the cloud — Tier 3 exists and has run against a live provider, but its measured latency (10–52 s) and its ungated `release` authority are why it ships `shadow`-only.
 
 ## Current Status
 
