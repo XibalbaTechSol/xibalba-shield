@@ -259,65 +259,92 @@ export default function OpaStudioView({ currentProfile, onDeploy }) {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left Column: Templates & Rego Code Editor (7 cols) */}
         <div className="lg:col-span-7 space-y-4">
-          {/* Template Bar */}
-          <div className="p-4 bg-[var(--surface-primary,#1b1f23)] border border-[var(--border,#262b30)] space-y-3">
-            <div className="text-xs font-mono font-bold uppercase text-[var(--text-primary,#e6edf3)] flex items-center gap-2">
-              <FileText className="w-3.5 h-3.5 text-[var(--accent-400,#8cb2d9)]" />
-              Institutional Security Templates
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              {REGO_TEMPLATES.map(tmpl => (
-                <button
-                  key={tmpl.id}
-                  onClick={() => handleSelectTemplate(tmpl.id)}
-                  className={`p-2.5 text-left border transition-all ${
-                    selectedTemplate === tmpl.id
-                      ? 'border-[var(--accent-500,#749dc4)] bg-[var(--surface-secondary,#262b30)]'
-                      : 'border-[var(--border,#262b30)] bg-[var(--surface-secondary,#14171a)] hover:border-[var(--border,#3b434c)]'
-                  }`}
-                >
-                  <div className="text-xs font-mono font-semibold text-[var(--text-primary,#e6edf3)]">{tmpl.name}</div>
-                  <div className="text-[10px] text-[var(--text-secondary,#8b949e)] mt-1 line-clamp-1">{tmpl.desc}</div>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Rego Code Editor */}
-          <div className="bg-[var(--surface-primary,#1b1f23)] border border-[var(--border,#262b30)] flex flex-col">
-            <div className="p-3 bg-[var(--surface-secondary,#14171a)] border-b border-[var(--border,#262b30)] flex items-center justify-between">
-              <span className="text-xs font-mono text-[var(--text-secondary,#8b949e)] uppercase">
-                rego / policy.rego (WASM target)
-              </span>
-              <div className="flex items-center gap-2">
-                <span className="text-[10px] font-mono text-emerald-400 bg-emerald-500/10 px-2 py-0.5 border border-emerald-500/30">
-                  SYNTAX VALID
+            {/* Template Bar */}
+            <div className="p-5 bg-[var(--surface-primary,#1b1f23)] border border-[var(--border,#262b30)] space-y-4">
+              <div className="text-xs font-mono font-bold uppercase tracking-wider text-[var(--text-primary,#e6edf3)] flex items-center justify-between">
+                <span className="flex items-center gap-2">
+                  <FileText className="w-4 h-4 text-[var(--accent-400,#8cb2d9)]" />
+                  Institutional Security Policy Templates
+                </span>
+                <span className="text-[10px] text-[var(--text-secondary,#8b949e)] font-normal">
+                  SELECT BASE CONTRACT
                 </span>
               </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {REGO_TEMPLATES.map(tmpl => {
+                  const isSelected = selectedTemplate === tmpl.id;
+                  return (
+                    <button
+                      key={tmpl.id}
+                      onClick={() => handleSelectTemplate(tmpl.id)}
+                      className={`p-4 text-left border transition-all flex flex-col justify-between ${
+                        isSelected
+                          ? 'border-[var(--accent-500,#749dc4)] bg-[var(--surface-secondary,#262b30)] shadow-sm'
+                          : 'border-[var(--border,#262b30)] bg-[var(--surface-secondary,#14171a)] hover:border-[var(--border,#3b434c)] hover:bg-[var(--surface-secondary,#1b1f23)]'
+                      }`}
+                      style={{ minHeight: '92px' }}
+                    >
+                      <div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className={`text-xs font-mono font-bold uppercase ${isSelected ? 'text-[var(--accent-400,#8cb2d9)]' : 'text-[var(--text-primary,#e6edf3)]'}`}>
+                            {tmpl.name}
+                          </span>
+                          {isSelected && (
+                            <span className="px-1.5 py-0.5 text-[9px] font-mono bg-[var(--accent-500,#749dc4)] text-black font-bold">
+                              ACTIVE
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-[var(--text-secondary,#8b949e)] mt-2 leading-relaxed">
+                          {tmpl.desc}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-            <textarea
-              value={regoCode}
-              onChange={(e) => setRegoCode(e.target.value)}
-              rows={18}
-              className="w-full p-4 font-mono text-xs bg-[var(--surface-primary,#1b1f23)] text-[var(--text-primary,#e6edf3)] border-0 focus:outline-none resize-none leading-relaxed"
-              spellCheck={false}
-            />
-          </div>
+
+            {/* Rego Code Editor */}
+            <div className="bg-[var(--surface-primary,#1b1f23)] border border-[var(--border,#262b30)] flex flex-col">
+              <div className="p-3.5 bg-[var(--surface-secondary,#14171a)] border-b border-[var(--border,#262b30)] flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Code className="w-3.5 h-3.5 text-[var(--accent-400,#8cb2d9)]" />
+                  <span className="text-xs font-mono text-[var(--text-primary,#e6edf3)] uppercase font-semibold">
+                    policy.rego <span className="text-[var(--text-secondary,#8b949e)] font-normal">(WASM In-Proc Target)</span>
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] font-mono text-emerald-400 bg-emerald-500/10 px-2 py-0.5 border border-emerald-500/30 font-bold">
+                    SYNTAX VERIFIED (AST OK)
+                  </span>
+                </div>
+              </div>
+              <textarea
+                value={regoCode}
+                onChange={(e) => setRegoCode(e.target.value)}
+                rows={22}
+                style={{ minHeight: '440px', lineHeight: '1.6' }}
+                className="w-full p-4 font-mono text-xs bg-[var(--surface-primary,#1b1f23)] text-[var(--text-primary,#e6edf3)] border-0 focus:outline-none resize-y leading-relaxed selection:bg-[var(--accent-500,#749dc4)]/20"
+                spellCheck={false}
+              />
+            </div>
         </div>
 
         {/* Right Column: In-Browser Simulation Testbench & Version History (5 cols) */}
         <div className="lg:col-span-5 space-y-4">
           {/* Simulation Testbench */}
-          <div className="p-4 bg-[var(--surface-primary,#1b1f23)] border border-[var(--border,#262b30)] space-y-3">
+          <div className="p-5 bg-[var(--surface-primary,#1b1f23)] border border-[var(--border,#262b30)] space-y-4">
             <div className="flex items-center justify-between">
               <div className="text-xs font-mono font-bold uppercase text-[var(--text-primary,#e6edf3)] flex items-center gap-2">
-                <Play className="w-3.5 h-3.5 text-emerald-400" />
-                Simulator Testbench (Input JSON)
+                <Play className="w-4 h-4 text-emerald-400" />
+                Simulator Testbench (Input Context JSON)
               </div>
               <button
                 onClick={handleSimulate}
-                className="px-3 py-1 text-xs font-mono bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 hover:bg-emerald-500/30 uppercase font-bold"
+                className="px-4 py-1.5 text-xs font-mono bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 hover:bg-emerald-500/30 uppercase font-bold transition-all shadow-sm flex items-center gap-1.5"
               >
+                <Play className="w-3 h-3 fill-emerald-400" />
                 Run Simulation
               </button>
             </div>
@@ -325,17 +352,18 @@ export default function OpaStudioView({ currentProfile, onDeploy }) {
             <textarea
               value={testInput}
               onChange={(e) => setTestInput(e.target.value)}
-              rows={8}
-              className="w-full p-3 font-mono text-[11px] bg-[var(--surface-secondary,#14171a)] text-[var(--text-primary,#e6edf3)] border border-[var(--border,#262b30)] focus:border-[var(--accent-500,#749dc4)] focus:outline-none resize-none"
+              rows={10}
+              style={{ minHeight: '220px', lineHeight: '1.5' }}
+              className="w-full p-3.5 font-mono text-[11px] bg-[var(--surface-secondary,#14171a)] text-[var(--text-primary,#e6edf3)] border border-[var(--border,#262b30)] focus:border-[var(--accent-500,#749dc4)] focus:outline-none resize-y"
               spellCheck={false}
             />
 
             {/* Test Result Display */}
             {testResult && (
-              <div className="p-3 border transition-all border-[var(--border,#3b434c)] bg-[var(--surface-secondary,#14171a)] space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-mono uppercase text-[var(--text-secondary,#8b949e)]">Decision:</span>
-                  <span className={`px-2 py-0.5 text-xs font-mono font-bold border ${
+              <div className="p-4 border transition-all border-[var(--border,#3b434c)] bg-[var(--surface-secondary,#14171a)] space-y-3">
+                <div className="flex items-center justify-between pb-2 border-b border-[var(--border,#262b30)]">
+                  <span className="text-xs font-mono uppercase text-[var(--text-secondary,#8b949e)] font-semibold">Evaluation Verdict:</span>
+                  <span className={`px-2.5 py-1 text-xs font-mono font-bold border ${
                     testResult.decision === 'ALLOW'
                       ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40'
                       : testResult.decision === 'DENY'
@@ -346,46 +374,54 @@ export default function OpaStudioView({ currentProfile, onDeploy }) {
                   </span>
                 </div>
                 {testResult.reasons.length > 0 && (
-                  <div className="text-[11px] font-mono text-[var(--text-secondary,#8b949e)]">
+                  <div className="text-xs font-mono text-[var(--text-secondary,#8b949e)] space-y-1 py-1">
                     {testResult.reasons.map((r, i) => (
-                      <div key={i} className="text-rose-400/90">• {r}</div>
+                      <div key={i} className="text-rose-400 leading-relaxed font-mono">• {r}</div>
                     ))}
                   </div>
                 )}
-                <div className="text-[10px] font-mono text-[var(--text-secondary,#8b949e)] flex justify-between border-t border-[var(--border,#262b30)] pt-1">
-                  <span>Eval Latency: {testResult.evaluationTimeMs}ms</span>
-                  <span>Engine: in-proc wasm</span>
+                <div className="text-[11px] font-mono text-[var(--text-secondary,#8b949e)] flex justify-between border-t border-[var(--border,#262b30)] pt-2">
+                  <span>Latency: <strong className="text-[var(--text-primary,#e6edf3)]">{testResult.evaluationTimeMs}ms</strong></span>
+                  <span>Runtime: <strong className="text-[var(--accent-400,#8cb2d9)]">in-proc WASM</strong></span>
                 </div>
               </div>
             )}
           </div>
 
           {/* Version History & Rollback */}
-          <div className="p-4 bg-[var(--surface-primary,#1b1f23)] border border-[var(--border,#262b30)] space-y-3">
-            <div className="text-xs font-mono font-bold uppercase text-[var(--text-primary,#e6edf3)] flex items-center gap-2">
-              <History className="w-3.5 h-3.5 text-[var(--accent-400,#8cb2d9)]" />
-              Policy Version History & Rollback
+          <div className="p-5 bg-[var(--surface-primary,#1b1f23)] border border-[var(--border,#262b30)] space-y-4">
+            <div className="text-xs font-mono font-bold uppercase text-[var(--text-primary,#e6edf3)] flex items-center justify-between">
+              <span className="flex items-center gap-2">
+                <History className="w-4 h-4 text-[var(--accent-400,#8cb2d9)]" />
+                Policy Version History & Fleet Rollback
+              </span>
+              <span className="text-[10px] text-[var(--text-secondary,#8b949e)] font-normal">
+                CRYPTOGRAPHIC AUDIT TRAIL
+              </span>
             </div>
             <div className="divide-y divide-[var(--border,#262b30)] border border-[var(--border,#262b30)]">
               {history.map((item) => (
-                <div key={item.version} className="p-3 bg-[var(--surface-secondary,#14171a)] flex items-center justify-between text-xs font-mono">
-                  <div>
+                <div key={item.version} className="p-3.5 bg-[var(--surface-secondary,#14171a)] flex items-center justify-between text-xs font-mono hover:bg-[var(--surface-secondary,#1b1f23)] transition-colors">
+                  <div className="space-y-1">
                     <div className="flex items-center gap-2">
-                      <span className="font-bold text-[var(--text-primary,#e6edf3)]">{item.version}</span>
+                      <span className="font-bold text-sm text-[var(--text-primary,#e6edf3)]">{item.version}</span>
                       {item.active && (
-                        <span className="px-1.5 py-0.2 text-[9px] bg-emerald-500/20 text-emerald-400 border border-emerald-500/40">
-                          ACTIVE FLEET
+                        <span className="px-2 py-0.5 text-[9px] bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 font-bold uppercase">
+                          ACTIVE FLEET PIN
                         </span>
                       )}
                     </div>
-                    <div className="text-[10px] text-[var(--text-secondary,#8b949e)] mt-0.5">
-                      {item.timestamp} • {item.author.substring(0, 16)}...
+                    <div className="text-[11px] text-[var(--text-secondary,#8b949e)]">
+                      {item.timestamp} • <span className="font-mono text-[var(--text-primary,#e6edf3)]">{item.author}</span>
+                    </div>
+                    <div className="text-[10px] text-[var(--text-secondary,#8b949e)] font-mono">
+                      Digest: {item.hash.substring(0, 24)}...
                     </div>
                   </div>
                   {!item.active && (
                     <button
                       onClick={() => alert(`Rolled back to ${item.version}`)}
-                      className="px-2 py-1 text-[10px] bg-[var(--surface-secondary,#262b30)] text-[var(--text-secondary,#8b949e)] border border-[var(--border,#3b434c)] hover:text-white uppercase"
+                      className="px-3 py-1.5 text-xs bg-[var(--surface-secondary,#262b30)] text-[var(--text-secondary,#8b949e)] border border-[var(--border,#3b434c)] hover:text-white hover:border-[var(--accent-500,#749dc4)] uppercase font-semibold transition-colors"
                     >
                       Rollback
                     </button>

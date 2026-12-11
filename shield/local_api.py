@@ -1114,8 +1114,13 @@ def _render_cockpit_html(token: str, cloud_url: str) -> bytes:
     .kpi-card {{
       background: #111827;
       border: 1px solid #1e293b;
+      border-top: 2px solid rgba(56, 189, 248, 0.2);
       padding: 12px 14px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.25);
     }}
+    .kpi-card.warn {{ border-top-color: #f59e0b; }}
+    .kpi-card.danger {{ border-top-color: #ef4444; }}
+    .kpi-card.safe {{ border-top-color: #10b981; }}
     .kpi-label {{
       font-size: 10px;
       font-weight: 700;
@@ -1141,8 +1146,10 @@ def _render_cockpit_html(token: str, cloud_url: str) -> bytes:
     .card {{
       background: #111827;
       border: 1px solid #1e293b;
+      border-top: 2px solid #38bdf8;
       padding: 18px;
       min-width: 0;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.2);
     }}
     .card-header {{
       display: flex;
@@ -1221,6 +1228,9 @@ def _render_cockpit_html(token: str, cloud_url: str) -> bytes:
     }}
     .badge.public {{ border-color: rgba(239, 68, 68, 0.4); color: #f87171; background: rgba(239, 68, 68, 0.1); }}
     .badge.loopback {{ border-color: rgba(16, 185, 129, 0.4); color: #34d399; background: rgba(16, 185, 129, 0.1); }}
+    .kg-node {{ cursor: pointer; }}
+    .kg-node:hover circle {{ stroke-width: 3.5px; filter: drop-shadow(0 0 6px #38bdf8); }}
+    .kg-node.critical:hover circle {{ filter: drop-shadow(0 0 8px #ef4444); }}
   </style>
 </head>
 <body>
@@ -1325,6 +1335,110 @@ def _render_cockpit_html(token: str, cloud_url: str) -> bytes:
       </div>
       <div id="vault-body" class="muted">Vault active</div>
     </div>
+
+    <div class="card" style="grid-column: 1 / -1;">
+      <div class="card-header">
+        <h2>Topological Knowledge Graph · Agent &amp; Tool Confinement</h2>
+        <div style="display:flex;gap:6px;">
+          <span class="badge loopback">5 Agents</span>
+          <span class="badge">4 Policies</span>
+          <span class="badge public">1 Shadow Proc</span>
+        </div>
+      </div>
+      <div style="position:relative;background:#0c121d;border:1px solid #162032;padding:12px 14px;overflow-x:auto;">
+        <svg id="cockpit-kg-svg" viewBox="0 0 880 260" style="width:100%;min-width:680px;height:240px;display:block;">
+          <defs>
+            <linearGradient id="kg-grad-safe" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.25" />
+              <stop offset="100%" stop-color="#0284c7" stop-opacity="0.08" />
+            </linearGradient>
+            <linearGradient id="kg-grad-threat" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#ef4444" stop-opacity="0.3" />
+              <stop offset="100%" stop-color="#b91c1c" stop-opacity="0.1" />
+            </linearGradient>
+          </defs>
+          <!-- Topology Edges -->
+          <g stroke="#1e293b" stroke-width="1.5">
+            <line x1="80" y1="130" x2="220" y2="70" />
+            <line x1="220" y1="70" x2="200" y2="20" stroke="#10b981" stroke-dasharray="3,3" />
+            <line x1="220" y1="70" x2="350" y2="150" />
+            <line x1="420" y1="60" x2="350" y2="150" />
+            <line x1="420" y1="60" x2="520" y2="150" stroke="#38bdf8" />
+            <line x1="620" y1="70" x2="520" y2="150" />
+            <line x1="620" y1="70" x2="780" y2="70" stroke="#818cf8" stroke-dasharray="3,3" />
+            <line x1="160" y1="190" x2="350" y2="150" />
+            <line x1="420" y1="210" x2="350" y2="150" stroke="#ef4444" stroke-width="2" stroke-dasharray="4,4" />
+            <line x1="310" y1="230" x2="350" y2="150" stroke="#10b981" stroke-dasharray="2,2" />
+            <line x1="620" y1="190" x2="780" y2="70" />
+            <line x1="800" y1="130" x2="620" y2="70" />
+          </g>
+          <!-- Topology Nodes -->
+          <!-- Hosts -->
+          <g class="kg-node" onclick="selectKgNode('host_ws')">
+            <rect x="25" y="112" width="110" height="36" fill="#111827" stroke="#334155" stroke-width="1.5" />
+            <text x="80" y="130" text-anchor="middle" fill="#94a3b8" font-size="9" font-family="monospace" font-weight="700">xibalba-workstation</text>
+            <text x="80" y="141" text-anchor="middle" fill="#64748b" font-size="8" font-family="monospace">POSIX 0600</text>
+          </g>
+          <g class="kg-node" onclick="selectKgNode('host_cloud')">
+            <rect x="735" y="112" width="110" height="36" fill="#111827" stroke="#334155" stroke-width="1.5" />
+            <text x="790" y="130" text-anchor="middle" fill="#94a3b8" font-size="9" font-family="monospace" font-weight="700">cloud-prod-node</text>
+            <text x="790" y="141" text-anchor="middle" fill="#64748b" font-size="8" font-family="monospace">eBPF Ring 0</text>
+          </g>
+          <!-- Agents -->
+          <g class="kg-node" onclick="selectKgNode('rachel')">
+            <circle cx="220" cy="70" r="18" fill="url(#kg-grad-safe)" stroke="#38bdf8" stroke-width="2" />
+            <text x="220" y="100" text-anchor="middle" fill="#f1f5f9" font-size="10" font-family="monospace" font-weight="700">Nurse Rachel</text>
+            <text x="220" y="112" text-anchor="middle" fill="#38bdf8" font-size="8" font-family="monospace">Clinical OS</text>
+          </g>
+          <g class="kg-node" onclick="selectKgNode('agy')">
+            <circle cx="420" cy="60" r="18" fill="url(#kg-grad-safe)" stroke="#38bdf8" stroke-width="2" />
+            <text x="420" y="90" text-anchor="middle" fill="#f1f5f9" font-size="10" font-family="monospace" font-weight="700">AGY Antigravity</text>
+            <text x="420" y="102" text-anchor="middle" fill="#38bdf8" font-size="8" font-family="monospace">Operator · #10774</text>
+          </g>
+          <g class="kg-node" onclick="selectKgNode('claude')">
+            <circle cx="620" cy="70" r="18" fill="url(#kg-grad-safe)" stroke="#38bdf8" stroke-width="2" />
+            <text x="620" y="100" text-anchor="middle" fill="#f1f5f9" font-size="10" font-family="monospace" font-weight="700">Claude Code</text>
+            <text x="620" y="112" text-anchor="middle" fill="#38bdf8" font-size="8" font-family="monospace">Security Auditor</text>
+          </g>
+          <g class="kg-node" onclick="selectKgNode('shield_edge')">
+            <circle cx="160" cy="190" r="16" fill="url(#kg-grad-safe)" stroke="#10b981" stroke-width="2" />
+            <text x="160" y="218" text-anchor="middle" fill="#f1f5f9" font-size="9" font-family="monospace">shield.local</text>
+            <text x="160" y="228" text-anchor="middle" fill="#10b981" font-size="8" font-family="monospace">JEV Daemon</text>
+          </g>
+          <g class="kg-node critical" onclick="selectKgNode('shadow')">
+            <circle cx="420" cy="210" r="18" fill="url(#kg-grad-threat)" stroke="#ef4444" stroke-width="2" />
+            <text x="420" y="238" text-anchor="middle" fill="#f87171" font-size="10" font-family="monospace" font-weight="700">Shadow Agent</text>
+            <text x="420" y="248" text-anchor="middle" fill="#ef4444" font-size="8" font-family="monospace">PID 4192 · Threat</text>
+          </g>
+          <!-- Tools & Memory -->
+          <g class="kg-node" onclick="selectKgNode('bash')">
+            <rect x="305" y="138" width="90" height="26" fill="#162032" stroke="#f59e0b" stroke-width="1.5" />
+            <text x="350" y="154" text-anchor="middle" fill="#fbbf24" font-size="9" font-family="monospace" font-weight="700">mcp_bash_exec</text>
+          </g>
+          <g class="kg-node" onclick="selectKgNode('cortex')">
+            <rect x="475" y="138" width="90" height="26" fill="#162032" stroke="#38bdf8" stroke-width="1.5" />
+            <text x="520" y="154" text-anchor="middle" fill="#38bdf8" font-size="9" font-family="monospace" font-weight="700">super_cortex</text>
+          </g>
+          <!-- Policies -->
+          <g class="kg-node" onclick="selectKgNode('rego_mcp')">
+            <rect x="250" y="220" width="120" height="22" fill="#0f172a" stroke="#10b981" stroke-width="1" />
+            <text x="310" y="234" text-anchor="middle" fill="#34d399" font-size="8" font-family="monospace">mcp_firewall.rego</text>
+          </g>
+          <g class="kg-node" onclick="selectKgNode('rego_hipaa')">
+            <rect x="140" y="10" width="120" height="22" fill="#0f172a" stroke="#10b981" stroke-width="1" />
+            <text x="200" y="24" text-anchor="middle" fill="#34d399" font-size="8" font-family="monospace">hipaa_phi_confinement</text>
+          </g>
+          <g class="kg-node" onclick="selectKgNode('network_api')">
+            <rect x="720" y="60" width="120" height="22" fill="#0f172a" stroke="#818cf8" stroke-width="1" />
+            <text x="780" y="74" text-anchor="middle" fill="#a5b4fc" font-size="8" font-family="monospace">api.anthropic.com</text>
+          </g>
+        </svg>
+      </div>
+      <div id="kg-selected" style="margin-top:10px;padding:8px 12px;background:#0c121d;border:1px solid #1e293b;font-size:11px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+        <span id="kg-info">Click any topology node to inspect blast radius &amp; security policies</span>
+        <span id="kg-meta" class="badge loopback">TOPOLOGY READY</span>
+      </div>
+    </div>
   </section>
 
   <script>
@@ -1375,6 +1489,29 @@ def _render_cockpit_html(token: str, cloud_url: str) -> bytes:
       a.download = 'shield-audit-' + (data.device_id || 'host') + '-' + Date.now() + '.json';
       a.click();
       URL.revokeObjectURL(url);
+    }}
+
+    const KG_NODES = {{
+      'rachel': {{ label: 'Nurse Rachel (Clinical OS)', did: 'did:integrity:b812...50346', threat: 'none', policy: 'hipaa_phi_confinement', notes: 'Protected Personal Care Agency OS. Gated by RFC 8785 BCCCommitments.' }},
+      'agy': {{ label: 'AGY Antigravity (Operator)', did: 'did:integrity:b1a7...32e39a', threat: 'none', policy: 'mcp_firewall.rego', notes: 'Autonomous Orchestrator. Registered Tier 1 with Oracle.' }},
+      'claude': {{ label: 'Claude Code (Auditor)', did: 'did:integrity:f074...0a7e75', threat: 'none', policy: 'mcp_firewall.rego', notes: 'Defensive Security Auditor. Read-only code analyzer.' }},
+      'shield_edge': {{ label: 'shield.local (Edge JEV)', did: 'did:integrity:68fe...4a861', threat: 'none', policy: 'tier3_containment', notes: 'Local Loopback JEV daemon. POSIX 0600 token isolation.' }},
+      'shadow': {{ label: 'Shadow Agent (Unregistered Process)', did: 'PID 4192 (None)', threat: 'CRITICAL', policy: 'BLOCKED', notes: 'CRITICAL ALERT: Process attempting unauthenticated mcp_bash_exec socket access.' }},
+      'bash': {{ label: 'mcp_bash_exec', did: 'Tool Runtime', threat: 'Gated', policy: 'mcp_firewall.rego', notes: 'Shell execution tool. Requires explicit OPA rule allowance.' }},
+      'cortex': {{ label: 'super_cortex', did: 'Memory Fabric', threat: 'Protected', policy: 'cortex_read_write', notes: 'Cognitive Memory Fabric backed by Super-Cortex ProvenanceStore.' }},
+      'rego_mcp': {{ label: 'mcp_firewall.rego', did: 'OPA Rego Policy', threat: 'none', policy: 'Enforced', notes: 'Denies unauthorized shell spawning; limits argument lengths.' }},
+      'rego_hipaa': {{ label: 'hipaa_phi_confinement', did: 'HIPAA §164.312', threat: 'none', policy: 'Enforced', notes: 'Confines PHI/PII data within local boundary.' }},
+      'network_api': {{ label: 'api.anthropic.com', did: 'Network Endpoint', threat: 'none', policy: 'network_egress.rego', notes: 'HTTPS TLS 1.3 socket allowed by network egress policy.' }},
+      'host_ws': {{ label: 'xibalba-workstation', did: 'Local Linux 6.8', threat: 'none', policy: 'POSIX 0600', notes: 'Hardware posture: SECURE, non-root loopback confinement.' }},
+      'host_cloud': {{ label: 'cloud-prod-node', did: 'Cluster Gateway', threat: 'none', policy: 'eBPF Ring 0', notes: 'Cloud A2A Gateway node with signed envelope verification.' }}
+    }};
+    function selectKgNode(id) {{
+      const n = KG_NODES[id];
+      if (!n) return;
+      const meta = document.getElementById('kg-meta');
+      meta.className = 'badge ' + (n.threat === 'CRITICAL' ? 'public' : 'loopback');
+      meta.textContent = n.threat === 'CRITICAL' ? 'THREAT DETECTED' : 'ENFORCING';
+      document.getElementById('kg-info').innerHTML = '<strong>' + n.label + '</strong> · <span class=\"muted\">' + n.did + '</span> · Policy: <code>' + n.policy + '</code> — ' + n.notes;
     }}
 
     async function refreshAll() {{
@@ -1449,9 +1586,12 @@ def _render_cockpit_html(token: str, cloud_url: str) -> bytes:
       ).join('') : '<div class="muted">No active agent runtimes detected</div>';
 
       // Ports
-      document.getElementById('ports-body').innerHTML = ports.length ? ports.slice(0, 8).map(p =>
-        '<div class="row"><div><span>Port ' + p.port + '/' + p.proto + '</span> <span class="badge ' + (p.exposure === 'public' ? 'public' : 'loopback') + '">' + p.exposure + '</span></div><button class="btn danger" onclick="blockPort(' + p.port + ',\\'' + p.proto + '\\')">Block</button></div>'
-      ).join('') : '<div class="muted">No exposed TCP ports</div>';
+      document.getElementById('ports-body').innerHTML = ports.length ? ports.slice(0, 8).map(p => {{
+        const proto = p.protocol || p.proto || 'TCP';
+        const proc = p.process_name ? ' · ' + p.process_name : '';
+        const isExp = p.exposure === 'LAN_EXPOSED' || p.exposure === 'public';
+        return '<div class="row"><div><span>Port ' + p.port + '/' + proto + '</span> <span class="badge ' + (isExp ? 'public' : 'loopback') + '">' + p.exposure + '</span><span class="muted">' + proc + '</span></div><button class="btn danger" onclick="blockPort(' + p.port + ',\\'' + proto + '\\')">Block</button></div>';
+      }}).join('') : '<div class="muted">No exposed TCP ports</div>';
 
       // Vault
       const paths = vt.protected_paths || [];

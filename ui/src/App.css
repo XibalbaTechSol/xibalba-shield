@@ -12819,4 +12819,36 @@ h1, h2, h3, h4, b {
   color: #ffffff;
 }
 
+/* ==========================================================================
+   De-cramped View Scoped Layout Rules for Fleet, Policies & Response Views
+   Enforces consistent padding, 0px border-radius, and elevated styling
+   ========================================================================== */
+
+.agent-fleet-view button,
+.opa-studio-view button,
+.response-center-view button {
+  border-radius: 0px !important;
+}
+
+.agent-fleet-view [role="tab"],
+.response-center-view [role="tab"] {
+  display: inline-flex !important;
+  align-items: center !important;
+  cursor: pointer !important;
+  border-radius: 0px !important;
+}
+
+.opa-studio-view textarea,
+.response-center-view textarea {
+  border-radius: 0px !important;
+  font-family: var(--font-mono) !important;
+}
+
+.opa-studio-view textarea:focus,
+.response-center-view textarea:focus {
+  outline: none !important;
+  border-color: var(--accent) !important;
+}
+
+
 
