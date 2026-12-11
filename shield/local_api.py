@@ -19,6 +19,7 @@ Failure posture:
 
 from __future__ import annotations
 
+import base64
 import hmac
 import html
 import json
@@ -339,7 +340,7 @@ class LocalCockpitState:
         device_keypair: Keypair,
         enforcement_mode: str = "enforce",
         policy_version: str = "local",
-        cloud_console_url: str = "https://shield.xibalba.solutions",
+        cloud_console_url: str = "https://xibalba-shield.onrender.com",
         cloud_did: str | None = None,
         action_broker: Any = None,
         a2a_client: Any = None,
@@ -1034,9 +1035,38 @@ class LocalCockpitState:
         }
 
 
+_CACHED_LOGO_B64: str | None = None
+
+
+def _get_shield_logo_base64() -> str:
+    global _CACHED_LOGO_B64
+    if _CACHED_LOGO_B64 is not None:
+        return _CACHED_LOGO_B64
+    candidates = [
+        Path(__file__).resolve().parent.parent / "ui" / "public" / "shield-logo.png",
+        Path(__file__).resolve().parent.parent / "device-app" / "public" / "shield-logo.png",
+        Path("/home/xibalba/xibalba-agent/xibalba_logo.png"),
+    ]
+    for p in candidates:
+        if p.is_file():
+            try:
+                _CACHED_LOGO_B64 = base64.b64encode(p.read_bytes()).decode("ascii")
+                return _CACHED_LOGO_B64
+            except Exception:
+                continue
+    _CACHED_LOGO_B64 = ""
+    return _CACHED_LOGO_B64
+
+
 def _render_cockpit_html(token: str, cloud_url: str) -> bytes:
     safe_token = html.escape(token, quote=True)
     safe_cloud = html.escape(cloud_url, quote=True)
+    logo_b64 = _get_shield_logo_base64()
+    logo_tag = (
+        f'<img src="data:image/png;base64,{logo_b64}" alt="Xibalba Shield Logo" style="width:20px;height:20px;object-fit:contain;vertical-align:middle;display:inline-block;" />'
+        if logo_b64
+        else '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2" style="vertical-align:middle;display:inline-block;"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>'
+    )
     doc = f"""<!doctype html>
 <html lang="en">
 <head>
@@ -1237,6 +1267,7 @@ def _render_cockpit_html(token: str, cloud_url: str) -> bytes:
   <header>
     <div class="brand-wrap">
       <div class="logo-badge">
+        {logo_tag}
         <span>XIBALBA SHIELD</span>
         <span style="color:#64748b;">·</span>
         <span style="color:#94a3b8;">BREAK-GLASS COCKPIT</span>
@@ -1248,7 +1279,7 @@ def _render_cockpit_html(token: str, cloud_url: str) -> bytes:
       <div id="did" class="muted" style="margin-left:8px;">Connecting...</div>
     </div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-      <a href="{safe_cloud}" target="_blank" rel="noopener">Open Fleet Console ↗</a>
+      <a href="{safe_cloud}" target="_blank" rel="noopener">Shield on Render ↗</a>
       <button class="btn ok" onclick="exportAudit()">Export Signed Audit</button>
       <button class="btn" onclick="refreshAll()">Refresh</button>
     </div>

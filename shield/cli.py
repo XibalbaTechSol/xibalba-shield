@@ -1776,7 +1776,7 @@ def main(argv: list[str] | None = None) -> int:
     p_cockpit.add_argument("--port", type=int, default=8788, help="loopback bind port (default: 8788)")
     p_cockpit.add_argument("--device-id", default=None, help="device identifier (default: hostname)")
     p_cockpit.add_argument("--mode", choices=["enforce", "observe", "quarantine"], default="enforce")
-    p_cockpit.add_argument("--cloud-url", default="https://shield.xibalba.solutions", help="Cloud Fleet Console URL")
+    p_cockpit.add_argument("--cloud-url", default="https://xibalba-shield.onrender.com", help="Cloud Fleet Console URL")
     p_cockpit.add_argument("--crypto-suite", default="ed25519", help="A2A signing suite (ed25519 or hybrid-ed25519-ml-dsa-65)")
     p_cockpit.add_argument("--token-file", type=Path, default=None, help="optional 0600 file to persist bearer token")
     p_cockpit.add_argument("--ui-dist-dir", type=Path, default=None, help="optional path to built device-app/dist")

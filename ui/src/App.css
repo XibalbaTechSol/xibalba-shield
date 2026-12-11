@@ -7998,6 +7998,30 @@ h1, h2, h3, h4, b {
 .console.theme-command-center .mock-posture-grid .panel-title h3 { font-size: 25px; }
 .console.theme-command-center .responder-grid { margin-top: 12px; }
 
+.console.theme-command-center .render-link-btn {
+  order: 4;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 38px;
+  padding: 0 14px;
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  border-radius: 0;
+  background: rgba(56, 189, 248, 0.08);
+  color: var(--accent, #38bdf8);
+  font: 600 12px/1 'Barlow Condensed', sans-serif;
+  letter-spacing: .04em;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.console.theme-command-center .render-link-btn:hover {
+  border-color: #38bdf8;
+  background: rgba(56, 189, 248, 0.18);
+  color: #fff;
+}
+
 .console.theme-command-center .audit-packet-button {
   order: 5;
   min-width: 132px;
@@ -8096,7 +8120,8 @@ h1, h2, h3, h4, b {
   .console.theme-command-center .metrics { grid-template-columns: 1fr 1fr; }
   .console.theme-command-center .metrics .metric:nth-child(2) { border-right: 0; }
   .console.theme-command-center .metrics .metric:nth-child(-n + 2) { border-bottom: 1px solid var(--line); }
-  .console.theme-command-center .audit-packet-button { display: none; }
+  .console.theme-command-center .audit-packet-button,
+  .console.theme-command-center .render-link-btn { display: none; }
 }
 
 /* Light theme surface pass: keep every secondary workspace, drawer, modal,

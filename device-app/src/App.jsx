@@ -14,6 +14,7 @@ import {
   Share2,
 } from 'lucide-react'
 import { KnowledgeGraph } from './KnowledgeGraph'
+import shieldLogo from './shield-logo.png'
 import { resolveBridge } from './bridge'
 import { EXPORT_LABEL, STATE_LABEL, canResume, formatMs } from './format'
 
@@ -393,7 +394,7 @@ export function App() {
         <div className="sidebar-header">
           <div className="brand-row">
             <div className="brand-icon">
-              <Shield size={18} />
+              <img src={shieldLogo} alt="Xibalba Shield" className="brand-logo-img" />
             </div>
             <div className="brand-text">
               <span className="brand-title">Xibalba Shield</span>
@@ -499,11 +500,15 @@ export function App() {
             </h1>
           </div>
           <div className="topbar-right">
-            {info?.backend_url && (
-              <a className="badge success" href={info.backend_url} target="_blank" rel="noopener noreferrer">
-                Control Plane: Paired ↗
-              </a>
-            )}
+            <a
+              className="badge success"
+              href="https://xibalba-shield.onrender.com"
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Open Shield on Render"
+            >
+              Shield on Render ↗
+            </a>
             {bridge?.exportAuditBundle && (
               <button type="button" className="secondary" onClick={downloadAuditBundle}>
                 <Download size={14} /> Export Signed Audit
