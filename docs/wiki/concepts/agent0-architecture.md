@@ -10,6 +10,11 @@ last_updated: 2026-11-20
 
 Xibalba Shield integrates the three-tier modular Agent0 / ERC-8004 Public Passport standard across its defense fleet. This provides cryptographic agent identity, mutual Decentralized Identifier (DID) authentication, policy confinement, and verifiable Agent-to-Agent (A2A) message exchange.
 
+## Table of contents
+
+- [Token Roster & Identity Registry](#token-roster-identity-registry)
+- [A2A Mutual Authentication Protocol](#a2a-mutual-authentication-protocol)
+
 ## Token Roster & Identity Registry
 
 Shield defines and queries an on-chain / testnet registry anchored to Base Sepolia:
