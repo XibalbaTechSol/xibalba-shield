@@ -788,6 +788,7 @@ export function App() {
                     <Shield size={22} className="empty-icon-shield" />
                     <div className="empty-state-text">
                       <span className="empty-title">All Host Processes Unconstrained</span>
+                      <p className="empty">No open freezes.</p>
                       <span className="empty-sub">JEV eBPF kernel monitors are active. Zero anomalous syscalls or freezes detected.</span>
                     </div>
                   </div>
@@ -852,6 +853,7 @@ export function App() {
                     <FileText size={22} className="empty-icon-shield" />
                     <div className="empty-state-text">
                       <span className="empty-title">Audit Ledger Clean</span>
+                      <p className="empty">No decisions recorded yet.</p>
                       <span className="empty-sub">No recent enforcement verdicts or violations recorded in local telemetry ring buffer.</span>
                     </div>
                   </div>

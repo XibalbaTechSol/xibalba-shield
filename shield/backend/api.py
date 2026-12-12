@@ -510,7 +510,7 @@ def _canonical_agent_id(device: dict[str, Any]) -> str:
 def _enrich_devices(devices: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Enrich a batch of devices with exactly one (cached) identity resolution call, rather
     than one per device -- see _resolve_identities_cached()'s docstring for why."""
-    oracle_url = os.environ.get("XIBALBA_ORACLE_URL", "http://localhost:8080")
+    oracle_url = os.environ.get("XIBALBA_ORACLE_URL") or os.environ.get("INTEGRITY_ORACLE_URL") or os.environ.get("ORACLE_URL", "https://integrity-oracle-arx5e7ap3q-uc.a.run.app")
     canonical_ids = [_canonical_agent_id(d) for d in devices]
     identities = _resolve_identities_cached(canonical_ids, oracle_url)
     return [
@@ -569,7 +569,7 @@ def _enrich_device(device: dict[str, Any], *, identity: dict[str, Any] | None = 
     # Cortex and the dashboard use so all three products agree on how to name and vouch for
     # an agent. Fails open (never raises) if the oracle isn't reachable.
     if identity is None:
-        oracle_url = os.environ.get("XIBALBA_ORACLE_URL", "http://localhost:8080")
+        oracle_url = os.environ.get("XIBALBA_ORACLE_URL") or os.environ.get("INTEGRITY_ORACLE_URL") or os.environ.get("ORACLE_URL", "https://integrity-oracle-arx5e7ap3q-uc.a.run.app")
         identity = _resolve_identities_cached([canonical_agent_id], oracle_url)[canonical_agent_id]
     enriched["agent_identity"] = identity
     pair_id = hashlib.sha256(f"{enriched.get('tenant_id', '')}:{enriched.get('device_id', '')}:{canonical_agent_id}".encode("utf-8")).hexdigest()[:24]
@@ -3055,7 +3055,7 @@ def make_handler(
                     self._send_error(HTTPStatus.BAD_REQUEST, "device_id and agent_id are required")
                     return
                 registration_status = "pending_signature"
-                oracle_url = str(body.get("oracle_url") or os.environ.get("INTEGRITY_ORACLE_URL") or "http://127.0.0.1:8080").rstrip("/")
+                oracle_url = str(body.get("oracle_url") or os.environ.get("INTEGRITY_ORACLE_URL") or os.environ.get("XIBALBA_ORACLE_URL") or os.environ.get("ORACLE_URL") or "https://integrity-oracle-arx5e7ap3q-uc.a.run.app").rstrip("/")
                 try:
                     request = urllib.request.Request(f"{oracle_url}/v1/agent/{agent_id}", headers={"Accept": "application/json"})
                     with urllib.request.urlopen(request, timeout=4) as response:
@@ -3166,8 +3166,8 @@ def make_handler(
                     return
                 try:
                     tenant_id = str(body["tenant_id"])
-                    bcc_middleware_url = str(body["bcc_middleware_url"])
-                    oracle_url = str(body.get("oracle_url", "")) or None
+                    bcc_middleware_url = str(body.get("bcc_middleware_url") or os.environ.get("BCC_MIDDLEWARE_URL") or "https://bcc-middleware-arx5e7ap3q-uc.a.run.app")
+                    oracle_url = str(body.get("oracle_url", "") or os.environ.get("INTEGRITY_ORACLE_URL") or os.environ.get("ORACLE_URL") or "https://integrity-oracle-arx5e7ap3q-uc.a.run.app") or None
                     report = _detection_quality_report(
                         store.list_detection_quality(tenant_id=tenant_id),
                         bcc_middleware_url=bcc_middleware_url,

@@ -970,6 +970,50 @@ export function SettingsView({
             )}
           </div>
 
+          {/* Integrity Protocol GCloud Endpoints */}
+          <div className="settings-card">
+            <p className="eyebrow">INTEGRITY PROTOCOL GCLOUD ENDPOINTS</p>
+            <h3>Cloud Run Provenance Mesh</h3>
+            <p className="sub" style={{ fontSize: 12, color: 'var(--dim)', marginBottom: 14 }}>
+              Live Google Cloud Run endpoints for Integrity Protocol oracle attestation and BCC middleware verification.
+            </p>
+
+            <dl style={{ display: 'grid', gridTemplateColumns: '120px 1fr', gap: '10px 14px', fontSize: 12, margin: '0 0 16px 0' }}>
+              <dt style={{ color: 'var(--dim)' }}>GCP Project</dt>
+              <dd className="mono" style={{ color: 'var(--accent)' }}>
+                iconic-biplane-514311-t6 (us-central1)
+              </dd>
+
+              <dt style={{ color: 'var(--dim)' }}>BCC Middleware</dt>
+              <dd style={{ display: 'flex', alignItems: 'center', gap: 8, wordBreak: 'break-all' }}>
+                <code className="mono" style={{ fontSize: 11, color: '#38bdf8' }}>
+                  https://bcc-middleware-arx5e7ap3q-uc.a.run.app
+                </code>
+                <span style={{ fontSize: 10, color: 'var(--success)', padding: '1px 5px', border: '1px solid var(--success)', whiteSpace: 'nowrap' }}>
+                  ONLINE
+                </span>
+              </dd>
+
+              <dt style={{ color: 'var(--dim)' }}>Integrity Oracle</dt>
+              <dd style={{ display: 'flex', alignItems: 'center', gap: 8, wordBreak: 'break-all' }}>
+                <code className="mono" style={{ fontSize: 11, color: '#38bdf8' }}>
+                  https://integrity-oracle-arx5e7ap3q-uc.a.run.app
+                </code>
+                <span style={{ fontSize: 10, color: 'var(--success)', padding: '1px 5px', border: '1px solid var(--success)', whiteSpace: 'nowrap' }}>
+                  ONLINE
+                </span>
+              </dd>
+
+              <dt style={{ color: 'var(--dim)' }}>Base Contract</dt>
+              <dd className="mono" style={{ fontSize: 11 }}>
+                0x72e21e44AdD6d6e7CAa02eaedF078630afC40819 (Base Sepolia)
+              </dd>
+
+              <dt style={{ color: 'var(--dim)' }}>Attestation</dt>
+              <dd className="mono">Tier 1 Oracle Gas-Free Signed Proofs</dd>
+            </dl>
+          </div>
+
           {/* Cloud Scope: Webhooks and Security Integrations */}
           <div className="settings-card">
             <p className="eyebrow">SIEM &amp; WEBHOOK INTEGRATIONS</p>

@@ -97,7 +97,7 @@ def check_did_preflight(
     result["bcc_middleware_reachable"] = _reachable(f"{bcc_middleware_url.rstrip('/')}/health", timeout=timeout)
 
     if oracle_url:
-        result["oracle_reachable"] = _reachable(f"{oracle_url.rstrip('/')}/healthz", timeout=timeout)
+        result["oracle_reachable"] = _reachable(f"{oracle_url.rstrip('/')}/healthz", timeout=timeout) or _reachable(f"{oracle_url.rstrip('/')}/v1/agents", timeout=timeout)
         if result["oracle_reachable"]:
             result["oracle_registered"] = _oracle_registered(oracle_url, agent_id, timeout=timeout)
 
