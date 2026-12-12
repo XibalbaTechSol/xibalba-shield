@@ -1,6 +1,7 @@
 """Tests for Phase 2 modular crypto-agility across xibalba-shield (SPEC §3.8 / ADR-0003)."""
 from __future__ import annotations
 
+import base64
 import json
 import sqlite3
 from pathlib import Path
@@ -28,7 +29,7 @@ def test_policy_bundle_sign_and_verify_across_suites(suite: str) -> None:
 
     if suite == "ed25519":
         assert "signature_suite" not in signed
-        assert not signed["signer_public_key"].startswith("z")
+        assert signed["signer_public_key"] == base64.b64encode(kp.public_bytes()).decode("ascii")
     else:
         assert signed["signature_suite"] == suite
         assert signed["signer_public_key"].startswith("z")

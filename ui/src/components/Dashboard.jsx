@@ -48,12 +48,6 @@ function writeSharedScope(agentId, storeId = '') {
   } catch {}
 }
 
-async function fetchCortexNamespaces() {
-  const response = await fetch('/cortex-api/api/agents', { credentials: 'include', headers: { Accept: 'application/json' } })
-  if (!response.ok) throw new Error(`Cortex namespace roster unavailable (${response.status})`)
-  const payload = await response.json()
-  return (payload.agents || []).filter((agent) => agent.agent_id && agent.store_id)
-}
 
 export const PAGE_HEADER_CONFIG = {
   overview: {
@@ -273,10 +267,8 @@ export function Dashboard({ connection, logout, onUnauthorized }) {
   const [timeRange, setTimeRange] = useState('24h')
   const [selectedAgentId, setSelectedAgentId] = useState(() => {
     const shared = sharedScopeFromUrl()
-    return shared.agentId || readSession('shield-selected-agent')
+    return shared.agentId || readSession('shield-selected-agent') || 'shield.local'
   })
-  const [selectedStoreId, setSelectedStoreId] = useState(() => sharedScopeFromUrl().storeId)
-  const [sharedNamespaces, setSharedNamespaces] = useState([])
   const [data, setData] = useState({
     summary: null,
     agents: [],
@@ -337,9 +329,8 @@ export function Dashboard({ connection, logout, onUnauthorized }) {
       api.runtimeResources(),
       api.billingStatus(),
       api.billingUsage().catch(() => null),
-      fetchCortexNamespaces().catch(() => []),
     ])
-    const [summary, devices, agents, outcomes, exporter, integrations, quality, events, cortexOutbox, hermes, hermesDeliveries, resources, billing, billingUsage, cortexNamespaces] = results
+    const [summary, devices, agents, outcomes, exporter, integrations, quality, events, cortexOutbox, hermes, hermesDeliveries, resources, billing, billingUsage] = results
     const live = summary.status === 'fulfilled'
     const summaryDevices = summary.status === 'fulfilled' ? (summary.value.devices || []) : []
     const visibleDevices = (devices.status === 'fulfilled' ? devices.value.devices : summaryDevices)
@@ -378,8 +369,6 @@ export function Dashboard({ connection, logout, onUnauthorized }) {
       billingUsage: billingUsage.status === 'fulfilled' ? billingUsage.value : current.billingUsage,
     }))
 
-    if (cortexNamespaces.status === 'fulfilled') setSharedNamespaces(cortexNamespaces.value)
-
     if (agents.status === 'fulfilled') {
       const available = agents.value.agents || []
       const shared = sharedScopeFromUrl()
@@ -407,11 +396,6 @@ export function Dashboard({ connection, logout, onUnauthorized }) {
     setRefreshing(false)
   }, [api, onUnauthorized, realOnly, selectedAgentId])
 
-  const namespaceOptions = sharedNamespaces.length
-    ? sharedNamespaces.map((agent) => ({ ...agent, namespaceKey: `${agent.store_id}\0${agent.agent_id}` }))
-    : data.agents.flatMap((group) => (group.available_agents || []).map((agent) => ({ ...agent, store_id: '', namespaceKey: agent.agent_id })))
-  const selectedNamespace = namespaceOptions.find((agent) => agent.agent_id === selectedAgentId && agent.store_id === selectedStoreId)
-    || namespaceOptions.find((agent) => agent.agent_id === selectedAgentId)
 
   useEffect(() => {
     // oxlint-disable-next-line react/set-state-in-effect
@@ -612,27 +596,6 @@ export function Dashboard({ connection, logout, onUnauthorized }) {
               <span>CLOUD CONTROL</span>
             </div>
             <DeviceBridgePill devices={data.devices} />
-            <label className="shared-agent-picker">
-              <span>Namespace</span>
-              <select
-                aria-label="Shared agent namespace"
-                value={selectedNamespace?.namespaceKey || ''}
-                onChange={(event) => {
-                  const next = event.target.value
-                  const selected = namespaceOptions.find((agent) => agent.namespaceKey === next)
-                  if (!selected) return
-                  setSelectedAgentId(selected.agent_id)
-                  setSelectedStoreId(selected.store_id || '')
-                  writeSession('shield-selected-agent', selected.agent_id)
-                  writeSharedScope(selected.agent_id, selected.store_id || '')
-                }}
-              >
-                <option value="">Select agent</option>
-                {namespaceOptions.map((agent) => (
-                  <option key={agent.namespaceKey} value={agent.namespaceKey}>{agent.name || agent.agent_name || agent.agent_id} · {agent.store_id ? (agent.writable === false || agent.store_access === 'read_only' ? 'read only' : 'writable') : 'Shield local'}</option>
-                ))}
-              </select>
-            </label>
             <button
               aria-label="Refresh data"
               title="Refresh"
