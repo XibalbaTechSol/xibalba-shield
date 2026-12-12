@@ -86,18 +86,30 @@ const INITIAL_EDGES = [
   { source: 'net-c2', target: 'inc-exfil', label: 'generated_event' },
 ]
 
-export function KnowledgeGraphView() {
+export function KnowledgeGraphView({
+  currentProfile: _currentProfile,
+  onRefresh: _onRefresh,
+  activeSubTab: controlledTab,
+  onSubTabChange,
+  searchQuery: controlledSearch,
+  onSearchQueryChange,
+} = {}) {
   const [nodes, setNodes] = useState(INITIAL_NODES)
   const [edges] = useState(INITIAL_EDGES)
   const [selectedNode, setSelectedNode] = useState(null)
   const [blastRadiusMode, setBlastRadiusMode] = useState(false)
-  const [filterType, setFilterType] = useState('ALL')
-  const [searchQuery, setSearchQuery] = useState('')
+  const [internalFilter, setInternalFilter] = useState('ALL')
+  const [internalSearch, setInternalSearch] = useState('')
   const [zoomLevel, setZoomLevel] = useState(1)
   const [panOffset, setPanOffset] = useState({ x: 0, y: 0 })
   const [isDraggingCanvas, setIsDraggingCanvas] = useState(false)
   const [dragStart, setDragStart] = useState({ x: 0, y: 0 })
   const svgRef = useRef(null)
+
+  const filterType = controlledTab ?? internalFilter
+  const setFilterType = onSubTabChange ?? setInternalFilter
+  const searchQuery = controlledSearch ?? internalSearch
+  const setSearchQuery = onSearchQueryChange ?? setInternalSearch
 
   // Calculate connected neighborhood when blastRadiusMode or a node is selected
   const connectedNodeIds = useMemo(() => {
@@ -230,16 +242,18 @@ export function KnowledgeGraphView() {
 
       {/* Control bar */}
       <section className="graph-controls-bar">
-        <div className="search-input-wrap">
-          <Search size={14} aria-hidden="true" />
-          <input
-            type="search"
-            placeholder="Search nodes by agent DID, tool, policy, or host…"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            aria-label="Search graph entities"
-          />
-        </div>
+        {controlledSearch === undefined && (
+          <div className="search-input-wrap">
+            <Search size={14} aria-hidden="true" />
+            <input
+              type="search"
+              placeholder="Search nodes by agent DID, tool, policy, or host…"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              aria-label="Search graph entities"
+            />
+          </div>
+        )}
 
         <div className="filter-pills-row" role="radiogroup" aria-label="Filter entity type">
           {['ALL', 'agent', 'host', 'tool', 'policy', 'network', 'threat'].map((type) => (

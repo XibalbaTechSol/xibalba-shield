@@ -65,11 +65,24 @@ const INITIAL_HITL_TASKS = [
   }
 ];
 
-export default function ResponseCenterView({ currentProfile, onRefresh }) {
+export default function ResponseCenterView({
+  currentProfile,
+  onRefresh,
+  activeTab: controlledTab,
+  onTabChange,
+  searchQuery: controlledSearch,
+  onSearchChange,
+}) {
   const [frozenProcesses, setFrozenProcesses] = useState(INITIAL_FROZEN_PROCESSES);
   const [hitlTasks, setHitlTasks] = useState(INITIAL_HITL_TASKS);
   const [selectedTask, setSelectedTask] = useState(null);
-  const [activeTab, setActiveTab] = useState('frozen'); // 'frozen' | 'hitl' | 'killswitch'
+  const [internalTab, setInternalTab] = useState('frozen'); // 'frozen' | 'hitl' | 'killswitch'
+  const [internalSearch, setInternalSearch] = useState('');
+
+  const activeTab = controlledTab ?? internalTab;
+  const setActiveTab = onTabChange ?? setInternalTab;
+  const searchQuery = controlledSearch ?? internalSearch;
+  const setSearchQuery = onSearchChange ?? setInternalSearch;
 
   const handleResumeProcess = (pid) => {
     if (confirm(`Send SIGCONT to resume PID ${pid}? This will unfreeze execution.`)) {

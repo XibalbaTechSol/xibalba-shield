@@ -49,7 +49,14 @@ const INITIAL_PROFILES = {
   'UNKNOWN (Shadow AI)': 'Isolated'
 };
 
-export default function NetworkSecurityView({ currentProfile, onRefresh }) {
+export default function NetworkSecurityView({
+  currentProfile,
+  onRefresh,
+  activeTab: controlledTab,
+  onTabChange,
+  searchQuery: controlledSearch,
+  onSearchChange,
+}) {
   const [ports, setPorts] = useState(INITIAL_PORTS);
   const [flows, setFlows] = useState(INITIAL_FLOWS);
   const [profiles, setProfiles] = useState(INITIAL_PROFILES);
@@ -59,9 +66,14 @@ export default function NetworkSecurityView({ currentProfile, onRefresh }) {
     'pastebin.com',
     'transfer.sh'
   ]);
-  const [activeTab, setActiveTab] = useState('flows'); // 'flows' | 'ports' | 'egress' | 'blocklist'
-  const [searchQuery, setSearchQuery] = useState('');
+  const [internalTab, setInternalTab] = useState('flows'); // 'flows' | 'ports' | 'egress' | 'blocklist'
+  const [internalSearch, setInternalSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
+
+  const activeTab = controlledTab ?? internalTab;
+  const setActiveTab = onTabChange ?? setInternalTab;
+  const searchQuery = controlledSearch ?? internalSearch;
+  const setSearchQuery = onSearchChange ?? setInternalSearch;
 
   // Actions
   const handleBlockFlow = (dest) => {
@@ -255,16 +267,18 @@ export default function NetworkSecurityView({ currentProfile, onRefresh }) {
           </div>
 
           <div className="flex items-center gap-2 py-2 sm:py-0">
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-secondary,#8b949e)]" />
-              <input
-                type="text"
-                placeholder="Filter network..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="pl-8 pr-3 py-1.5 text-xs font-mono bg-[var(--surface-secondary,#14171a)] border border-[var(--border,#262b30)] text-[var(--text-primary,#e6edf3)] focus:border-[var(--accent-500,#749dc4)] focus:outline-none w-48"
-              />
-            </div>
+            {controlledSearch === undefined && (
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-secondary,#8b949e)]" />
+                <input
+                  type="text"
+                  placeholder="Filter network..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="pl-8 pr-3 py-1.5 text-xs font-mono bg-[var(--surface-secondary,#14171a)] border border-[var(--border,#262b30)] text-[var(--text-primary,#e6edf3)] focus:border-[var(--accent-500,#749dc4)] focus:outline-none w-48"
+                />
+              </div>
+            )}
             {activeTab === 'flows' && (
               <select
                 value={statusFilter}

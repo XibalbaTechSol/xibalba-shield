@@ -131,7 +131,14 @@ const INITIAL_TEST_INPUT = JSON.stringify({
   port: 80
 }, null, 2);
 
-export default function OpaStudioView({ currentProfile, onDeploy }) {
+export default function OpaStudioView({
+  currentProfile,
+  onDeploy,
+  activeSubTab = 'editor',
+  onSubTabChange: _onSubTabChange,
+  searchQuery = '',
+  onSearchQueryChange: _onSearchQueryChange,
+}) {
   const [selectedTemplate, setSelectedTemplate] = useState(REGO_TEMPLATES[0].id);
   const [regoCode, setRegoCode] = useState(REGO_TEMPLATES[0].code);
   const [testInput, setTestInput] = useState(INITIAL_TEST_INPUT);
