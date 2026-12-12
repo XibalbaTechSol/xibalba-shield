@@ -268,75 +268,22 @@ export default function AgentFleetView({
 
       {/* Tabs & Content */}
       <div className="bg-[var(--surface-primary,#0c121d)] border border-[var(--border,#1e293b)] shadow-sm">
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between border-b border-[var(--border,#1e293b)] px-4 py-2 gap-3 bg-[#0a0e17]">
-          <div role="tablist" aria-label="Agent Fleet Tabs" className="shield-tablist">
-            <button
-              role="tab"
-              id="tab-roster"
-              aria-selected={activeTab === 'roster'}
-              aria-controls="panel-roster"
-              tabIndex={activeTab === 'roster' ? 0 : -1}
-              onClick={() => setActiveTab('roster')}
-              className={`shield-tab ${activeTab === "roster" ? "active" : ""}`}
+        {activeTab === 'roster' && (
+          <div className="flex items-center justify-between border-b border-[#1e293b] px-4 py-2.5 bg-[#0a0e17]">
+            <span className="text-xs font-mono text-[#94a3b8]">Roster Filter</span>
+            <select
+              value={filterType}
+              onChange={(e) => setFilterType(e.target.value)}
+              style={{ height: '32px', padding: '0 12px' }}
+              className="text-xs font-mono bg-[#111827] border border-[#1e293b] text-[#f1f5f9] focus:outline-none cursor-pointer"
             >
-              <Users className="w-3.5 h-3.5 text-[#38bdf8]" />
-              Active Agent Roster ({agents.length})
-            </button>
-            <button
-              role="tab"
-              id="tab-vault"
-              aria-selected={activeTab === 'vault'}
-              aria-controls="panel-vault"
-              tabIndex={activeTab === 'vault' ? 0 : -1}
-              onClick={() => setActiveTab('vault')}
-              className={`shield-tab ${activeTab === "vault" ? "active" : ""}`}
-            >
-              <FolderLock className="w-3.5 h-3.5 text-[#38bdf8]" />
-              Protected Paths & Secret Vault ({protectedPaths.length})
-            </button>
-            <button
-              role="tab"
-              id="tab-erc8004"
-              aria-selected={activeTab === 'erc8004'}
-              aria-controls="panel-erc8004"
-              tabIndex={activeTab === 'erc8004' ? 0 : -1}
-              onClick={() => setActiveTab('erc8004')}
-              className={`shield-tab ${activeTab === "erc8004" ? "active" : ""}`}
-            >
-              <Coins className="w-3.5 h-3.5 text-[#38bdf8]" />
-              ERC-8004 On-Chain Tokens
-            </button>
+              <option value="ALL">All Agents ({agents.length})</option>
+              <option value="ACTIVE">Verified Only</option>
+              <option value="SHADOW">Shadow AI Flagged</option>
+              <option value="QUARANTINED">Quarantined</option>
+            </select>
           </div>
-
-          <div className="flex items-center gap-3 py-1">
-            {controlledSearch === undefined && (
-              <div className="relative">
-                <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#64748b]" />
-                <input
-                  type="text"
-                  placeholder="Search agents by name, DID, or role..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  style={{ paddingLeft: '32px', height: '36px' }}
-                  className="pr-3 text-xs font-mono bg-[#111827] border border-[#1e293b] text-[#f1f5f9] focus:border-[#38bdf8] focus:outline-none w-64"
-                />
-              </div>
-            )}
-            {activeTab === 'roster' && (
-              <select
-                value={filterType}
-                onChange={(e) => setFilterType(e.target.value)}
-                style={{ height: '36px', padding: '0 12px' }}
-                className="text-xs font-mono bg-[#111827] border border-[#1e293b] text-[#f1f5f9] focus:outline-none cursor-pointer"
-              >
-                <option value="ALL">Filter: All Agents</option>
-                <option value="ACTIVE">Filter: Verified Only</option>
-                <option value="SHADOW">Filter: Shadow AI</option>
-                <option value="QUARANTINED">Filter: Quarantined</option>
-              </select>
-            )}
-          </div>
-        </div>
+        )}
 
         {/* Panel 1: Roster Table */}
         {activeTab === 'roster' && (

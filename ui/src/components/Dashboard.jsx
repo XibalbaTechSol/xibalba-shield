@@ -583,10 +583,7 @@ export function Dashboard({ connection, logout, onUnauthorized }) {
           <div className="command-brand">
             <Brand asLink={true} href="https://xibalba-shield.onrender.com" />
           </div>
-          <div className="top-title">
-            <h1>{VIEW_LABELS[view] || 'Shield console'}</h1>
-            <p>{connection.tenant} · {connection.baseUrl}</p>
-          </div>
+
           <div className="header-identity" aria-label={`Current Shield workspace: ${(PAGE_HEADER_CONFIG[view] || {}).title || 'Console'}`}>
             <div className="header-identity-kicker-row">
               <span className="header-identity-kicker">
@@ -667,30 +664,9 @@ export function Dashboard({ connection, logout, onUnauthorized }) {
             >
               Shield on Render ↗
             </a>
-            <button
-              type="button"
-              className="audit-packet-button"
-              onClick={() => openView('evidence')}
-            >
-              Export audit packet
-            </button>
+
           </div>
-          <nav className="command-nav" aria-label="Control plane navigation">
-            {[
-              ['overview', 'Command Center'],
-              ['scanning', 'Scanning & Audits'],
-              ['graph', 'Knowledge Graph'],
-              ['network', 'Network Sentinel'],
-              ['policies', 'OPA Studio'],
-              ['response', 'Response & Forensics'],
-              ['agents', 'Agent Fleet'],
-              ['settings', 'System & Audit'],
-            ].map(([id, label]) => (
-              <button key={id} type="button" className={view === id ? 'active' : ''} onClick={() => openView(id)}>
-                {label}
-              </button>
-            ))}
-          </nav>
+
         </header>
 
         <div className="sub-header-bar" role="toolbar" aria-label="Page Sub-navigation and Search">

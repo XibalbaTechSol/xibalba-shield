@@ -217,81 +217,20 @@ export default function NetworkSecurityView({
 
       {/* Tabs & Controls */}
       <div className="bg-[var(--surface-primary,#1b1f23)] border border-[var(--border,#262b30)]">
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between border-b border-[var(--border,#262b30)] px-4">
-          {/* Accessible Modern Tabs */}
-          <div role="tablist" aria-label="Network Sections" className="shield-tablist">
-            <button
-              role="tab"
-              id="tab-flows"
-              aria-selected={activeTab === 'flows'}
-              aria-controls="panel-flows"
-              tabIndex={activeTab === 'flows' ? 0 : -1}
-              onClick={() => setActiveTab('flows')}
-              className={`shield-tab ${activeTab === "flows" ? "active" : ""}`}
+        {activeTab === 'flows' && (
+          <div className="flex items-center justify-between border-b border-[var(--border,#262b30)] px-4 py-2 bg-[var(--surface-secondary,#14171a)]">
+            <span className="text-xs font-mono text-[var(--text-secondary,#8b949e)]">Flow Status Filter</span>
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="px-2 py-1 text-xs font-mono bg-[var(--surface-primary,#1b1f23)] border border-[var(--border,#262b30)] text-[var(--text-primary,#e6edf3)] focus:outline-none"
             >
-              Agent Network Flows ({flows.length})
-            </button>
-            <button
-              role="tab"
-              id="tab-ports"
-              aria-selected={activeTab === 'ports'}
-              aria-controls="panel-ports"
-              tabIndex={activeTab === 'ports' ? 0 : -1}
-              onClick={() => setActiveTab('ports')}
-              className={`shield-tab ${activeTab === "ports" ? "active" : ""}`}
-            >
-              Kernel Socket Sentinel ({ports.length})
-            </button>
-            <button
-              role="tab"
-              id="tab-egress"
-              aria-selected={activeTab === 'egress'}
-              aria-controls="panel-egress"
-              tabIndex={activeTab === 'egress' ? 0 : -1}
-              onClick={() => setActiveTab('egress')}
-              className={`shield-tab ${activeTab === "egress" ? "active" : ""}`}
-            >
-              Egress Profiles
-            </button>
-            <button
-              role="tab"
-              id="tab-blocklist"
-              aria-selected={activeTab === 'blocklist'}
-              aria-controls="panel-blocklist"
-              tabIndex={activeTab === 'blocklist' ? 0 : -1}
-              onClick={() => setActiveTab('blocklist')}
-              className={`shield-tab ${activeTab === "blocklist" ? "active" : ""}`}
-            >
-              nftables Blocklist ({blockedDestinations.length})
-            </button>
+              <option value="ALL">All Flows ({flows.length})</option>
+              <option value="ALLOW">Allowed Only</option>
+              <option value="BLOCKED">Blocked Only</option>
+            </select>
           </div>
-
-          <div className="flex items-center gap-2 py-2 sm:py-0">
-            {controlledSearch === undefined && (
-              <div className="relative">
-                <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-secondary,#8b949e)]" />
-                <input
-                  type="text"
-                  placeholder="Filter network..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="pl-8 pr-3 py-1.5 text-xs font-mono bg-[var(--surface-secondary,#14171a)] border border-[var(--border,#262b30)] text-[var(--text-primary,#e6edf3)] focus:border-[var(--accent-500,#749dc4)] focus:outline-none w-48"
-                />
-              </div>
-            )}
-            {activeTab === 'flows' && (
-              <select
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-                className="px-2 py-1.5 text-xs font-mono bg-[var(--surface-secondary,#14171a)] border border-[var(--border,#262b30)] text-[var(--text-primary,#e6edf3)] focus:outline-none"
-              >
-                <option value="ALL">All Status</option>
-                <option value="ALLOW">Allowed</option>
-                <option value="BLOCKED">Blocked</option>
-              </select>
-            )}
-          </div>
-        </div>
+        )}
 
         {/* Panel 1: Flows Table */}
         {activeTab === 'flows' && (

@@ -188,47 +188,7 @@ export default function ResponseCenterView({
 
       {/* Tabs & Content */}
       <div className="bg-[var(--surface-primary,#1b1f23)] border border-[var(--border,#262b30)]">
-        {/* Tabs Strip */}
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between border-b border-[var(--border,#262b30)] px-6 pt-2 bg-[var(--surface-secondary,#14171a)]">
-          <div role="tablist" aria-label="Response Tabs" className="shield-tablist">
-            <button
-              role="tab"
-              id="tab-frozen"
-              aria-selected={activeTab === 'frozen'}
-              aria-controls="panel-frozen"
-              tabIndex={activeTab === 'frozen' ? 0 : -1}
-              onClick={() => setActiveTab('frozen')}
-              className={`shield-tab ${activeTab === "frozen" ? "active-danger danger-tab" : ""}`}
-            >
-              <Pause className="w-3.5 h-3.5 text-rose-400" />
-              <span>Frozen Kernel Processes ({frozenProcesses.length})</span>
-            </button>
-            <button
-              role="tab"
-              id="tab-hitl"
-              aria-selected={activeTab === 'hitl'}
-              aria-controls="panel-hitl"
-              tabIndex={activeTab === 'hitl' ? 0 : -1}
-              onClick={() => setActiveTab('hitl')}
-              className={`shield-tab ${activeTab === "hitl" ? "active" : ""}`}
-            >
-              <Clock className="w-3.5 h-3.5 text-[var(--accent-400,#8cb2d9)]" />
-              <span>HITL Approval Queue ({hitlTasks.length})</span>
-            </button>
-            <button
-              role="tab"
-              id="tab-killswitch"
-              aria-selected={activeTab === 'killswitch'}
-              aria-controls="panel-killswitch"
-              tabIndex={activeTab === 'killswitch' ? 0 : -1}
-              onClick={() => setActiveTab('killswitch')}
-              className={`shield-tab ${activeTab === "killswitch" ? "active-danger danger-tab" : ""}`}
-            >
-              <AlertOctagon className="w-3.5 h-3.5 text-rose-400" />
-              <span>Emergency Kill Switches</span>
-            </button>
-          </div>
-        </div>
+
 
         {/* Panel 1: Frozen Processes */}
         {activeTab === 'frozen' && (
