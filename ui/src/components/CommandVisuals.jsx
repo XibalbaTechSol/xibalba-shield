@@ -71,7 +71,7 @@ export function AISScoreTrajectory({ liveScore = 0.984 }) {
           <div>
             <div className="text-xs font-mono font-bold uppercase tracking-wider text-white flex items-center gap-2">
               Autonomous Integrity Score (AIS) Telemetry
-              <span className="text-[10px] bg-[#10b981]/20 text-[#10b981] border border-[#10b981]/40 px-1.5 py-0.2 font-mono">
+              <span className="text-[10px] bg-[#0284c7]/20 text-[#38bdf8] border border-[#0284c7]/40 px-1.5 py-0.2 font-mono">
                 NOMINAL
               </span>
             </div>
@@ -83,14 +83,14 @@ export function AISScoreTrajectory({ liveScore = 0.984 }) {
 
         <div className="flex items-center gap-4">
           <div className="text-right">
-            <div className="text-[10px] font-mono uppercase text-[#64748b]">Current AIS</div>
+            <div className="text-[10px] font-mono uppercase text-[#94a3b8]">Current AIS</div>
             <div className="text-xl font-mono font-bold text-[#38bdf8] tracking-tight">
               {(liveScore * 100).toFixed(1)}%
             </div>
           </div>
           <div className="text-right hidden sm:block border-l border-[#1e293b] pl-4">
-            <div className="text-[10px] font-mono uppercase text-[#64748b]">Barrier Slack</div>
-            <div className="text-sm font-mono font-bold text-[#10b981]">
+            <div className="text-[10px] font-mono uppercase text-[#94a3b8]">Barrier Slack</div>
+            <div className="text-sm font-mono font-bold text-[#38bdf8]">
               +0.134
             </div>
           </div>
@@ -252,7 +252,7 @@ export function AISScoreTrajectory({ liveScore = 0.984 }) {
       <div className="flex items-center justify-between pt-3 mt-1 border-t border-[#1e293b] text-[11px] font-mono text-[#94a3b8]">
         <div className="flex items-center gap-3">
           <span className="flex items-center gap-1">
-            <span className="w-2 h-2 rounded-full bg-[#10b981]"></span>
+            <span className="w-2 h-2 bg-[#38bdf8]"></span>
             Active Consensus Node: <code className="text-white">did:integrity:b1a7298</code>
           </span>
           <span className="hidden md:inline text-slate-600">|</span>
@@ -284,12 +284,12 @@ export function ClosedLoopControlHUD() {
         <div key={idx} className="bg-[#0c121d] border border-[#1e293b] p-3 flex flex-col justify-between">
           <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-[#94a3b8] mb-1">
             <span>{s.label}</span>
-            <span className="text-[#10b981] font-bold">{s.status}</span>
+            <span className="text-[#38bdf8] font-bold">{s.status}</span>
           </div>
           <div className="text-lg font-mono font-bold text-white tracking-tight">
             {s.value}
           </div>
-          <div className="text-[10px] font-mono text-[#64748b] mt-1 border-t border-[#1e293b]/60 pt-1">
+          <div className="text-[10px] font-mono text-[#94a3b8] mt-1 border-t border-[#1e293b]/60 pt-1">
             {s.desc}
           </div>
         </div>
@@ -302,9 +302,9 @@ export function ThreatSpectrumDistribution() {
   // Breakdown of automated containment actions & policy execution distribution
   const spectrum = [
     { name: 'SIGSTOP Freeze', count: 18, color: '#f43f5e', percent: 45 },
-    { name: 'nftables Flow Block', count: 12, color: '#f59e0b', percent: 30 },
+    { name: 'nftables Flow Block', count: 12, color: '#d7aa6c', percent: 30 },
     { name: 'OPA Policy Deny', count: 7, color: '#38bdf8', percent: 17.5 },
-    { name: 'Sentry Secret Scrub', count: 3, color: '#a855f7', percent: 7.5 },
+    { name: 'Sentry Secret Scrub', count: 3, color: '#72c0e5', percent: 7.5 },
   ];
 
   return (
@@ -381,7 +381,7 @@ export function SystemKernelLatencyRadar() {
             </div>
           </div>
         </div>
-        <div className="text-xs font-mono font-bold text-[#10b981] bg-[#10b981]/10 px-2 py-0.5 border border-[#10b981]/30">
+        <div className="text-xs font-mono font-bold text-[#38bdf8] bg-[#0284c7]/10 px-2 py-0.5 border border-[#0284c7]/30">
           SUB-MS GUARANTEE
         </div>
       </div>
@@ -398,7 +398,7 @@ export function SystemKernelLatencyRadar() {
             </div>
             <div className="w-full h-1.5 bg-[#111827] border border-[#1e293b] overflow-hidden">
               <div 
-                className="h-full bg-gradient-to-r from-[#38bdf8] to-[#10b981]" 
+                className="h-full bg-gradient-to-r from-[#0284c7] to-[#38bdf8]" 
                 style={{ width: `${l.bar}%` }} 
               />
             </div>

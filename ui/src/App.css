@@ -122,8 +122,8 @@
   --accent-press: var(--accent-500);
   --accent-wash: var(--accent-soft);
   --accent-ink: var(--ink-on-accent);
-  --success: #38b27d;
-  --success-wash: rgba(56, 178, 125, 0.12);
+  --success: var(--accent-strong);
+  --success-wash: var(--accent-soft);
   --warning: var(--amber);
   --warning-wash: var(--amber-soft);
   --danger: var(--red);

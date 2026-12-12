@@ -120,8 +120,8 @@ export function OpaPoliciesView({ api }) {
       </header>
 
       {daemon && (
-        <div style={{ padding: '0.6rem 0.85rem', borderRadius: 0, background: daemon.reachable ? 'rgba(16, 185, 129, 0.1)' : 'rgba(239, 68, 68, 0.1)', border: `1px solid ${daemon.reachable ? 'rgba(16, 185, 129, 0.3)' : 'rgba(239, 68, 68, 0.3)'}`, marginBottom: '1rem', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          {daemon.reachable ? <CheckCircle2 size={16} color="#10b981" /> : <AlertTriangle size={16} color="#ef4444" />}
+        <div style={{ padding: '0.6rem 0.85rem', borderRadius: 0, background: daemon.reachable ? 'rgba(56, 189, 248, 0.1)' : 'rgba(216, 131, 131, 0.15)', border: `1px solid ${daemon.reachable ? 'rgba(56, 189, 248, 0.3)' : 'rgba(216, 131, 131, 0.4)'}`, marginBottom: '1rem', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+          {daemon.reachable ? <CheckCircle2 size={16} color="#38bdf8" /> : <AlertTriangle size={16} color="#d88383" />}
           <span>
             <strong>OPA Engine:</strong> {daemon.opa_version || 'unknown'} · <strong>Status:</strong> {daemon.daemon_status} · <strong>Endpoint:</strong> {daemon.opa_url} · <strong>Package:</strong> {daemon.package_path} · <strong>Active Policies:</strong> {daemon.loaded_policy_count}
           </span>
@@ -231,7 +231,7 @@ export function OpaPoliciesView({ api }) {
           )}
 
           {saveStatus && saveStatus.success && (
-            <div style={{ padding: '0.5rem 0.75rem', background: 'rgba(34, 197, 94, 0.15)', border: '1px solid #22c55e', borderRadius: 0, color: '#4ade80', fontSize: '0.8rem', marginBottom: '0.75rem' }}>
+            <div style={{ padding: '0.5rem 0.75rem', background: 'rgba(56, 189, 248, 0.15)', border: '1px solid #0284c7', borderRadius: 0, color: '#38bdf8', fontSize: '0.8rem', marginBottom: '0.75rem' }}>
               ✓ {saveStatus.message}
             </div>
           )}

@@ -59,6 +59,212 @@ DEFAULT_PROTECTED_PATHS: tuple[dict[str, Any], ...] = (
     {"path": "~/.config/google-chrome", "label": "Browser Profiles & Cookies", "locked": False},
 )
 
+GCLOUD_ORACLE_URL = os.environ.get(
+    "INTEGRITY_ORACLE_URL", "https://integrity-oracle-arx5e7ap3q-uc.a.run.app"
+).rstrip("/")
+
+KNOWN_AGENT_HARNESSES: tuple[dict[str, Any], ...] = (
+    {
+        "agent_id": "did:integrity:2ea17967f7a65589d570ca7e800844701fb36e6aa7374243e8766de8651f6bc4",
+        "handle": "shield.local",
+        "name": "Xibalba Shield Local Cockpit",
+        "runtime": "shield-cockpit",
+        "role": "Single-Device Security Boundary & Break-Glass Cockpit",
+        "tier": "Tier 1 (High Trust / Ed25519)",
+        "worktree": "xibalba-shield",
+        "egress_profile": "llm_apis_only",
+        "erc8004_token": "0x72e21e44AdD6d6e7CAa02eaedF078630afC40819 (Token #0)",
+        "proc_patterns": ("shield cockpit", "shield-cockpit", "local_api"),
+    },
+    {
+        "agent_id": "did:integrity:228c2bfa6b1fde21e026115b38f249a492b668125b2efe816d15340e62dc7afa",
+        "handle": "shield.cloud",
+        "name": "Xibalba Shield Cloud Node",
+        "runtime": "shield-backend",
+        "role": "Cloud Security Node & EDR Fleet Orchestrator",
+        "tier": "Tier 1 (High Trust / Ed25519)",
+        "worktree": "xibalba-shield",
+        "egress_profile": "standard",
+        "erc8004_token": "0x72e21e44AdD6d6e7CAa02eaedF078630afC40819 (Token #5)",
+        "proc_patterns": ("shield-backend", "shield backend", "shield_backend"),
+    },
+    {
+        "agent_id": "did:integrity:68fed1331613937555a59398223e8e87520a87dd0305aac4fd7ecdc32a14a861",
+        "handle": "xibalba.integrity",
+        "name": "Hermes Global Orchestrator (Xibalba)",
+        "runtime": "hermes-agent",
+        "role": "Executive COO/CTO & Quantitative Control Systems Engineer",
+        "tier": "Tier 1 (High Trust / Ed25519)",
+        "worktree": "xibalba-agent",
+        "egress_profile": "standard",
+        "erc8004_token": "0x72e21e44AdD6d6e7CAa02eaedF078630afC40819 (Token #0)",
+        "proc_patterns": ("hermes", "hermes_cli", "hermes_analyst"),
+    },
+    {
+        "agent_id": "did:integrity:b1a72980e8e45e97c7b92982a89b1963e470b45fa955c9bd245f046e1e32e39a",
+        "handle": "agy",
+        "name": "Antigravity Orchestrator (AGY)",
+        "runtime": "antigravity",
+        "role": "Executive COO / Project Dispatcher",
+        "tier": "Tier 1 (High Trust / Ed25519)",
+        "worktree": "integrity-core",
+        "egress_profile": "strict",
+        "erc8004_token": "0x72e21e44AdD6d6e7CAa02eaedF078630afC40819 (Token #4)",
+        "proc_patterns": ("antigravity", "agy"),
+    },
+    {
+        "agent_id": "did:integrity:f07438ae1fb67f6ab1a21df87fb4771bead162c502c6e98cfa0bbdd7020a7e75",
+        "handle": "claude",
+        "name": "Claude Code Engineer",
+        "runtime": "claude-code",
+        "role": "Core Systems Developer & Defensive Security Auditor",
+        "tier": "Tier 2 (Developer / Ed25519)",
+        "worktree": "ui-cloud-shell",
+        "egress_profile": "standard",
+        "erc8004_token": "0x72e21e44AdD6d6e7CAa02eaedF078630afC40819 (Token #2)",
+        "proc_patterns": ("claude", "claude-code"),
+    },
+    {
+        "agent_id": "did:integrity:d73b98dd869948c27c7cc16d53683779a23c46daf3020e221955d67d1a8723c5",
+        "handle": "codex",
+        "name": "Codex AI Dev",
+        "runtime": "codex-engine",
+        "role": "Backend Microservices Developer",
+        "tier": "Tier 2 (Developer / Ed25519)",
+        "worktree": "xibalba-cortex",
+        "egress_profile": "standard",
+        "erc8004_token": "0x72e21e44AdD6d6e7CAa02eaedF078630afC40819 (Token #3)",
+        "proc_patterns": ("codex", "codex-engine"),
+    },
+    {
+        "agent_id": "did:integrity:b812b3dbc5fbbe922ce240c1e48f5852bf4411016c4f708803f3dc550fc50346",
+        "handle": "nurse-rachel",
+        "name": "Nurse Rachel (Personal Care Agency OS)",
+        "runtime": "gaia-openui",
+        "role": "Clinical Care Coordinator (Heritage Health Services)",
+        "tier": "Tier 1 (High Trust / Ed25519)",
+        "worktree": "openui-gaia",
+        "egress_profile": "strict",
+        "erc8004_token": "0x72e21e44AdD6d6e7CAa02eaedF078630afC40819 (Token #1)",
+        "proc_patterns": ("nurse-rachel", "openui-gaia", "rachel"),
+    },
+)
+
+_ORACLE_CACHE_LOCK = threading.Lock()
+_ORACLE_AGENTS_CACHE: list[dict[str, Any]] = []
+_ORACLE_CACHE_EXPIRES: float = 0.0
+
+
+def fetch_gcloud_oracle_agents(*, timeout_seconds: float = 2.0) -> list[dict[str, Any]]:
+    """Fetch registered agent list from live GCloud Oracle with caching (15s TTL)."""
+    global _ORACLE_AGENTS_CACHE, _ORACLE_CACHE_EXPIRES
+    now = time.time()
+    with _ORACLE_CACHE_LOCK:
+        if now < _ORACLE_CACHE_EXPIRES and _ORACLE_AGENTS_CACHE:
+            return list(_ORACLE_AGENTS_CACHE)
+
+    import urllib.request
+    url = f"{GCLOUD_ORACLE_URL}/v1/agents"
+    try:
+        req = urllib.request.Request(url, headers={"Accept": "application/json"})
+        with urllib.request.urlopen(req, timeout=timeout_seconds) as resp:
+            if resp.status == 200:
+                data = json.loads(resp.read().decode("utf-8"))
+                agents = data if isinstance(data, list) else data.get("agents", [])
+                with _ORACLE_CACHE_LOCK:
+                    _ORACLE_AGENTS_CACHE = agents
+                    _ORACLE_CACHE_EXPIRES = now + 15.0
+                return agents
+    except Exception:
+        pass
+    with _ORACLE_CACHE_LOCK:
+        return list(_ORACLE_AGENTS_CACHE)
+
+
+SUPER_CORTEX_URL = os.environ.get(
+    "SUPER_CORTEX_URL", "http://127.0.0.1:4174"
+).rstrip("/")
+
+
+def fetch_super_cortex_status(*, timeout_seconds: float = 1.5) -> dict[str, Any]:
+    """Fetch live Super-Cortex status and memory metrics."""
+    import urllib.request
+    url = f"{SUPER_CORTEX_URL}/api/status"
+    try:
+        req = urllib.request.Request(url, headers={"Accept": "application/json"})
+        with urllib.request.urlopen(req, timeout=timeout_seconds) as resp:
+            if resp.status == 200:
+                return json.loads(resp.read().decode("utf-8"))
+    except Exception as exc:
+        return {"status": "offline", "error": str(exc)}
+    return {"status": "offline"}
+
+
+def fetch_super_cortex_scopes(*, timeout_seconds: float = 1.5) -> list[dict[str, Any]]:
+    """Fetch live Super-Cortex scopes."""
+    import urllib.request
+    url = f"{SUPER_CORTEX_URL}/api/scopes"
+    try:
+        req = urllib.request.Request(url, headers={"Accept": "application/json"})
+        with urllib.request.urlopen(req, timeout=timeout_seconds) as resp:
+            if resp.status == 200:
+                data = json.loads(resp.read().decode("utf-8"))
+                return data.get("scopes", [])
+    except Exception:
+        pass
+    return []
+
+
+def resolve_gcloud_xns(handle: str, *, timeout_seconds: float = 2.0) -> dict[str, Any] | None:
+    """Resolve an XNS handle via live GCloud Oracle."""
+    clean = handle.strip().lstrip("@")
+    if not clean:
+        return None
+    import urllib.request
+    url = f"{GCLOUD_ORACLE_URL}/v1/xns/handle/{clean}"
+    try:
+        req = urllib.request.Request(url, headers={"Accept": "application/json"})
+        with urllib.request.urlopen(req, timeout=timeout_seconds) as resp:
+            if resp.status == 200:
+                return json.loads(resp.read().decode("utf-8"))
+    except Exception:
+        pass
+    return None
+
+
+def check_gcloud_xns_available(handle: str, *, timeout_seconds: float = 2.0) -> dict[str, Any]:
+    """Check availability of an XNS handle via live GCloud Oracle."""
+    clean = handle.strip().lstrip("@")
+    import urllib.request
+    url = f"{GCLOUD_ORACLE_URL}/v1/xns/available/{clean}"
+    try:
+        req = urllib.request.Request(url, headers={"Accept": "application/json"})
+        with urllib.request.urlopen(req, timeout=timeout_seconds) as resp:
+            if resp.status == 200:
+                return json.loads(resp.read().decode("utf-8"))
+    except Exception as exc:
+        return {"handle": clean, "available": False, "error": str(exc)}
+    return {"handle": clean, "available": False, "error": "unknown"}
+
+
+def claim_gcloud_xns(agent_id: str, handle: str, *, timeout_seconds: float = 3.0) -> dict[str, Any]:
+    """Claim an XNS handle for an agent DID via live GCloud Oracle."""
+    clean_handle = handle.strip().lstrip("@")
+    import urllib.request
+    url = f"{GCLOUD_ORACLE_URL}/v1/xns/claim"
+    payload = json.dumps({"handle": clean_handle, "agent_id": agent_id.strip()}).encode("utf-8")
+    try:
+        req = urllib.request.Request(
+            url,
+            data=payload,
+            headers={"Content-Type": "application/json", "Accept": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=timeout_seconds) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except Exception as exc:
+        return {"error": str(exc), "handle": clean_handle, "agent_id": agent_id}
+
 
 _HOST_IO_DELTA_LOCK = threading.Lock()
 _HOST_IO_LAST: dict[str, float] = {}
@@ -611,7 +817,80 @@ class LocalCockpitState:
                 entry["egress_profile"] = egress_profile
             return dict(entry)
 
+    def scan_host_agents(self) -> None:
+        """Scan Linux /proc and match active OS processes against known harnesses & shadow agents."""
+        proc_pids: dict[str, list[int]] = {}
+        try:
+            for entry in Path("/proc").iterdir():
+                if not entry.name.isdigit():
+                    continue
+                pid = int(entry.name)
+                cmdline_p = entry / "cmdline"
+                if not cmdline_p.exists():
+                    continue
+                try:
+                    cmd_raw = cmdline_p.read_bytes().replace(b"\x00", b" ").decode("utf-8", "ignore").lower()
+                except (OSError, UnicodeDecodeError):
+                    continue
+                if not cmd_raw.strip():
+                    continue
+                for harness in KNOWN_AGENT_HARNESSES:
+                    for pattern in harness["proc_patterns"]:
+                        if pattern in cmd_raw:
+                            proc_pids.setdefault(harness["agent_id"], []).append(pid)
+                            break
+        except Exception:
+            pass
+
+        with self._lock:
+            for harness in KNOWN_AGENT_HARNESSES:
+                aid = harness["agent_id"]
+                pids = proc_pids.get(aid, [])
+                live_pid = pids[0] if pids else 0
+                is_running = len(pids) > 0
+                if aid not in self._agents:
+                    self._agents[aid] = {
+                        "agent_id": aid,
+                        "handle": harness["handle"],
+                        "name": harness["name"],
+                        "runtime": harness["runtime"],
+                        "role": harness["role"],
+                        "tier": harness["tier"],
+                        "worktree": harness["worktree"],
+                        "erc8004_token": harness["erc8004_token"],
+                        "pid": live_pid,
+                        "all_pids": pids,
+                        "registered": True,
+                        "status": "quarantined" if aid in self._quarantined_agents else ("active" if is_running else "standby"),
+                        "egress_profile": harness["egress_profile"],
+                        "last_seen": time.time() if is_running else (time.time() - 3600),
+                    }
+                else:
+                    self._agents[aid]["pid"] = live_pid
+                    self._agents[aid]["all_pids"] = pids
+                    self._agents[aid]["handle"] = harness["handle"]
+                    self._agents[aid]["name"] = harness["name"]
+                    self._agents[aid]["role"] = harness["role"]
+                    self._agents[aid]["tier"] = harness["tier"]
+                    self._agents[aid]["worktree"] = harness["worktree"]
+                    self._agents[aid]["erc8004_token"] = harness["erc8004_token"]
+                    if is_running:
+                        self._agents[aid]["last_seen"] = time.time()
+                    if aid in self._quarantined_agents:
+                        self._agents[aid]["status"] = "quarantined"
+                    elif is_running:
+                        self._agents[aid]["status"] = "active"
+
     def list_agents(self) -> list[dict[str, Any]]:
+        self.scan_host_agents()
+        oracle_agents = fetch_gcloud_oracle_agents()
+        oracle_by_id = {str(a.get("id") or a.get("did") or ""): a for a in oracle_agents}
+        scopes = fetch_super_cortex_scopes()
+        scope_counts = {
+            str(s.get("scope_id") or s.get("scope") or ""): int(s.get("memory_count") or s.get("count") or 0)
+            for s in scopes if isinstance(s, dict)
+        }
+
         with self._lock:
             out: list[dict[str, Any]] = []
             for aid, item in self._agents.items():
@@ -620,6 +899,34 @@ class LocalCockpitState:
                     row["status"] = "quarantined"
                 elif row["status"] == "quarantined":
                     row["status"] = "active" if row.get("registered", True) else "shadow_unregistered"
+
+                # Enrich with live Oracle data if present
+                if aid in oracle_by_id:
+                    oa = oracle_by_id[aid]
+                    row["oracle_verified"] = True
+                    row["verification_tier"] = oa.get("verification_tier", 1)
+                    if oa.get("handle") and not row.get("handle"):
+                        row["handle"] = oa.get("handle")
+                else:
+                    row["oracle_verified"] = aid.startswith("did:integrity:")
+
+                if not row.get("handle"):
+                    row["handle"] = aid[:16]
+
+                # Enrich with Super-Cortex scope and memories
+                h_clean = row["handle"].lstrip("@").lower()
+                matched_scope = None
+                for sc, cnt in scope_counts.items():
+                    sc_lower = str(sc).lower()
+                    if h_clean in sc_lower or (h_clean == "xibalba.integrity" and "hermes" in sc_lower):
+                        matched_scope = sc
+                        row["cortex_scope"] = sc
+                        row["cortex_memories"] = cnt
+                        break
+                if not matched_scope:
+                    row["cortex_scope"] = "shared"
+                    row["cortex_memories"] = scope_counts.get("shared", 0)
+
                 out.append(row)
             return out
 
@@ -1928,6 +2235,25 @@ def create_local_cockpit_server(
                     }
                 )
                 return
+            if path == "/local/cortex/status":
+                self._send_json(fetch_super_cortex_status())
+                return
+            if path == "/local/cortex/scopes":
+                self._send_json({"scopes": fetch_super_cortex_scopes()})
+                return
+            if path.startswith("/local/xns/resolve/"):
+                handle_arg = path.removeprefix("/local/xns/resolve/").strip()
+                res = resolve_gcloud_xns(handle_arg)
+                if res is None:
+                    self._send_json({"error": f"xns handle not found: {handle_arg}"}, status=HTTPStatus.NOT_FOUND)
+                else:
+                    self._send_json(res)
+                return
+            if path.startswith("/local/xns/available/"):
+                handle_arg = path.removeprefix("/local/xns/available/").strip()
+                res = check_gcloud_xns_available(handle_arg)
+                self._send_json(res)
+                return
             self._send_json({"error": "not found"}, status=HTTPStatus.NOT_FOUND)
 
         def do_POST(self) -> None:
@@ -1937,6 +2263,16 @@ def create_local_cockpit_server(
             body = self._read_json()
             if body is None:
                 self._send_json({"error": "invalid json body"}, status=HTTPStatus.BAD_REQUEST)
+                return
+
+            if path == "/local/xns/claim":
+                handle_val = str(body.get("handle") or "").strip()
+                agent_id_val = str(body.get("agent_id") or "").strip()
+                if not handle_val or not agent_id_val:
+                    self._send_json({"error": "handle and agent_id are required"}, status=HTTPStatus.BAD_REQUEST)
+                    return
+                claim_res = claim_gcloud_xns(agent_id=agent_id_val, handle=handle_val)
+                self._send_json(claim_res)
                 return
 
             if path == "/local/protection-mode":

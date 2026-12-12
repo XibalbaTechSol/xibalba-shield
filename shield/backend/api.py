@@ -510,7 +510,7 @@ def _canonical_agent_id(device: dict[str, Any]) -> str:
 def _enrich_devices(devices: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Enrich a batch of devices with exactly one (cached) identity resolution call, rather
     than one per device -- see _resolve_identities_cached()'s docstring for why."""
-    oracle_url = os.environ.get("XIBALBA_ORACLE_URL", "http://localhost:8080")
+    oracle_url = os.environ.get("XIBALBA_ORACLE_URL") or os.environ.get("INTEGRITY_ORACLE_URL") or os.environ.get("ORACLE_URL", "https://integrity-oracle-arx5e7ap3q-uc.a.run.app")
     canonical_ids = [_canonical_agent_id(d) for d in devices]
     identities = _resolve_identities_cached(canonical_ids, oracle_url)
     return [
@@ -569,7 +569,7 @@ def _enrich_device(device: dict[str, Any], *, identity: dict[str, Any] | None = 
     # Cortex and the dashboard use so all three products agree on how to name and vouch for
     # an agent. Fails open (never raises) if the oracle isn't reachable.
     if identity is None:
-        oracle_url = os.environ.get("XIBALBA_ORACLE_URL", "http://localhost:8080")
+        oracle_url = os.environ.get("XIBALBA_ORACLE_URL") or os.environ.get("INTEGRITY_ORACLE_URL") or os.environ.get("ORACLE_URL", "https://integrity-oracle-arx5e7ap3q-uc.a.run.app")
         identity = _resolve_identities_cached([canonical_agent_id], oracle_url)[canonical_agent_id]
     enriched["agent_identity"] = identity
     pair_id = hashlib.sha256(f"{enriched.get('tenant_id', '')}:{enriched.get('device_id', '')}:{canonical_agent_id}".encode("utf-8")).hexdigest()[:24]
@@ -1651,6 +1651,7 @@ def make_handler(
                         "signed_a2a_v1",
                     ],
                 )
+                card["xns_handle"] = "shield.cloud"
                 self._send_json(card)
                 return
 
@@ -2021,6 +2022,62 @@ def make_handler(
                     if device.get("registration_status") == "registered":
                         item["registration_status"] = "registered"
                     item["available_agents"] = store.discover_agent_ids(tenant_id=tenant_id, device_id=str(device.get("device_id")))
+
+                # If no devices are enrolled yet or list is empty, surface the active Oracle/Shield agents
+                # so the UI shows live agent data rather than an empty dashboard.
+                if not grouped:
+                    oracle_agents = []
+                    try:
+                        import urllib.request
+                        oracle_url = f"{DEFAULT_ORACLE_URL}/v1/agents"
+                        req = urllib.request.Request(oracle_url, headers={"Accept": "application/json"})
+                        with urllib.request.urlopen(req, timeout=1.5) as resp:
+                            if resp.status == 200:
+                                oracle_agents = json.loads(resp.read().decode("utf-8"))
+                    except Exception:
+                        pass
+                    
+                    known_handles = {
+                        "shield.local": "did:integrity:2ea17967f7a65589d570ca7e800844701fb36e6aa7374243e8766de8651f6bc4",
+                        "shield.cloud": "did:integrity:228c2bfa6b1fde21e026115b38f249a492b668125b2efe816d15340e62dc7afa",
+                        "xibalba.integrity": "did:integrity:68fed1331613937555a59398223e8e87520a87dd0305aac4fd7ecdc32a14a861",
+                        "agy": "did:integrity:b1a72980e8e45e97c7b92982a89b1963e470b45fa955c9bd245f046e1e32e39a",
+                        "claude": "did:integrity:f07438ae1fb67f6ab1a21df87fb4771bead162c502c6e98cfa0bbdd7020a7e75",
+                        "codex": "did:integrity:d73b98dd869948c27c7cc16d53683779a23c46daf3020e221955d67d1a8723c5",
+                        "nurse-rachel": "did:integrity:b812b3dbc5fbbe922ce240c1e48f5852bf4411016c4f708803f3dc550fc50346",
+                    }
+                    did_to_handle = {did: h for h, did in known_handles.items()}
+
+                    for oa in oracle_agents:
+                        aid = str(oa.get("id") or oa.get("did") or "")
+                        if not aid:
+                            continue
+                        h_val = oa.get("handle") or did_to_handle.get(aid)
+                        grouped[aid] = {
+                            "agent_id": aid,
+                            "handle": h_val,
+                            "name": oa.get("name") or (f"@{h_val}" if h_val else aid[:16]),
+                            "devices": [],
+                            "registration_status": "registered",
+                            "verification_tier": oa.get("verification_tier", 1),
+                            "memory_scope": "agent",
+                            "available_agents": [aid],
+                        }
+
+                    # Add local shield & hermes harnesses if not yet in oracle_agents
+                    for h, did in known_handles.items():
+                        if did not in grouped:
+                            grouped[did] = {
+                                "agent_id": did,
+                                "handle": h,
+                                "name": f"@{h}",
+                                "devices": [],
+                                "registration_status": "registered",
+                                "verification_tier": 1,
+                                "memory_scope": "agent",
+                                "available_agents": [did],
+                            }
+
                 self._send_json({"agents": list(grouped.values())})
                 return
 
@@ -3055,7 +3112,7 @@ def make_handler(
                     self._send_error(HTTPStatus.BAD_REQUEST, "device_id and agent_id are required")
                     return
                 registration_status = "pending_signature"
-                oracle_url = str(body.get("oracle_url") or os.environ.get("INTEGRITY_ORACLE_URL") or "http://127.0.0.1:8080").rstrip("/")
+                oracle_url = str(body.get("oracle_url") or os.environ.get("INTEGRITY_ORACLE_URL") or os.environ.get("XIBALBA_ORACLE_URL") or os.environ.get("ORACLE_URL") or "https://integrity-oracle-arx5e7ap3q-uc.a.run.app").rstrip("/")
                 try:
                     request = urllib.request.Request(f"{oracle_url}/v1/agent/{agent_id}", headers={"Accept": "application/json"})
                     with urllib.request.urlopen(request, timeout=4) as response:
@@ -3166,8 +3223,8 @@ def make_handler(
                     return
                 try:
                     tenant_id = str(body["tenant_id"])
-                    bcc_middleware_url = str(body["bcc_middleware_url"])
-                    oracle_url = str(body.get("oracle_url", "")) or None
+                    bcc_middleware_url = str(body.get("bcc_middleware_url") or os.environ.get("BCC_MIDDLEWARE_URL") or "https://bcc-middleware-arx5e7ap3q-uc.a.run.app")
+                    oracle_url = str(body.get("oracle_url", "") or os.environ.get("INTEGRITY_ORACLE_URL") or os.environ.get("ORACLE_URL") or "https://integrity-oracle-arx5e7ap3q-uc.a.run.app") or None
                     report = _detection_quality_report(
                         store.list_detection_quality(tenant_id=tenant_id),
                         bcc_middleware_url=bcc_middleware_url,

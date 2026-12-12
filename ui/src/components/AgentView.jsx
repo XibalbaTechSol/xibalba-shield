@@ -254,12 +254,12 @@ function Agent0ContainmentMessengerModal({ agent, onClose, api }) {
             <span>DID:</span>
             <code style={{ color: '#38bdf8', fontSize: 11 }}>{(agent.did || 'did:integrity:b1a72980...').slice(0, 32)}...</code>
             <button type="button" onClick={copyDid} style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', padding: 2 }} title="Copy full DID">
-              {copiedDid ? <CheckCircle2 size={12} style={{ color: '#10b981' }} /> : <Copy size={12} />}
+              {copiedDid ? <CheckCircle2 size={12} style={{ color: '#38bdf8' }} /> : <Copy size={12} />}
             </button>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 14, color: 'var(--text-muted)' }}>
-            <span>Actor: <code style={{ color: '#a7f3d0', fontSize: 11 }}>{(agent.actor_wallet || '0x388D0180725E0F757C6Ef01ef0474E718faA3776').slice(0, 10)}...</code></span>
-            <span>Context: <code style={{ color: '#f59e0b', fontSize: 11 }}>{contextId || 'fresh-session'}</code></span>
+            <span>Actor: <code style={{ color: '#72c0e5', fontSize: 11 }}>{(agent.actor_wallet || '0x388D0180725E0F757C6Ef01ef0474E718faA3776').slice(0, 10)}...</code></span>
+            <span>Context: <code style={{ color: '#d7aa6c', fontSize: 11 }}>{contextId || 'fresh-session'}</code></span>
           </div>
         </div>
 
@@ -788,7 +788,7 @@ function AgentDetailDrawer({
                   </div>
                   <div>
                     <small>eBPF Hardware Sensor</small>
-                    <b style={{ color: '#10b981' }}>{sensorAttached ? 'Enforcing (Zero Boundary Escape)' : 'Attached'}</b>
+                    <b style={{ color: '#38bdf8' }}>{sensorAttached ? 'Enforcing (Zero Boundary Escape)' : 'Attached'}</b>
                   </div>
                   <div>
                     <small>x402 Micropayment Gate</small>
