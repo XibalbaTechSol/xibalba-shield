@@ -94,11 +94,24 @@ const INITIAL_FINDINGS = [
   },
 ]
 
-export function ScanningView({ api: _api, refresh: _refresh }) {
+export function ScanningView({
+  api: _api,
+  refresh: _refresh,
+  activeSubTab: controlledTab,
+  onSubTabChange,
+  searchQuery: controlledSearch,
+  onSearchQueryChange,
+}) {
   const [findings, setFindings] = useState(INITIAL_FINDINGS)
   const [filterSeverity, setFilterSeverity] = useState('ALL')
   const [filterCategory, setFilterCategory] = useState('ALL')
-  const [searchQuery, setSearchQuery] = useState('')
+  const [internalTab, setInternalTab] = useState('findings')
+  const [internalSearch, setInternalSearch] = useState('')
+
+  const activeSubTab = controlledTab ?? internalTab
+  const setActiveSubTab = onSubTabChange ?? setInternalTab
+  const searchQuery = controlledSearch ?? internalSearch
+  const setSearchQuery = onSearchQueryChange ?? setInternalSearch
   const [scanning, setScanning] = useState(false)
   const [scanProgress, setScanProgress] = useState(100)
   const [scanStep, setScanStep] = useState('Idle. All scheduled scanners active.')
@@ -293,16 +306,18 @@ export function ScanningView({ api: _api, refresh: _refresh }) {
 
       {/* Filters and Search Bar */}
       <section className="scan-controls-bar" aria-label="Scan findings filter controls">
-        <div className="search-input-wrap">
-          <Search size={14} aria-hidden="true" />
-          <input
-            type="search"
-            placeholder="Search findings by title, target, CWE or description…"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            aria-label="Search scan findings"
-          />
-        </div>
+        {controlledSearch === undefined && (
+          <div className="search-input-wrap">
+            <Search size={14} aria-hidden="true" />
+            <input
+              type="search"
+              placeholder="Search findings by title, target, CWE or description…"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              aria-label="Search scan findings"
+            />
+          </div>
+        )}
 
         <div className="filter-group">
           <label htmlFor="severity-select" className="filter-label">

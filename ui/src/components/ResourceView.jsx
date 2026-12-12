@@ -450,7 +450,7 @@ export function ResponseSurface({ data, api, refresh, timeRange, connection }) {
   )
 }
 
-export function SettingsWorkspace({ initialTab = 'appearance', connection, logout, data, api, refresh, billingReturn }) {
+export function SettingsWorkspace({ initialTab = 'appearance', connection, logout, data, api, refresh, billingReturn, activeSubTab, onSubTabChange, searchQuery, onSearchQueryChange }) {
   return (
     <SettingsView
       connection={connection}
@@ -459,30 +459,101 @@ export function SettingsWorkspace({ initialTab = 'appearance', connection, logou
       api={api}
       refresh={refresh}
       billingReturn={billingReturn}
-      initialTab={initialTab === 'billing' ? 'billing' : 'appearance'}
+      initialTab={initialTab === 'billing' ? 'billing' : (activeSubTab || 'appearance')}
+      activeTab={activeSubTab}
+      onTabChange={onSubTabChange}
+      searchQuery={searchQuery}
+      onSearchChange={onSearchQueryChange}
       scope="cloud"
     />
   )
 }
 
-export function ResourceView({ view, data, api, refresh, connection, logout, timeRange, billingReturn }) {
+export function ResourceView({
+  view,
+  data,
+  api,
+  refresh,
+  connection,
+  logout,
+  timeRange,
+  billingReturn,
+  activeSubTab,
+  onSubTabChange,
+  searchQuery,
+  onSearchQueryChange,
+}) {
   if (view === 'scanning') {
-    return <ScanningView currentProfile={connection} onRefresh={refresh} />
+    return (
+      <ScanningView
+        currentProfile={connection}
+        onRefresh={refresh}
+        activeSubTab={activeSubTab}
+        onSubTabChange={onSubTabChange}
+        searchQuery={searchQuery}
+        onSearchQueryChange={onSearchQueryChange}
+      />
+    )
   }
   if (view === 'graph') {
-    return <KnowledgeGraphView currentProfile={connection} onRefresh={refresh} />
+    return (
+      <KnowledgeGraphView
+        currentProfile={connection}
+        onRefresh={refresh}
+        activeSubTab={activeSubTab}
+        onSubTabChange={onSubTabChange}
+        searchQuery={searchQuery}
+        onSearchQueryChange={onSearchQueryChange}
+      />
+    )
   }
   if (view === 'network' || view === 'agent') {
-    return <NetworkSecurityView currentProfile={connection} onRefresh={refresh} />
+    return (
+      <NetworkSecurityView
+        currentProfile={connection}
+        onRefresh={refresh}
+        activeTab={activeSubTab}
+        onTabChange={onSubTabChange}
+        searchQuery={searchQuery}
+        onSearchChange={onSearchQueryChange}
+      />
+    )
   }
   if (view === 'policies' || view === 'decisions') {
-    return <OpaStudioView currentProfile={connection} onDeploy={refresh} />
+    return (
+      <OpaStudioView
+        currentProfile={connection}
+        onDeploy={refresh}
+        activeSubTab={activeSubTab}
+        onSubTabChange={onSubTabChange}
+        searchQuery={searchQuery}
+        onSearchQueryChange={onSearchQueryChange}
+      />
+    )
   }
   if (view === 'response') {
-    return <ResponseCenterView currentProfile={connection} onRefresh={refresh} />
+    return (
+      <ResponseCenterView
+        currentProfile={connection}
+        onRefresh={refresh}
+        activeTab={activeSubTab}
+        onTabChange={onSubTabChange}
+        searchQuery={searchQuery}
+        onSearchChange={onSearchQueryChange}
+      />
+    )
   }
   if (view === 'agents') {
-    return <AgentFleetView currentProfile={connection} onRefresh={refresh} />
+    return (
+      <AgentFleetView
+        currentProfile={connection}
+        onRefresh={refresh}
+        activeTab={activeSubTab}
+        onTabChange={onSubTabChange}
+        searchQuery={searchQuery}
+        onSearchChange={onSearchQueryChange}
+      />
+    )
   }
   if (view === 'settings' || view === 'billing' || view === 'commissioning' || view === 'evidence' || view === 'configuration') {
     const initialTab =
@@ -490,7 +561,7 @@ export function ResourceView({ view, data, api, refresh, connection, logout, tim
       : view === 'commissioning' ? 'commissioning'
       : view === 'evidence' ? 'evidence'
       : view === 'configuration' ? 'integrations'
-      : 'system'
+      : (activeSubTab || 'appearance')
     return (
       <SettingsWorkspace
         initialTab={initialTab}
@@ -500,6 +571,10 @@ export function ResourceView({ view, data, api, refresh, connection, logout, tim
         api={api}
         refresh={refresh}
         billingReturn={billingReturn}
+        activeSubTab={activeSubTab}
+        onSubTabChange={onSubTabChange}
+        searchQuery={searchQuery}
+        onSearchQueryChange={onSearchQueryChange}
       />
     )
   }

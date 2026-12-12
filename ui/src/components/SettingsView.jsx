@@ -174,9 +174,16 @@ export function SettingsView({
   data = {},
   scope = 'cloud',
   onLocalhostToggle,
-  localhostEnabled = true
+  localhostEnabled = true,
+  initialTab = 'appearance',
+  activeTab: controlledTab,
+  onTabChange,
+  searchQuery: _searchQuery = '',
+  onSearchChange: _onSearchChange,
 }) {
-  const [activeTab, setActiveTab] = useState('appearance')
+  const [internalTab, setInternalTab] = useState(initialTab)
+  const activeTab = controlledTab ?? internalTab
+  const setActiveTab = onTabChange ?? setInternalTab
   const [copied, setCopied] = useState(false)
   const [statusMessage, setStatusMessage] = useState('')
 

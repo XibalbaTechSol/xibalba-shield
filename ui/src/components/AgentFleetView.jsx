@@ -113,13 +113,25 @@ const INITIAL_PROTECTED_PATHS = [
   { path: '/etc/shadow', type: 'System Authentication Shadow DB', locked: true, accessCount: 0 }
 ];
 
-export default function AgentFleetView({ currentProfile, onRefresh }) {
+export default function AgentFleetView({
+  currentProfile,
+  onRefresh,
+  activeTab: controlledTab,
+  onTabChange,
+  searchQuery: controlledSearch,
+  onSearchChange,
+}) {
   const [agents, setAgents] = useState(INITIAL_AGENTS);
   const [protectedPaths, setProtectedPaths] = useState(INITIAL_PROTECTED_PATHS);
-  const [activeTab, setActiveTab] = useState('roster'); // 'roster' | 'vault' | 'erc8004'
-  const [searchQuery, setSearchQuery] = useState('')
+  const [internalTab, setInternalTab] = useState('roster'); // 'roster' | 'vault' | 'erc8004'
+  const [internalSearch, setInternalSearch] = useState('');
   const [pairingOpen, setPairingOpen] = useState(false);
   const [filterType, setFilterType] = useState('ALL');
+
+  const activeTab = controlledTab ?? internalTab;
+  const setActiveTab = onTabChange ?? setInternalTab;
+  const searchQuery = controlledSearch ?? internalSearch;
+  const setSearchQuery = onSearchChange ?? setInternalSearch;
 
   const handleToggleQuarantine = (agentId) => {
     setAgents(prev => prev.map(a => {
@@ -265,7 +277,6 @@ export default function AgentFleetView({ currentProfile, onRefresh }) {
               aria-controls="panel-roster"
               tabIndex={activeTab === 'roster' ? 0 : -1}
               onClick={() => setActiveTab('roster')}
-              style={{ padding: '10px 18px', display: 'inline-flex', alignItems: 'center', gap: '8px' }}
               className={`shield-tab ${activeTab === "roster" ? "active" : ""}`}
             >
               <Users className="w-3.5 h-3.5 text-[#38bdf8]" />
@@ -278,7 +289,6 @@ export default function AgentFleetView({ currentProfile, onRefresh }) {
               aria-controls="panel-vault"
               tabIndex={activeTab === 'vault' ? 0 : -1}
               onClick={() => setActiveTab('vault')}
-              style={{ padding: '10px 18px', display: 'inline-flex', alignItems: 'center', gap: '8px' }}
               className={`shield-tab ${activeTab === "vault" ? "active" : ""}`}
             >
               <FolderLock className="w-3.5 h-3.5 text-[#38bdf8]" />
@@ -291,7 +301,6 @@ export default function AgentFleetView({ currentProfile, onRefresh }) {
               aria-controls="panel-erc8004"
               tabIndex={activeTab === 'erc8004' ? 0 : -1}
               onClick={() => setActiveTab('erc8004')}
-              style={{ padding: '10px 18px', display: 'inline-flex', alignItems: 'center', gap: '8px' }}
               className={`shield-tab ${activeTab === "erc8004" ? "active" : ""}`}
             >
               <Coins className="w-3.5 h-3.5 text-[#38bdf8]" />
@@ -300,17 +309,19 @@ export default function AgentFleetView({ currentProfile, onRefresh }) {
           </div>
 
           <div className="flex items-center gap-3 py-1">
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#64748b]" />
-              <input
-                type="text"
-                placeholder="Search agents by name, DID, or role..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                style={{ paddingLeft: '32px', height: '36px' }}
-                className="pr-3 text-xs font-mono bg-[#111827] border border-[#1e293b] text-[#f1f5f9] focus:border-[#38bdf8] focus:outline-none w-64"
-              />
-            </div>
+            {controlledSearch === undefined && (
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#64748b]" />
+                <input
+                  type="text"
+                  placeholder="Search agents by name, DID, or role..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  style={{ paddingLeft: '32px', height: '36px' }}
+                  className="pr-3 text-xs font-mono bg-[#111827] border border-[#1e293b] text-[#f1f5f9] focus:border-[#38bdf8] focus:outline-none w-64"
+                />
+              </div>
+            )}
             {activeTab === 'roster' && (
               <select
                 value={filterType}

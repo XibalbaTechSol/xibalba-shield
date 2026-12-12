@@ -8025,7 +8025,8 @@ h1, h2, h3, h4, b {
 .console.theme-command-center .audit-packet-button {
   order: 5;
   min-width: 132px;
-  min-height: 38px;
+  min-height: 34px !important;
+  height: 34px !important;
   padding: 0 14px;
   border: 1px solid var(--line);
   border-radius: 0;
@@ -8591,12 +8592,75 @@ h1, h2, h3, h4, b {
   align-content: center;
 }
 
+.header-identity-kicker-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
 .header-identity-kicker {
   overflow: hidden;
   color: var(--accent-text);
   font-size: 10px;
   font-weight: 700;
   letter-spacing: .14em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.header-page-badge {
+  font-family: var(--font-mono, monospace);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: #38bdf8;
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  padding: 1px 6px;
+  border-radius: 0;
+  white-space: nowrap;
+}
+
+.header-page-title {
+  overflow: hidden;
+  color: var(--text);
+  font-family: 'Barlow Condensed', sans-serif;
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  letter-spacing: 0.02em;
+}
+
+.header-page-subtitle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.header-tenant-name {
+  color: #38bdf8;
+  font-family: var(--font-mono, monospace);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.header-subtitle-sep {
+  opacity: 0.4;
+}
+
+.header-subtitle-text {
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -8627,6 +8691,24 @@ h1, h2, h3, h4, b {
   min-width: 0;
   margin-left: 0;
   gap: 8px;
+  flex-wrap: nowrap;
+}
+
+.console.theme-command-center .plane-badge.cloud,
+.console.theme-command-center .device-bridge-pill,
+.console.theme-command-center .connection,
+.console.theme-command-center .shared-agent-picker,
+.console.theme-command-center .render-link-btn,
+.console.theme-command-center .audit-packet-button {
+  height: 34px !important;
+  max-height: 34px !important;
+  box-sizing: border-box;
+}
+
+@media (max-width: 1280px) {
+  .console.theme-command-center .render-link-btn {
+    display: none !important;
+  }
 }
 
 .console.theme-command-center .connection {
@@ -8645,6 +8727,174 @@ h1, h2, h3, h4, b {
 
 .console.theme-command-center .command-nav {
   display: none;
+}
+
+/* ==========================================================================
+   Page Sub-Header (Consistent Second Header: Sub-Tabs & Top Search Bar)
+   ========================================================================== */
+.sub-header-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  height: 48px;
+  min-height: 48px;
+  padding: 0 42px;
+  background: #0c121d;
+  border-bottom: 1px solid var(--line);
+  box-sizing: border-box;
+  width: 100%;
+  position: relative;
+  z-index: 10;
+}
+
+.sub-header-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.sub-header-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.sub-header-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 100%;
+  padding: 0 16px;
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  font-family: 'Barlow Condensed', sans-serif;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+  border-radius: 0 !important;
+}
+
+.sub-header-tab:hover {
+  color: var(--text);
+  background: rgba(56, 189, 248, 0.04);
+}
+
+.sub-header-tab.active {
+  color: #38bdf8;
+  border-bottom-color: #38bdf8;
+  background: rgba(56, 189, 248, 0.07);
+}
+
+.sub-header-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono, monospace);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  background: #162238;
+  color: #94a3b8;
+  border: 1px solid #1e293b;
+  border-radius: 0;
+}
+
+.sub-header-tab.active .sub-header-tab-count {
+  background: rgba(56, 189, 248, 0.18);
+  color: #38bdf8;
+  border-color: rgba(56, 189, 248, 0.4);
+}
+
+.sub-header-tools {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.sub-header-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 320px;
+  max-width: 100%;
+}
+
+.sub-header-search-icon {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 14px;
+  height: 14px;
+  color: #64748b;
+  pointer-events: none;
+}
+
+.sub-header-search input {
+  width: 100%;
+  height: 34px;
+  padding: 0 32px 0 34px;
+  background: #111827;
+  border: 1px solid #1e293b;
+  border-radius: 0 !important;
+  color: #f1f5f9;
+  font-family: var(--font-mono, monospace);
+  font-size: 12px;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.sub-header-search input:focus {
+  border-color: #38bdf8;
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.2);
+}
+
+.sub-header-search input::placeholder {
+  color: #475569;
+  font-family: 'Barlow', sans-serif;
+  font-size: 12px;
+}
+
+.sub-header-search-clear {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  background: transparent;
+  border: 0;
+  color: #64748b;
+  font-size: 16px;
+  line-height: 1;
+  padding: 2px 6px;
+  cursor: pointer;
+}
+
+.sub-header-search-clear:hover {
+  color: #f1f5f9;
+}
+
+@media (max-width: 960px) {
+  .sub-header-bar {
+    padding: 0 16px;
+    height: auto;
+    min-height: 48px;
+    flex-wrap: wrap;
+    padding-top: 6px;
+    padding-bottom: 6px;
+  }
+  .sub-header-search {
+    width: 100%;
+  }
 }
 
 /* Navigation typography is shared across themes: condensed, readable labels
@@ -12886,10 +13136,11 @@ h1, h2, h3, h4, b {
 .shield-tablist {
   display: flex !important;
   align-items: center !important;
-  gap: 8px !important;
-  background: #090e17 !important;
-  border: 1px solid #1e293b !important;
-  padding: 6px 8px !important;
+  gap: 6px !important;
+  background: transparent !important;
+  border: none !important;
+  padding: 0 !important;
+  margin: 0 !important;
   overflow-x: auto !important;
   scrollbar-width: thin !important;
   border-radius: 0 !important;
@@ -12899,7 +13150,9 @@ h1, h2, h3, h4, b {
   display: inline-flex !important;
   align-items: center !important;
   gap: 8px !important;
-  padding: 8px 16px !important;
+  height: 34px !important;
+  padding: 0 14px !important;
+  box-sizing: border-box !important;
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace) !important;
   font-size: 11px !important;
   font-weight: 700 !important;

@@ -98,7 +98,7 @@ export function OpaPoliciesView({ api }) {
   if (error && policies.length === 0) return <section className="resource"><p className="form-message error" role="alert">Unable to load OPA policies: {error}</p></section>
 
   return (
-    <section className="resource" style={{ padding: '1.25rem', background: 'var(--bg-surface, #121824)', borderRadius: '8px', border: '1px solid var(--border-color, #1f293d)' }}>
+    <section className="resource" style={{ padding: '1.25rem', background: 'var(--bg-surface, #121824)', borderRadius: 0, border: '1px solid var(--border-color, #1f293d)' }}>
       <header className="panel-title" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
         <div>
           <h2 style={{ margin: 0, fontSize: '1.25rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
@@ -110,17 +110,17 @@ export function OpaPoliciesView({ api }) {
           </p>
         </div>
         <div style={{ display: 'flex', gap: '0.5rem' }}>
-          <button type="button" className="secondary-btn" onClick={fetchPolicies} title="Refresh policies from OPA" style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', padding: '0.4rem 0.75rem', fontSize: '0.85rem' }}>
+          <button type="button" className="secondary-btn" onClick={fetchPolicies} title="Refresh policies from OPA" style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', padding: '0.4rem 0.75rem', fontSize: '0.85rem', borderRadius: 0 }}>
             <RefreshCw size={14} className={loading ? 'spin' : ''} /> Refresh
           </button>
-          <button type="button" className="primary-btn" onClick={handleCreateNew} style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', padding: '0.4rem 0.75rem', fontSize: '0.85rem', background: '#2563eb', color: '#fff', border: 'none', borderRadius: '4px', cursor: 'pointer' }}>
+          <button type="button" className="primary-btn" onClick={handleCreateNew} style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', padding: '0.4rem 0.75rem', fontSize: '0.85rem', background: '#162238', color: '#38bdf8', border: '1px solid #38bdf8', borderRadius: 0, cursor: 'pointer', fontWeight: 600 }}>
             <Plus size={14} /> New Policy Pack
           </button>
         </div>
       </header>
 
       {daemon && (
-        <div style={{ padding: '0.6rem 0.85rem', borderRadius: '6px', background: daemon.reachable ? 'rgba(16, 185, 129, 0.1)' : 'rgba(239, 68, 68, 0.1)', border: `1px solid ${daemon.reachable ? 'rgba(16, 185, 129, 0.3)' : 'rgba(239, 68, 68, 0.3)'}`, marginBottom: '1rem', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+        <div style={{ padding: '0.6rem 0.85rem', borderRadius: 0, background: daemon.reachable ? 'rgba(16, 185, 129, 0.1)' : 'rgba(239, 68, 68, 0.1)', border: `1px solid ${daemon.reachable ? 'rgba(16, 185, 129, 0.3)' : 'rgba(239, 68, 68, 0.3)'}`, marginBottom: '1rem', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
           {daemon.reachable ? <CheckCircle2 size={16} color="#10b981" /> : <AlertTriangle size={16} color="#ef4444" />}
           <span>
             <strong>OPA Engine:</strong> {daemon.opa_version || 'unknown'} · <strong>Status:</strong> {daemon.daemon_status} · <strong>Endpoint:</strong> {daemon.opa_url} · <strong>Package:</strong> {daemon.package_path} · <strong>Active Policies:</strong> {daemon.loaded_policy_count}
@@ -151,7 +151,7 @@ export function OpaPoliciesView({ api }) {
                     display: 'inline-flex',
                     alignItems: 'center',
                     padding: '0.2rem 0.5rem',
-                    borderRadius: '9999px',
+                    borderRadius: 0,
                     fontSize: '0.75rem',
                     fontWeight: 600,
                     background: p.in_sync ? 'rgba(16, 185, 129, 0.2)' : (p.loaded ? 'rgba(245, 158, 11, 0.2)' : 'rgba(148, 163, 184, 0.2)'),
@@ -168,7 +168,7 @@ export function OpaPoliciesView({ api }) {
                       background: isSelected ? '#38bdf8' : '#1e293b',
                       color: isSelected ? '#0f172a' : '#f8fafc',
                       border: '1px solid #334155',
-                      borderRadius: '4px',
+                      borderRadius: 0,
                       padding: '0.25rem 0.6rem',
                       fontSize: '0.8rem',
                       cursor: 'pointer',
@@ -185,7 +185,7 @@ export function OpaPoliciesView({ api }) {
       </table>
 
       {selected && (
-        <div className="policy-editor-card" style={{ border: '1px solid #2563eb', borderRadius: '8px', padding: '1rem', background: '#0a0e17' }}>
+        <div className="policy-editor-card" style={{ border: '1px solid #1e293b', borderRadius: 0, padding: '1rem', background: '#0a0e17' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
               <Code2 size={18} color="#38bdf8" />
@@ -198,7 +198,7 @@ export function OpaPoliciesView({ api }) {
                 type="button"
                 className="secondary-btn"
                 onClick={() => setSelected(null)}
-                style={{ padding: '0.35rem 0.75rem', fontSize: '0.8rem', background: '#1e293b', border: '1px solid #334155', color: '#cbd5e1', borderRadius: '4px', cursor: 'pointer' }}
+                style={{ padding: '0.35rem 0.75rem', fontSize: '0.8rem', background: '#1e293b', border: '1px solid #334155', color: '#cbd5e1', borderRadius: 0, cursor: 'pointer' }}
               >
                 Close Editor
               </button>
@@ -207,7 +207,7 @@ export function OpaPoliciesView({ api }) {
                 className="primary-btn"
                 onClick={handleSave}
                 disabled={saving}
-                style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.35rem 0.85rem', fontSize: '0.8rem', background: '#22c55e', border: 'none', color: '#fff', borderRadius: '4px', cursor: saving ? 'not-allowed' : 'pointer', fontWeight: 600 }}
+                style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.35rem 0.85rem', fontSize: '0.8rem', background: '#162238', border: '1px solid #38bdf8', color: '#38bdf8', borderRadius: 0, cursor: saving ? 'not-allowed' : 'pointer', fontWeight: 600 }}
               >
                 <Save size={14} />
                 {saving ? 'Saving & Deploying…' : 'Save & Deploy to OPA'}
@@ -225,19 +225,19 @@ export function OpaPoliciesView({ api }) {
                 value={newPolicyId}
                 onChange={(e) => setNewPolicyId(e.target.value)}
                 placeholder="e.g. custom-compliance-pack"
-                style={{ width: '100%', padding: '0.4rem 0.6rem', background: '#111827', border: '1px solid #374151', color: '#fff', borderRadius: '4px', fontFamily: 'monospace', fontSize: '0.85rem' }}
+                style={{ width: '100%', padding: '0.4rem 0.6rem', background: '#111827', border: '1px solid #374151', color: '#fff', borderRadius: 0, fontFamily: 'monospace', fontSize: '0.85rem' }}
               />
             </div>
           )}
 
           {saveStatus && saveStatus.success && (
-            <div style={{ padding: '0.5rem 0.75rem', background: 'rgba(34, 197, 94, 0.15)', border: '1px solid #22c55e', borderRadius: '4px', color: '#4ade80', fontSize: '0.8rem', marginBottom: '0.75rem' }}>
+            <div style={{ padding: '0.5rem 0.75rem', background: 'rgba(34, 197, 94, 0.15)', border: '1px solid #22c55e', borderRadius: 0, color: '#4ade80', fontSize: '0.8rem', marginBottom: '0.75rem' }}>
               ✓ {saveStatus.message}
             </div>
           )}
 
           {saveStatus && saveStatus.error && (
-            <div style={{ padding: '0.5rem 0.75rem', background: 'rgba(239, 68, 68, 0.15)', border: '1px solid #ef4444', borderRadius: '4px', color: '#f87171', fontSize: '0.8rem', marginBottom: '0.75rem' }}>
+            <div style={{ padding: '0.5rem 0.75rem', background: 'rgba(239, 68, 68, 0.15)', border: '1px solid #ef4444', borderRadius: 0, color: '#f87171', fontSize: '0.8rem', marginBottom: '0.75rem' }}>
               ✕ Error: {saveStatus.error}
             </div>
           )}

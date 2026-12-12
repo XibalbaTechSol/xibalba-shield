@@ -20,7 +20,8 @@ import {
   Share2,
   Wifi,
   Users,
-  Code
+  Code,
+  Search
 } from 'lucide-react'
 import { ShieldApi } from '../api'
 import { Brand } from './Brand'
@@ -54,16 +55,200 @@ async function fetchCortexNamespaces() {
   return (payload.agents || []).filter((agent) => agent.agent_id && agent.store_id)
 }
 
-const NAV = [
-  ['overview', Gauge, 'Command Center', 'COMMAND CENTER'],
-  ['scanning', Radar, 'Continuous Scanning', 'VULNERABILITY'],
-  ['graph', Share2, 'AI Knowledge Graph', 'TOPOLOGY'],
-  ['network', Wifi, 'Network & Sentinel', 'OPERATIONS'],
-  ['policies', Code, 'OPA / Rego Studio', 'GOVERNANCE'],
-  ['response', ShieldAlert, 'Response & Forensics', 'SECURITY'],
-  ['agents', Users, 'Agent Fleet & Roster', 'IDENTITY'],
-  ['settings', Layers, 'System & Audit SIEM', 'SYSTEM'],
+export const PAGE_HEADER_CONFIG = {
+  overview: {
+    title: 'Command Center',
+    kicker: 'FLEET OPERATIONS · REAL-TIME TELEMETRY',
+    subtitle: 'Live agent telemetry, threat metrics, and control barrier status',
+    badge: 'ACTIVE TELEMETRY',
+  },
+  scanning: {
+    title: 'Continuous Scanning & Audits',
+    kicker: 'SECURITY AUDIT & COMPLIANCE · SAST & SECRETS',
+    subtitle: 'Zero-trust inspection of MCP schemas, shadow AI, and containment boundaries',
+    badge: 'VULNERABILITY SHIELD',
+  },
+  graph: {
+    title: 'AI Knowledge Graph',
+    kicker: 'TOPOLOGICAL SECURITY FABRIC · ATTACK SURFACES',
+    subtitle: 'Interactive map correlating agents, host boundaries, MCP tools, and data flows',
+    badge: 'TOPOLOGY MAP',
+  },
+  network: {
+    title: 'Network Sentinel & Ports',
+    kicker: 'NETWORK OPERATIONS · EGRESS MONITORING',
+    subtitle: 'Active TCP listeners, agent network egress, and flow-blocking enforcement',
+    badge: 'SENTINEL ACTIVE',
+  },
+  policies: {
+    title: 'OPA / Rego Studio',
+    kicker: 'POLICY AS CODE · BARRIER ENFORCEMENT',
+    subtitle: 'Real-time Open Policy Agent rules, Rego evaluation, and barrier guardrails',
+    badge: 'OPA REGO ENGINE',
+  },
+  response: {
+    title: 'Response & Forensics',
+    kicker: 'INCIDENT RESPONSE & DEFENSE · CONTAINMENT',
+    subtitle: 'Incident triage, agent isolation/quarantine, and automated remediation',
+    badge: 'DEFENSE RESPONSE',
+  },
+  agents: {
+    title: 'Agent Fleet & Roster',
+    kicker: 'IDENTITY & ACCESS · FLEET ROSTER',
+    subtitle: 'Cryptographic DIDs, agent inventory, shadow AI discovery, and runtime posture',
+    badge: 'FLEET INVENTORY',
+  },
+  settings: {
+    title: 'System & Audit SIEM',
+    kicker: 'SYSTEM GOVERNANCE · AUDIT & SIEM',
+    subtitle: 'Audit logs, SIEM export, cryptographic key rings, and platform configuration',
+    badge: 'SYSTEM AUDIT',
+  },
+  evidence: {
+    title: 'Audit Packet Export',
+    kicker: 'COMPLIANCE & PROVENANCE · EVIDENCE PACK',
+    subtitle: 'Cryptographically signed compliance audit package and forensic verification',
+    badge: 'EVIDENCE PACK',
+  },
+  billing: {
+    title: 'Billing & Subscriptions',
+    kicker: 'ACCOUNT GOVERNANCE · LICENSING & SEATS',
+    subtitle: 'Plan tiers, per-device seat quotas, and gate enforcement entitlements',
+    badge: 'SUBSCRIPTION',
+  },
+  commissioning: {
+    title: 'Device Commissioning',
+    kicker: 'EDGE HARDWARE · DEVICE ATTESTATION',
+    subtitle: 'Hardware posture attestation, key generation, and edge enrollment',
+    badge: 'DEVICE ENROLL',
+  },
+}
+
+export const PAGE_SUBTABS = {
+  overview: {
+    placeholder: 'Search events, devices, or decisions…',
+    tabs: [
+      { id: 'telemetry', label: 'Live Telemetry' },
+      { id: 'fleet', label: 'Fleet Overview' },
+      { id: 'decisions', label: 'Decisions Log' },
+      { id: 'audit', label: 'Audit Trail' },
+    ],
+  },
+  agents: {
+    placeholder: 'Search agents by name, DID, or role…',
+    tabs: [
+      { id: 'roster', label: 'Active Agent Roster' },
+      { id: 'vault', label: 'Protected Paths & Secret Vault' },
+      { id: 'erc8004', label: 'ERC-8004 Tokens' },
+    ],
+  },
+  network: {
+    placeholder: 'Search ports, IPs, processes, or rules…',
+    tabs: [
+      { id: 'flows', label: 'Agent Network Flows' },
+      { id: 'ports', label: 'Kernel Socket Sentinel' },
+      { id: 'egress', label: 'Egress Profiles' },
+      { id: 'blocklist', label: 'nftables Blocklist' },
+    ],
+  },
+  scanning: {
+    placeholder: 'Search findings by title, target, or CWE…',
+    tabs: [
+      { id: 'findings', label: 'Vulnerability Findings' },
+      { id: 'scanners', label: 'Active Scanners' },
+      { id: 'compliance', label: 'Compliance Posture' },
+    ],
+  },
+  response: {
+    placeholder: 'Search suspended processes, tasks, or PIDs…',
+    tabs: [
+      { id: 'frozen', label: 'Frozen Kernel Processes' },
+      { id: 'hitl', label: 'HITL Approval Queue' },
+      { id: 'killswitch', label: 'Emergency Kill Switches' },
+    ],
+  },
+  graph: {
+    placeholder: 'Search nodes by DID, tool, policy, or host…',
+    tabs: [
+      { id: 'ALL', label: 'All Entities' },
+      { id: 'agent', label: 'Agents' },
+      { id: 'host', label: 'Hosts' },
+      { id: 'tool', label: 'MCP Tools' },
+      { id: 'policy', label: 'OPA Policies' },
+      { id: 'threat', label: 'Threat Paths' },
+    ],
+  },
+  policies: {
+    placeholder: 'Search policy templates, rules, or packages…',
+    tabs: [
+      { id: 'editor', label: 'Rego Policy Studio' },
+      { id: 'bundles', label: 'Device Bundles' },
+      { id: 'history', label: 'Policy History & Rollback' },
+    ],
+  },
+  settings: {
+    placeholder: 'Search settings, parameters, or endpoints…',
+    tabs: [
+      { id: 'appearance', label: 'Appearance & Themes' },
+      { id: 'inference', label: 'AI & Autonomous Defense' },
+      { id: 'telemetry', label: 'OpenTelemetry & Logs' },
+      { id: 'api', label: 'API & Connectivity' },
+      { id: 'billing', label: 'Subscription & Quotas' },
+    ],
+  },
+  evidence: {
+    placeholder: 'Search receipts, hashes, or evidence records…',
+    tabs: [
+      { id: 'ledger', label: 'Immutable Evidence Ledger' },
+      { id: 'receipts', label: 'Cryptographic Receipts' },
+      { id: 'siem', label: 'SIEM & Webhook Export' },
+    ],
+  },
+  billing: {
+    placeholder: 'Search usage, quotas, or invoices…',
+    tabs: [
+      { id: 'plan', label: 'Subscription Plan' },
+      { id: 'usage', label: 'Token & Ingestion Usage' },
+      { id: 'invoices', label: 'Invoices & Receipts' },
+    ],
+  },
+  commissioning: {
+    placeholder: 'Search device IDs, enrollment tokens…',
+    tabs: [
+      { id: 'pairing', label: 'Device Commissioning' },
+      { id: 'tokens', label: 'Enrollment Tokens' },
+      { id: 'logs', label: 'Provisioning Logs' },
+    ],
+  },
+}
+
+const NAV_GROUPS = [
+  {
+    section: 'OPERATIONS & FLEET',
+    items: [
+      ['overview', Gauge, 'Command Center'],
+      ['agents', Users, 'Agent Fleet & Roster'],
+      ['network', Wifi, 'Network & Sentinel'],
+    ],
+  },
+  {
+    section: 'SECURITY & DEFENSE',
+    items: [
+      ['scanning', Radar, 'Continuous Scanning'],
+      ['response', ShieldAlert, 'Response & Forensics'],
+      ['graph', Share2, 'AI Knowledge Graph'],
+    ],
+  },
+  {
+    section: 'GOVERNANCE & SYSTEM',
+    items: [
+      ['policies', Code, 'OPA / Rego Studio'],
+      ['settings', Layers, 'System & Audit SIEM'],
+    ],
+  },
 ]
+
+const NAV = NAV_GROUPS.flatMap((g) => g.items.map(([id, Icon, label]) => [id, Icon, label, g.section]))
 const VIEW_LABELS = Object.fromEntries(NAV.map(([id, , label]) => [id, label]))
 
 export function Dashboard({ connection, logout, onUnauthorized }) {
@@ -108,6 +293,20 @@ export function Dashboard({ connection, logout, onUnauthorized }) {
     billing: null,
     billingUsage: null,
   })
+  const [subTabs, setSubTabs] = useState({
+    overview: 'telemetry',
+    agents: 'roster',
+    network: 'flows',
+    scanning: 'findings',
+    response: 'frozen',
+    graph: 'ALL',
+    policies: 'editor',
+    settings: 'appearance',
+    evidence: 'ledger',
+    billing: 'plan',
+    commissioning: 'pairing',
+  })
+  const [searchQuery, setSearchQuery] = useState('')
   const [status, setStatus] = useState({
     state: 'connecting',
     message: 'Connecting to control plane',
@@ -237,9 +436,41 @@ export function Dashboard({ connection, logout, onUnauthorized }) {
   const protectedCount =
     data.summary?.device_count ?? data.devices.filter((d) => d.status !== 'attention').length
 
+  const currentSubTabConfig = PAGE_SUBTABS[view] || { tabs: [], placeholder: 'Search…' }
+  const currentSubTabs = useMemo(() => {
+    const tabs = currentSubTabConfig.tabs || []
+    return tabs.map((tab) => {
+      let count
+      if (view === 'agents') {
+        if (tab.id === 'roster') count = data.agents?.length || 5
+        if (tab.id === 'vault') count = 4
+      } else if (view === 'network') {
+        if (tab.id === 'flows') count = 4
+        if (tab.id === 'ports') count = data.devices?.length ? data.devices.length * 4 : 8
+        if (tab.id === 'blocklist') count = 2
+      } else if (view === 'response') {
+        if (tab.id === 'frozen') count = 2
+        if (tab.id === 'hitl') count = 2
+      } else if (view === 'scanning') {
+        if (tab.id === 'findings') count = 5
+        if (tab.id === 'scanners') count = 6
+      }
+      return { ...tab, count }
+    })
+  }, [view, currentSubTabConfig, data])
+
+  const activeSubTab = subTabs[view] || currentSubTabs[0]?.id || ''
+
+  const handleSubTabChange = (nextTabId) => {
+    setSubTabs((prev) => ({ ...prev, [view]: nextTabId }))
+  }
+
   const openView = (id) => {
     // a new page starts at its top, as in Cortex; the previous page's scroll position is not its
-    if (id !== view) window.scrollTo({ top: 0 })
+    if (id !== view) {
+      window.scrollTo({ top: 0 })
+      setSearchQuery('')
+    }
     try {
       window.location.hash = `#${id}`
     } catch {}
@@ -259,6 +490,11 @@ export function Dashboard({ connection, logout, onUnauthorized }) {
     window.addEventListener('hashchange', handleHashChange)
     return () => window.removeEventListener('hashchange', handleHashChange)
   }, [])
+
+  useEffect(() => {
+    const page = PAGE_HEADER_CONFIG[view] || { title: VIEW_LABELS[view] || 'Console' }
+    document.title = `${page.title} | Xibalba Shield Control Plane`
+  }, [view])
 
   return (
     <main className="console theme-command-center">
@@ -285,27 +521,23 @@ export function Dashboard({ connection, logout, onUnauthorized }) {
         </header>
 
         <nav>
-          {['COMMAND CENTER', 'VULNERABILITY', 'TOPOLOGY', 'OPERATIONS', 'GOVERNANCE', 'SECURITY', 'IDENTITY', 'SYSTEM'].map((section) => {
-            const items = NAV.filter(([, , , group]) => group === section)
-            if (!items.length) return null
-            return (
-              <div key={section} className="nav-group">
-                <small>{section}</small>
-                {items.map(([id, Icon, label]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    className={view === id ? 'active' : ''}
-                    onClick={() => openView(id)}
-                  >
-                    <Icon aria-hidden="true" />
-                    <span>{label}</span>
-                    {id === 'network' && data.devices.length > 0 && <i>{data.devices.length}</i>}
-                  </button>
-                ))}
-              </div>
-            )
-          })}
+          {NAV_GROUPS.map(({ section, items }) => (
+            <div key={section} className="nav-group">
+              <small>{section}</small>
+              {items.map(([id, Icon, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  className={view === id ? 'active' : ''}
+                  onClick={() => openView(id)}
+                >
+                  <Icon aria-hidden="true" />
+                  <span>{label}</span>
+                  {id === 'network' && data.devices.length > 0 && <i>{data.devices.length}</i>}
+                </button>
+              ))}
+            </div>
+          ))}
         </nav>
         <div className="bottom-profile" style={{ marginTop: 'auto', padding: '1rem 0.75rem 0' }}>
           {profileMenu && <div className="profile-menu" role="menu">
@@ -355,23 +587,34 @@ export function Dashboard({ connection, logout, onUnauthorized }) {
             <h1>{VIEW_LABELS[view] || 'Shield console'}</h1>
             <p>{connection.tenant} · {connection.baseUrl}</p>
           </div>
-          <div className="header-identity" aria-label="Current Shield workspace">
-            <span className="header-identity-kicker">
-              SHIELD CONTROL PLANE{data.billing?.plan?.plan_id ? ` · ${String(data.billing.plan.plan_id).toUpperCase()}` : ''}
-            </span>
-            <strong>Operator console</strong>
-            <small>{connection.tenant || 'Authenticated tenant'}</small>
+          <div className="header-identity" aria-label={`Current Shield workspace: ${(PAGE_HEADER_CONFIG[view] || {}).title || 'Console'}`}>
+            <div className="header-identity-kicker-row">
+              <span className="header-identity-kicker">
+                {(PAGE_HEADER_CONFIG[view] || {}).kicker || 'SHIELD CONTROL PLANE'}
+                {data.billing?.plan?.plan_id ? ` · ${String(data.billing.plan.plan_id).toUpperCase()}` : ''}
+              </span>
+              <span className="header-page-badge">
+                {(PAGE_HEADER_CONFIG[view] || {}).badge || 'OPERATIONS'}
+              </span>
+            </div>
+            <strong className="header-page-title" title={(PAGE_HEADER_CONFIG[view] || {}).title || VIEW_LABELS[view] || 'Console'}>
+              {(PAGE_HEADER_CONFIG[view] || {}).title || VIEW_LABELS[view] || 'Console'}
+            </strong>
+            <small className="header-page-subtitle" title={`${connection.tenant || 'Authenticated tenant'} · ${(PAGE_HEADER_CONFIG[view] || {}).subtitle || ''}`}>
+              <span className="header-tenant-name">{connection.tenant || 'Authenticated tenant'}</span>
+              <span className="header-subtitle-sep"> · </span>
+              <span className="header-subtitle-text">{(PAGE_HEADER_CONFIG[view] || {}).subtitle || 'Live control plane telemetry'}</span>
+            </small>
           </div>
           <div className="tools">
             <div
-              className="plane-badge cloud flex items-center gap-1.5 px-2 py-1 bg-[#162238] border border-[#38bdf8]/40 text-[#38bdf8] font-mono text-[10px] font-bold tracking-wider select-none"
+              className="plane-badge cloud"
               title="Cloud Control Plane: Multi-Tenant Fleet Governance, Global OPA Rules, Central SIEM"
-              style={{ borderRadius: 0 }}
             >
-              <span className="w-1.5 h-1.5 rounded-full bg-[#38bdf8] animate-pulse" />
+              <span className="plane-dot" />
               <span>CLOUD CONTROL</span>
             </div>
-            <DeviceBridgePill />
+            <DeviceBridgePill devices={data.devices} />
             <label className="shared-agent-picker">
               <span>Namespace</span>
               <select
@@ -450,6 +693,49 @@ export function Dashboard({ connection, logout, onUnauthorized }) {
           </nav>
         </header>
 
+        <div className="sub-header-bar" role="toolbar" aria-label="Page Sub-navigation and Search">
+          <div className="sub-header-tabs" role="tablist" aria-label={`${(PAGE_HEADER_CONFIG[view] || {}).title || 'Page'} Sub-navigation`}>
+            {currentSubTabs.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                id={`subnav-tab-${view}-${tab.id}`}
+                aria-selected={activeSubTab === tab.id}
+                className={`sub-header-tab ${activeSubTab === tab.id ? 'active' : ''}`}
+                onClick={() => handleSubTabChange(tab.id)}
+              >
+                <span>{tab.label}</span>
+                {tab.count !== undefined && <span className="sub-header-tab-count">{tab.count}</span>}
+              </button>
+            ))}
+          </div>
+
+          <div className="sub-header-tools">
+            <div className="sub-header-search">
+              <Search className="sub-header-search-icon" aria-hidden="true" />
+              <input
+                type="search"
+                placeholder={currentSubTabConfig.placeholder || 'Search…'}
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                aria-label={`Search in ${(PAGE_HEADER_CONFIG[view] || {}).title || 'current view'}`}
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  className="sub-header-search-clear"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Clear search query"
+                  title="Clear search"
+                >
+                  ×
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
         {status.state === 'error' && (
           <div className="api-alert" role="alert">
             <TriangleAlert aria-hidden="true" />
@@ -471,6 +757,10 @@ export function Dashboard({ connection, logout, onUnauthorized }) {
               api={api}
               connection={connection}
               refresh={refresh}
+              activeSubTab={activeSubTab}
+              onSubTabChange={handleSubTabChange}
+              searchQuery={searchQuery}
+              onSearchQueryChange={setSearchQuery}
             />
           ) : (
               <ResourceView
@@ -482,6 +772,10 @@ export function Dashboard({ connection, logout, onUnauthorized }) {
                 logout={logout}
                 timeRange={timeRange}
                 billingReturn={billingReturn}
+                activeSubTab={activeSubTab}
+                onSubTabChange={handleSubTabChange}
+                searchQuery={searchQuery}
+                onSearchQueryChange={setSearchQuery}
               />
           )}
         </div>

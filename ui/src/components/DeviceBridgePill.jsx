@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   Laptop,
   CheckCircle2,
@@ -31,7 +31,7 @@ const COCKPIT_VIEWS = [
   { id: 'audit', label: 'Audit SIEM', icon: FileText },
 ];
 
-export function DeviceBridgePill() {
+export function DeviceBridgePill({ devices = [] }) {
   const [deviceState, setDeviceState] = useState({
     status: 'checking', // 'checking' | 'connected' | 'offline'
     port: 8788,
@@ -97,48 +97,69 @@ export function DeviceBridgePill() {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
+  const enrolledCloudDevice = useMemo(() => {
+    if (!Array.isArray(devices) || devices.length === 0) return null;
+    return (
+      devices.find((d) => d.status === 'online' || d.status === 'registered') ||
+      devices[0]
+    );
+  }, [devices]);
+
+  const isLocalConnected = deviceState.status === 'connected';
+  const isCloudSynced = !isLocalConnected && !!enrolledCloudDevice;
+
   return (
     <div className="relative inline-block" ref={pillRef}>
-      {deviceState.status === 'connected' ? (
+      {isLocalConnected ? (
         <div
-          className="device-bridge-pill flex items-center gap-2 px-3 py-1 bg-[#091824] border border-[#0284c7] shadow-sm select-none cursor-pointer"
-          title={`Connected to Local Agent Daemon (${deviceState.deviceDid})`}
+          className="device-bridge-pill flex items-center gap-2 px-2.5 h-[34px] bg-[#091824] border border-[#0284c7] text-[#38bdf8] shadow-sm select-none cursor-pointer"
+          title={`Connected to Local Agent Daemon (${deviceState.deviceDid || 'Local Workstation'})`}
           style={{ borderRadius: 0 }}
           onClick={() => setDropdownOpen((v) => !v)}
         >
-          <span className="w-2 h-2 rounded-full bg-[#10b981] animate-pulse" />
-          <Laptop className="w-3.5 h-3.5 text-[#38bdf8]" />
-          <div className="flex flex-col text-left">
-            <div className="flex items-center gap-1.5 text-[10px] font-mono font-bold uppercase tracking-wider text-[#38bdf8]">
-              <span>EDGE DAEMON LINKED</span>
-              <span className="text-[9px] px-1 bg-[#10b981]/20 text-[#10b981] border border-[#10b981]/40">
-                {deviceState.enforcementMode?.toUpperCase()}
-              </span>
-            </div>
-            <div className="text-[9px] font-mono text-[#94a3b8]">
-              {deviceState.deviceId} · :{deviceState.port || 8788}
-            </div>
-          </div>
-          <ChevronDown className="w-3 h-3 text-[#38bdf8] ml-0.5 opacity-70" />
+          <span className="w-2 h-2 rounded-full bg-[#10b981] animate-pulse flex-shrink-0" />
+          <Laptop className="w-3.5 h-3.5 text-[#38bdf8] flex-shrink-0" />
+          <span className="text-[10px] font-mono font-bold uppercase tracking-wider whitespace-nowrap">
+            EDGE LINKED
+          </span>
+          <span className="text-[9px] font-mono px-1 bg-[#10b981]/20 text-[#10b981] border border-[#10b981]/40 whitespace-nowrap hidden sm:inline-block">
+            {deviceState.enforcementMode?.toUpperCase() || 'ENFORCE'}
+          </span>
+          <ChevronDown className="w-3 h-3 text-[#38bdf8] opacity-70 flex-shrink-0" />
+        </div>
+      ) : isCloudSynced ? (
+        <div
+          className="device-bridge-pill flex items-center gap-2 px-2.5 h-[34px] bg-[#091824] border border-[#0284c7]/70 text-[#38bdf8] shadow-sm select-none cursor-pointer"
+          title={`Device enrolled via Cloud Sync: ${enrolledCloudDevice.device_id || enrolledCloudDevice.id} (${enrolledCloudDevice.device_did || 'Registered'})`}
+          style={{ borderRadius: 0 }}
+          onClick={() => setDropdownOpen((v) => !v)}
+        >
+          <span className="w-2 h-2 rounded-full bg-[#10b981] animate-pulse flex-shrink-0" />
+          <Laptop className="w-3.5 h-3.5 text-[#38bdf8] flex-shrink-0" />
+          <span className="text-[10px] font-mono font-bold uppercase tracking-wider whitespace-nowrap">
+            DEVICE SYNCED
+          </span>
+          <span className="text-[9px] font-mono px-1 bg-[#0284c7]/20 text-[#38bdf8] border border-[#0284c7]/40 whitespace-nowrap hidden sm:inline-block">
+            {enrolledCloudDevice.device_id || 'LOCAL-1'}
+          </span>
+          <ChevronDown className="w-3 h-3 text-[#38bdf8] opacity-70 flex-shrink-0" />
         </div>
       ) : (
         <div
-          className="device-bridge-pill flex items-center gap-2 px-2.5 py-1 bg-[#111827] border border-[#1e293b] text-[#64748b] select-none cursor-pointer"
+          className="device-bridge-pill flex items-center gap-2 px-2.5 h-[34px] bg-[#111827] border border-[#1e293b] text-[#64748b] select-none cursor-pointer"
           title={`Local daemon not detected on http://127.0.0.1:${deviceState.port || 8788}. Operating in Pure Cloud Telemetry mode.`}
           style={{ borderRadius: 0 }}
           onClick={() => setDropdownOpen((v) => !v)}
         >
-          <span className="w-2 h-2 rounded-full bg-slate-600" />
-          <Laptop className="w-3.5 h-3.5 text-slate-500" />
-          <div className="flex flex-col text-left">
-            <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400">
-              CLOUD TELEMETRY
-            </span>
-            <span className="text-[9px] font-mono text-slate-600">
-              EDGE STANDBY (:{deviceState.port || 8788})
-            </span>
-          </div>
-          <ChevronDown className="w-3 h-3 text-slate-500 ml-0.5 opacity-70" />
+          <span className="w-2 h-2 rounded-full bg-slate-600 flex-shrink-0" />
+          <Laptop className="w-3.5 h-3.5 text-slate-500 flex-shrink-0" />
+          <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400 whitespace-nowrap">
+            CLOUD TELEMETRY
+          </span>
+          <span className="text-[9px] font-mono text-slate-500 hidden sm:inline-block whitespace-nowrap">
+            STANDBY
+          </span>
+          <ChevronDown className="w-3 h-3 text-slate-500 opacity-70 flex-shrink-0" />
         </div>
       )}
 
@@ -150,7 +171,7 @@ export function DeviceBridgePill() {
         >
           <div className="px-2 py-1.5 mb-1.5 border-b border-[#1e293b] flex items-center justify-between">
             <span className="text-[10px] uppercase font-bold text-[#94a3b8]">
-              {deviceState.status === 'connected' ? 'Edge Cockpit Navigation' : 'Edge Device Control'}
+              {isLocalConnected || isCloudSynced ? 'Edge Cockpit Navigation' : 'Edge Device Control'}
             </span>
             <button
               type="button"
@@ -162,7 +183,7 @@ export function DeviceBridgePill() {
             </button>
           </div>
 
-          {deviceState.status === 'connected' ? (
+          {isLocalConnected || isCloudSynced ? (
             <div className="space-y-0.5">
               <div className="px-2 py-1 text-[9px] text-[#64748b] uppercase font-bold">
                 Jump to Edge View:
