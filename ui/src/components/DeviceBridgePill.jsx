@@ -117,12 +117,12 @@ export function DeviceBridgePill({ devices = [] }) {
           style={{ borderRadius: 0 }}
           onClick={() => setDropdownOpen((v) => !v)}
         >
-          <span className="w-2 h-2 rounded-full bg-[#10b981] animate-pulse flex-shrink-0" />
+          <span className="w-2 h-2 bg-[#38bdf8] animate-pulse flex-shrink-0" />
           <Laptop className="w-3.5 h-3.5 text-[#38bdf8] flex-shrink-0" />
           <span className="text-[10px] font-mono font-bold uppercase tracking-wider whitespace-nowrap">
             EDGE LINKED
           </span>
-          <span className="text-[9px] font-mono px-1 bg-[#10b981]/20 text-[#10b981] border border-[#10b981]/40 whitespace-nowrap hidden sm:inline-block">
+          <span className="text-[9px] font-mono px-1 bg-[#0284c7]/20 text-[#38bdf8] border border-[#0284c7]/40 whitespace-nowrap hidden sm:inline-block">
             {deviceState.enforcementMode?.toUpperCase() || 'ENFORCE'}
           </span>
           <ChevronDown className="w-3 h-3 text-[#38bdf8] opacity-70 flex-shrink-0" />
@@ -134,7 +134,7 @@ export function DeviceBridgePill({ devices = [] }) {
           style={{ borderRadius: 0 }}
           onClick={() => setDropdownOpen((v) => !v)}
         >
-          <span className="w-2 h-2 rounded-full bg-[#10b981] animate-pulse flex-shrink-0" />
+          <span className="w-2 h-2 bg-[#38bdf8] animate-pulse flex-shrink-0" />
           <Laptop className="w-3.5 h-3.5 text-[#38bdf8] flex-shrink-0" />
           <span className="text-[10px] font-mono font-bold uppercase tracking-wider whitespace-nowrap">
             DEVICE SYNCED
@@ -151,7 +151,7 @@ export function DeviceBridgePill({ devices = [] }) {
           style={{ borderRadius: 0 }}
           onClick={() => setDropdownOpen((v) => !v)}
         >
-          <span className="w-2 h-2 rounded-full bg-slate-600 flex-shrink-0" />
+          <span className="w-2 h-2 bg-slate-600 flex-shrink-0" />
           <Laptop className="w-3.5 h-3.5 text-slate-500 flex-shrink-0" />
           <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400 whitespace-nowrap">
             CLOUD TELEMETRY

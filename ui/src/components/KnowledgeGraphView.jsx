@@ -159,11 +159,11 @@ export function KnowledgeGraphView({
   const getNodeColor = (type, threat) => {
     if (threat === 'critical' || threat === 'high') return '#ef4444'
     if (type === 'agent') return '#38bdf8'
-    if (type === 'host') return '#a855f7'
-    if (type === 'tool') return '#f97316'
-    if (type === 'policy') return '#10b981'
-    if (type === 'network') return '#06b6d4'
-    if (type === 'threat') return '#f43f5e'
+    if (type === 'host') return '#72c0e5'
+    if (type === 'tool') return '#d7aa6c'
+    if (type === 'policy') return '#b5d2ed'
+    if (type === 'network') return '#0284c7'
+    if (type === 'threat') return '#d88383'
     return '#94a3b8'
   }
 
@@ -485,19 +485,19 @@ export function KnowledgeGraphView({
               <i style={{ background: '#38bdf8' }} /> Agent
             </span>
             <span className="legend-item">
-              <i style={{ background: '#a855f7' }} /> Host / Node
+              <i style={{ background: '#72c0e5' }} /> Host / Node
             </span>
             <span className="legend-item">
-              <i style={{ background: '#f97316' }} /> MCP Tool
+              <i style={{ background: '#d7aa6c' }} /> MCP Tool
             </span>
             <span className="legend-item">
-              <i style={{ background: '#10b981' }} /> OPA Policy
+              <i style={{ background: '#b5d2ed' }} /> OPA Policy
             </span>
             <span className="legend-item">
-              <i style={{ background: '#06b6d4' }} /> Network Target
+              <i style={{ background: '#0284c7' }} /> Network Target
             </span>
             <span className="legend-item">
-              <i style={{ background: '#ef4444' }} /> High Threat
+              <i style={{ background: '#d88383' }} /> High Threat
             </span>
           </div>
         </div>

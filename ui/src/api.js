@@ -1,3 +1,6 @@
+export const DEFAULT_ORACLE_URL = 'https://integrity-oracle-arx5e7ap3q-uc.a.run.app'
+export const DEFAULT_BCC_MIDDLEWARE_URL = 'https://bcc-middleware-arx5e7ap3q-uc.a.run.app'
+
 export class ShieldApi {
   constructor(baseUrl, tenantId, adminToken) {
     this.baseUrl = String(baseUrl || window.location.origin).replace(/\/+$/, '')
@@ -36,7 +39,7 @@ export class ShieldApi {
   hermesDeliveries() { return this.request('/api/shield/hermes-deliveries') }
   runtimeResources() { return this.request('/api/shield/runtime-resources') }
   cortexMemories(deviceId, agentId, limit = 20) { return this.request(`/api/shield/cortex-memories?device_id=${encodeURIComponent(deviceId)}&agent_id=${encodeURIComponent(agentId)}&limit=${limit}`) }
-  registerAgent(deviceId, agentId, oracleUrl = '') { return this.request('/api/shield/agents/register', { method: 'POST', body: { tenant_id: this.tenantId, device_id: deviceId, agent_id: agentId, oracle_url: oracleUrl }, tenant: false }) }
+  registerAgent(deviceId, agentId, oracleUrl = DEFAULT_ORACLE_URL) { return this.request('/api/shield/agents/register', { method: 'POST', body: { tenant_id: this.tenantId, device_id: deviceId, agent_id: agentId, oracle_url: oracleUrl }, tenant: false }) }
   agentBindingAction(deviceId, agentId, action) { return this.request(`/api/shield/devices/${encodeURIComponent(deviceId)}/agent-bindings/${encodeURIComponent(agentId)}/${action}`, { method: 'POST', body: { tenant_id: this.tenantId }, tenant: false }) }
   device(id) { return this.request(`/api/shield/devices/${encodeURIComponent(id)}`) }
   exporterStatus() { return this.request('/api/shield/exporter-status') }
@@ -59,7 +62,7 @@ export class ShieldApi {
     return this.request('/api/shield/test-alert', { method: 'POST', body: { tenant_id: this.tenantId, recipient, smtp_host: smtpHost, smtp_port: smtpPort }, tenant: false })
   }
   detectionQuality() { return this.request('/api/shield/detection-quality') }
-  detectionQualityReport(bccMiddlewareUrl, oracleUrl = '') { return this.request('/api/shield/detection-quality/report', { method: 'POST', body: { tenant_id: this.tenantId, bcc_middleware_url: bccMiddlewareUrl, oracle_url: oracleUrl }, tenant: false }) }
+  detectionQualityReport(bccMiddlewareUrl = DEFAULT_BCC_MIDDLEWARE_URL, oracleUrl = DEFAULT_ORACLE_URL) { return this.request('/api/shield/detection-quality/report', { method: 'POST', body: { tenant_id: this.tenantId, bcc_middleware_url: bccMiddlewareUrl, oracle_url: oracleUrl }, tenant: false }) }
   opaPolicies() { return this.request('/api/shield/opa/policies') }
   updateOpaPolicy(policyId, rego, deploy = true) {
     return this.request('/api/shield/opa/policies/update', {

@@ -17,9 +17,20 @@ from __future__ import annotations
 
 import json
 import hashlib
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+DEFAULT_BCC_MIDDLEWARE_URL = os.environ.get(
+    "BCC_MIDDLEWARE_URL", "https://bcc-middleware-arx5e7ap3q-uc.a.run.app"
+)
+DEFAULT_ORACLE_URL = (
+    os.environ.get("XIBALBA_ORACLE_URL")
+    or os.environ.get("INTEGRITY_ORACLE_URL")
+    or os.environ.get("ORACLE_URL")
+    or "https://integrity-oracle-arx5e7ap3q-uc.a.run.app"
+)
 
 from ..gate_zone import GateZoneSettings
 from ..pack_profiles import PACK_DIRS_BY_PROFILE
@@ -167,8 +178,8 @@ class DeviceConfig:
     # `trusted_signing_keys` above (base64, for the legacy JSON-bundle scheme): different
     # signing domain, never sharing a trust list (see `shield/pack_signing.py`'s docstring).
     trusted_pack_signers: list[str] = field(default_factory=list)
-    bcc_middleware_url: str = "http://localhost:8000"
-    oracle_url: str = "http://localhost:8080"
+    bcc_middleware_url: str = DEFAULT_BCC_MIDDLEWARE_URL
+    oracle_url: str = DEFAULT_ORACLE_URL
     backend_url: str = ""
     backend_ca_file: str = ""
     backend_client_cert: str = ""
