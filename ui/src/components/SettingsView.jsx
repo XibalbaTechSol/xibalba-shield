@@ -222,20 +222,24 @@ export function SettingsView({
     const auditPacket = {
       version: 'integrity.shield.audit/v1',
       generated_at: new Date().toISOString(),
-      tenant: connection?.tenant || 'xibalba-shield',
-      base_url: connection?.baseUrl || 'https://xibalba-shield.onrender.com',
-      merkle_root: '0x7c3dcb82e4f92110ab7812ee49912cba01239841fbcde52387129031efac8921',
-      signing_did: 'did:integrity:b1a72980e8e45e97c7b92982a89b1963e470b45fa955c9bd245f046e1e32e39a',
-      signature: 'ed25519:3b1a8f9024b439c298a0812e32904bca992812d8a4e8d89a9f24302948cba012',
+      tenant: connection?.tenant || null,
+      base_url: connection?.baseUrl || null,
+      source: 'local_export',
+      synthetic: false,
+      // Unsigned local export: no Merkle root or signing key is available here.
+      merkle_root: null,
+      signing_did: null,
+      signature: null,
       includes: auditInclude,
       decisions: auditInclude.decisions ? (data.summary?.latest_decisions || data.decisions || []) : [],
       enforcement_outcomes: auditInclude.outcomes ? (data.outcomes || []) : [],
       exporter_status: data.exporter || [],
       hardware_posture: {
-        secure_boot: true,
-        disk_encryption: true,
-        tpm_2_0: true,
-        kernel_lockdown: true,
+        secure_boot: null,
+        disk_encryption: null,
+        tpm_2_0: null,
+        kernel_lockdown: null,
+        source: 'unavailable',
       },
     }
     const blob = new Blob([JSON.stringify(auditPacket, null, 2)], { type: 'application/json' })
@@ -247,7 +251,7 @@ export function SettingsView({
     a.click()
     document.body.removeChild(a)
     URL.revokeObjectURL(url)
-    setAuditExportMessage('Audit packet downloaded (RFC 8785 signed).')
+    setAuditExportMessage('Unsigned audit packet downloaded (local export; no signing key used).')
     setTimeout(() => setAuditExportMessage(''), 4000)
   }
 

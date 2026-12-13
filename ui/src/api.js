@@ -1,3 +1,5 @@
+import { DEMO_MODE } from './demoMode.js'
+
 export const DEFAULT_ORACLE_URL = 'https://integrity-oracle-arx5e7ap3q-uc.a.run.app'
 export const DEFAULT_BCC_MIDDLEWARE_URL = 'https://bcc-middleware-arx5e7ap3q-uc.a.run.app'
 export const DEFAULT_SUPER_CORTEX_URL = 'http://127.0.0.1:4174'
@@ -169,11 +171,11 @@ export class ShieldApi {
     return this.request(`/api/shield/agent0/search${qs}`)
   }
 
-  agent0Passport(tokenId = 10774, chainId = 84532) {
+  agent0Passport(tokenId = null, chainId = 84532) {
     return this.request(`/api/shield/agent0/passport?token_id=${encodeURIComponent(tokenId)}&chain_id=${encodeURIComponent(chainId)}`)
   }
 
-  agent0Talk({ message, contextId = null, newConversation = false, agentDid = '', tokenId = 10774, chainId = 84532 } = {}) {
+  agent0Talk({ message, contextId = null, newConversation = false, agentDid = '', tokenId = null, chainId = 84532 } = {}) {
     return this.request('/api/shield/agent0/talk', {
       method: 'POST',
       body: {
@@ -361,8 +363,9 @@ export class ShieldApi {
 
     const merged = new Map()
 
-    // 1. Seed from known definitions
-    for (const [did, meta] of Object.entries(KNOWN_MAP)) {
+    // 1. Known-agent catalog is demo fixture data only. In production the
+    // roster contains only agents a live plane actually returned.
+    for (const [did, meta] of DEMO_MODE ? Object.entries(KNOWN_MAP) : []) {
       merged.set(did, {
         id: `agent-${did.slice(15, 23)}`,
         did,
@@ -377,10 +380,12 @@ export class ShieldApi {
         isShadow: false,
         egress: 'Strict',
         pid: 0,
-        lastActive: 'Standby',
-        oracleVerified: true,
-        cortexMemories: 0,
-        plane: 'Hybrid (GCloud + Host)',
+        lastActive: 'Standby (demo)',
+        oracleVerified: false,
+        cortexMemories: null,
+        source: 'demo',
+        synthetic: true,
+        plane: 'Demo fixture',
       })
     }
 
@@ -395,21 +400,25 @@ export class ShieldApi {
         name: oa.name || (oa.handle ? `@${oa.handle}` : did.slice(0, 24)),
         role: 'GCloud Oracle Registered Agent',
         worktree: 'gcloud-oracle',
-        tier: `Tier ${oa.verification_tier || 1} (Oracle Verified)`,
-        erc8004Token: oa.erc8004_binding_status || 'Oracle Registered',
-        status: 'ACTIVE',
+        tier: oa.verification_tier != null ? `Tier ${oa.verification_tier} (Oracle)` : 'Tier unknown (Oracle)',
+        erc8004Token: oa.erc8004_binding_status || 'Unknown',
+        status: 'REGISTERED',
         quarantined: false,
         isShadow: false,
-        egress: 'Standard',
+        egress: 'Unknown',
         pid: 0,
-        lastActive: 'Just now (Oracle)',
+        lastActive: 'Oracle registry (no liveness)',
         oracleVerified: true,
-        cortexMemories: 0,
+        cortexMemories: null,
+        source: 'oracle',
+        synthetic: false,
         plane: 'Integrity GCloud',
       }
       if (oa.handle) existing.handle = oa.handle
       existing.oracleVerified = true
-      existing.status = 'ACTIVE'
+      existing.source = 'oracle'
+      existing.synthetic = false
+      if (!existing.pid) existing.status = 'REGISTERED'
       merged.set(did, existing)
     }
 
@@ -443,14 +452,16 @@ export class ShieldApi {
           worktree: la.worktree || 'host-local',
           tier: la.tier || 'Tier 0 (Host Process)',
           erc8004Token: la.erc8004_token || 'Unlinked',
-          status: la.status ? la.status.toUpperCase() : 'ACTIVE',
+          status: la.status ? la.status.toUpperCase() : 'UNKNOWN',
+          source: la.source || 'local_cockpit',
+          synthetic: Boolean(la.synthetic),
           quarantined: la.status === 'quarantined',
           isShadow: la.status === 'shadow_unregistered',
           egress: la.egress_profile || 'Strict',
           pid: la.pid || 0,
           lastActive: la.pid ? `Live PID ${la.pid}` : 'Host Process',
           oracleVerified: Boolean(la.oracle_verified),
-          cortexMemories: 0,
+          cortexMemories: la.cortex_memories ?? null,
           plane: 'Shield Host Loopback',
         })
       }
@@ -470,9 +481,9 @@ export class ShieldApi {
     return {
       agents: Array.from(merged.values()),
       planeStatus: {
-        oracle: { online: oracleAgents.length > 0 || true, url: DEFAULT_ORACLE_URL, count: oracleAgents.length },
-        cortex: { online: cortexStatus.status === 'online', url: DEFAULT_SUPER_CORTEX_URL, events: cortexStatus.event_count || 0, memories: cortexStatus.memories || 0 },
-        host: { online: localAgents.length > 0 || true, url: DEFAULT_LOCAL_COCKPIT_URL, count: localAgents.length },
+        oracle: { online: oracleAgents.length > 0, source: oracleAgents.length ? 'oracle' : 'unavailable', url: DEFAULT_ORACLE_URL, count: oracleAgents.length },
+        cortex: { online: cortexStatus.status === 'online', source: cortexStatus.status === 'online' ? 'super_cortex' : 'unavailable', url: DEFAULT_SUPER_CORTEX_URL, events: cortexStatus.event_count ?? null, memories: cortexStatus.memories ?? null },
+        host: { online: localAgents.length > 0, source: localAgents.length ? 'local_cockpit' : 'unavailable', url: DEFAULT_LOCAL_COCKPIT_URL, count: localAgents.length },
       },
     }
   }

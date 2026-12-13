@@ -2,7 +2,7 @@
 title: Action Broker
 acronyms: []
 created: 2026-08-12
-updated: 2026-11-05
+updated: 2026-12-13
 type: concept
 tags: [containment, enforcement]
 confidence: high
@@ -12,7 +12,6 @@ source_files:
   - shield/agent_core/router.py
   - shield/cli.py
   - shield/agent_core/outcome_log.py
-  - docs/audits/2026-08-07-action-broker.md
 ---
 
 ## Table of contents
@@ -24,6 +23,7 @@ source_files:
 - [Commissioning instrumentation and the resume path](#commissioning-instrumentation-and-the-resume-path)
 - [Verification record](#verification-record)
 - [Related pages](#related-pages)
+- [Architecture correction (2026-12-13)](#architecture-correction-2026-12-13)
 
 ## Overview
 
@@ -49,7 +49,7 @@ class ActionBroker:
   containerized agents).
 - **`resume(pid)`** — the inverse: `SIGCONT`, or `"0\n"` to `cgroup.freeze`.
 - **`escalate_to_kill(pid, timeout_seconds=...)`** — waits out the caller-supplied timeout, then
-  sends `SIGKILL`. This is the *only* code path that can terminate a process. It does not poll
+  sends `SIGKILL` — only when kill is explicitly enabled with readiness proofs; with defaults it raises `ResponderDisabled`. A direct `kill_process()` library method also exists, though the router never calls it. It does not poll
   process state; a broker caller owns the policy decision and the timeout, and the wait is
   explicit rather than an implicit fallback.
 - **`contain(pid, timeout_seconds=None)`** — the convenience entry point: freezes immediately,
@@ -128,3 +128,12 @@ suite.
 - [Policy Engine](policy-engine.md) — produces the `contain` decision the broker acts on
 - [SLM Cascade Tiers](slm-cascade-tiers.md) — a Tier-2-revised `contain` decision still routes
   through this same broker, never through Tier 2's own logic
+
+## Architecture correction (2026-12-13)
+
+Only process freeze is effective by default (POSIX SIGSTOP / Windows NtSuspendProcess;
+resume SIGCONT / NtResumeProcess). `kill_process`, `freeze_cgroup`, and `block_flow`
+each require explicit enablement **and** `ProductionReadiness` proofs. The nftables
+blocker appends destination-only rules to a pre-created chain with no dedupe, expiry,
+or removal. CLI wiring passes enable flags, optional blocker, and readiness — not a
+bare `ActionBroker()`.

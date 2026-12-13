@@ -82,8 +82,8 @@ def _start_backend(tmp_path, *, ui_dir=None):
     return server, f"http://127.0.0.1:{server.server_port}"
 
 
-def _get(url, *, accept="text/html"):
-    req = urllib.request.Request(url, headers={"Accept": accept}, method="GET")
+def _get(url, *, accept="text/html", headers=None):
+    req = urllib.request.Request(url, headers={"Accept": accept, **(headers or {})}, method="GET")
     try:
         with urllib.request.urlopen(req) as resp:
             return resp.status, resp.read(), dict(resp.headers)
@@ -152,7 +152,15 @@ def test_api_routes_win_over_static_and_spa_fallback(tmp_path):
         assert json.loads(body) == {"ok": True, "service": "xibalba-shield-backend"}
 
         # An unmatched API path must not be answered with the SPA shell.
+        # Default-deny: unauthenticated it is 401 (route existence is not
+        # disclosed); authenticated it is a clean JSON 404.
         status, body, _ = _get(f"{base}/api/shield/does-not-exist", accept="application/json")
+        assert status == HTTPStatus.UNAUTHORIZED
+        assert INDEX_MARKER not in body.decode("utf-8")
+        status, body, _ = _get(
+            f"{base}/api/shield/does-not-exist", accept="application/json",
+            headers={"Authorization": f"Bearer {ADMIN}"},
+        )
         assert status == HTTPStatus.NOT_FOUND
         assert INDEX_MARKER not in body.decode("utf-8")
     finally:

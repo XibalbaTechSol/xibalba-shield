@@ -104,6 +104,8 @@ class SimulatedSlmBackend:
                 name="Simulated Tier-2 SLM (synthetic, not a real model)",
                 version="0",
             ),
+            source="simulated",
+            synthetic=True,
             decision=Decision(
                 action=action,
                 reason=f"[SIMULATED SLM -- deterministic pattern match, not a real model] {reason}",

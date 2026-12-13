@@ -52,7 +52,7 @@ export function DevicePair({ code: initialCode = '', onDone, onSignInRequired })
     }
     setLoading(true)
     setError('')
-    fetch(`/api/shield/device/pair/${encodeURIComponent(code)}`)
+    fetch(`/api/shield/device/pair/${encodeURIComponent(code)}`, { credentials: 'include' })
       .then((res) => {
         if (!res.ok) throw new Error('Pairing request not found or expired')
         return res.json()
@@ -85,15 +85,27 @@ export function DevicePair({ code: initialCode = '', onDone, onSignInRequired })
         throw new Error(payload.error || 'Failed to authorize device')
       }
       setApproved(true)
-      // Signal local loopback listener if provided
+      // Wake the device's loopback listener if provided.  This is a
+      // token-free signal only: the device token is delivered exactly once
+      // by the redemption endpoint after the device proves possession of
+      // its redemption secret, and must never ride in a URL query string.
+      // Only bare loopback callbacks are fetched, so approval can never be
+      // turned into a request to an attacker-chosen URL.
       if (payload.callback_url) {
         try {
           const callbackTarget = new URL(payload.callback_url)
-          callbackTarget.searchParams.set('token', payload.device_token)
-          callbackTarget.searchParams.set('tenant_id', payload.tenant_id)
-          callbackTarget.searchParams.set('device_id', payload.device_id)
-          callbackTarget.searchParams.set('agent_did', payload.agent_did)
-          fetch(callbackTarget.toString(), { mode: 'no-cors' }).catch(() => {})
+          const loopback = ['127.0.0.1', 'localhost', '[::1]', '::1'].includes(callbackTarget.hostname)
+          if (
+            callbackTarget.protocol === 'http:' &&
+            loopback &&
+            callbackTarget.pathname === '/callback' &&
+            !callbackTarget.username &&
+            !callbackTarget.password
+          ) {
+            callbackTarget.search = '?status=approved'
+            callbackTarget.hash = ''
+            fetch(callbackTarget.toString(), { mode: 'no-cors' }).catch(() => {})
+          }
         } catch {
           /* loopback is best-effort */
         }

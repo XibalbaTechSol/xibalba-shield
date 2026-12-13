@@ -14,13 +14,15 @@ from shield.nurse_rachel.models import (
     RecordADLAction,
     TriageUrgency,
 )
-from shield.nurse_rachel.vault import PatientVault
+from shield.nurse_rachel.vault import PatientVault, VaultDecryptionError, VaultKeyError
 
 __all__ = [
     "NurseRachelAgent",
     "AISGovernor",
     "ActionSpaceZone",
     "PatientVault",
+    "VaultDecryptionError",
+    "VaultKeyError",
     "LogVitalsAction",
     "RecordADLAction",
     "QueryCarePlanAction",

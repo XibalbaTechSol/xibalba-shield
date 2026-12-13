@@ -18,6 +18,7 @@ source_files:
 - [How the policy engine reads this](#how-the-policy-engine-reads-this)
 - [Integrity and Cortex binding](#integrity-and-cortex-binding)
 - [Related pages](#related-pages)
+- [Architecture correction (2026-12-13)](#architecture-correction-2026-12-13)
 
 ## Overview
 
@@ -86,3 +87,11 @@ the pair is the stable namespace for device-separated, redacted cloud memory.
   `EvaluationContext` from this registry every `handle()` call
 - [Policy Engine](../concepts/policy-engine.md) — the `agent` condition group this registry
   backs
+
+## Architecture correction (2026-12-13)
+
+Backend agent registration requires no proof by default: without device HMAC or agent
+signature it stores a legacy digest and still binds. `GET /api/shield/agents`
+fabricates a registered roster when no devices exist — do not treat it as inventory
+truth. The registry itself is in-memory only, empty in normal `shield run` wiring,
+and `touch()` never registers an unknown agent.

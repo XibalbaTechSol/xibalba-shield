@@ -21,6 +21,8 @@ import {
   Sliders,
   ExternalLink
 } from 'lucide-react';
+import { DEMO_MODE, demoSeed } from '../demoMode';
+import { DemoBanner } from './DemoBanner';
 
 const INITIAL_PORTS = [
   { id: 'p1', proto: 'TCP', localIp: '127.0.0.1', localPort: 8000, remoteIp: '0.0.0.0', remotePort: 0, state: 'LISTEN', pid: 48921, process: 'shield-backend', agent: 'system', safe: true, inode: 341829 },
@@ -57,15 +59,11 @@ export default function NetworkSecurityView({
   searchQuery: controlledSearch,
   onSearchChange,
 }) {
-  const [ports, setPorts] = useState(INITIAL_PORTS);
-  const [flows, setFlows] = useState(INITIAL_FLOWS);
-  const [profiles, setProfiles] = useState(INITIAL_PROFILES);
+  const [ports, setPorts] = useState(() => demoSeed(INITIAL_PORTS, []));
+  const [flows, setFlows] = useState(() => demoSeed(INITIAL_FLOWS, []));
+  const [profiles, setProfiles] = useState(() => demoSeed(INITIAL_PROFILES, {}));
   const [airGapped, setAirGapped] = useState(false);
-  const [blockedDestinations, setBlockedDestinations] = useState([
-    '198.51.100.23:9001',
-    'pastebin.com',
-    'transfer.sh'
-  ]);
+  const [blockedDestinations, setBlockedDestinations] = useState(() => demoSeed(['198.51.100.23:9001', 'pastebin.com', 'transfer.sh'], []));
   const [internalTab, setInternalTab] = useState('flows'); // 'flows' | 'ports' | 'egress' | 'blocklist'
   const [internalSearch, setInternalSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
@@ -118,6 +116,7 @@ export default function NetworkSecurityView({
 
   return (
     <div className="network-security-view space-y-6">
+      <DemoBanner what="ports, flows, and egress profiles" />
       {/* Header Banner & Air Gap Switch */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-5 bg-[var(--surface-primary,#1b1f23)] border border-[var(--border,#262b30)]">
         <div>
@@ -171,7 +170,7 @@ export default function NetworkSecurityView({
             {ports.filter(p => p.state === 'LISTEN').length}
           </div>
           <div className="text-[10px] text-[var(--text-secondary,#8b949e)] mt-1">
-            4 loopback / 0 open to 0.0.0.0
+            {DEMO_MODE ? 'demo fixture counts' : 'no live socket source connected'}
           </div>
         </div>
 

@@ -1,37 +1,62 @@
 ---
-title: Agent0 Architecture & A2A Security Mesh
-category: concepts
-tags: [agent0, erc8004, a2a, did, identity, passports]
-status: active
-last_updated: 2026-11-20
+title: A2A Security Mesh (formerly Agent0)
+created: 2026-12-13
+updated: 2026-12-13
+type: concept
+tags: [enforcement, compliance]
+confidence: high
+source_files:
+  - shield/a2a/envelope.py
+  - shield/a2a/client.py
+  - shield/a2a/schemas.py
+  - shield/backend/a2a_gateway.py
+  - shield/backend/a2a_postgres.py
 ---
 
-# Agent0 Architecture & A2A Security Mesh
+# A2A Security Mesh (formerly Agent0)
 
-Xibalba Shield integrates the three-tier modular Agent0 / ERC-8004 Public Passport standard across its defense fleet. This provides cryptographic agent identity, mutual Decentralized Identifier (DID) authentication, policy confinement, and verifiable Agent-to-Agent (A2A) message exchange.
+> **Architecture correction (2026-12-13):** earlier versions of this page described an
+> ERC-8004 token roster, mutual DID handshake presenting token IDs, and wallet-confinement
+> fields. None of that exists in `shield/a2a/`. Token/passport data that remains in the
+> codebase is backend console fixture/presentation data, not a registry Shield queries.
+> This page now documents the A2A protocol that is actually implemented.
 
 ## Table of contents
 
-- [Token Roster & Identity Registry](#token-roster-identity-registry)
-- [A2A Mutual Authentication Protocol](#a2a-mutual-authentication-protocol)
+- [What A2A is in code](#what-a2a-is-in-code)
+- [What A2A is not](#what-a2a-is-not)
 
-## Token Roster & Identity Registry
+## What A2A is in code
 
-Shield defines and queries an on-chain / testnet registry anchored to Base Sepolia:
+A device-dials-out signed-envelope protocol between an enrolled device and the Shield
+backend. The device needs no inbound listener (`inbound_required: False` in its agent card).
 
-| Agent Identifier | Role | Token ID | Model | DID | Cortex Scope |
-|---|---|---|---|---|---|
-| `shield.local` | Local Edge Daemon | #4 | `jev-fast-classifier` | `did:integrity:68fed1331613937555a59398223e8e87520a87dd0305aac4fd7ecdc32a14a861` | `agent:shield.local` |
-| `shield.cloud` | Fleet Defense Coordinator | #5 | `hermes-3-70b` | `did:integrity:2ea17967f7a65589d570ca7e800844701fb36e6aa7374243e8766de8651f6bc4` | `agent:shield.cloud` |
-| `xibalba.agy` | Antigravity Orchestrator | #10774 | `gemini-2.5-pro` | `did:integrity:b1a72980e8e45e97c7b92982a89b1963e470b45fa955c9bd245f046e1e32e39a` | `agent:agy` |
-| `xibalba.claude` | Claude Code Assistant | #6 | `claude-3-7-sonnet` | `did:integrity:f07438ae1fb67f6ab1a21df87fb4771bead162c502c6e98cfa0bbdd7020a7e75` | `agent:claude` |
-| `xibalba.codex` | Autonomous Code Agent | #7 | `codex-v2` | `did:integrity:d73b98dd869948c27c7cc16d53683779a23c46daf3020e221955d67d1a8723c5` | `agent:codex` |
+- **Envelopes** (`shield/a2a/envelope.py`): `integrity.a2a/v1`, canonicalization
+  `xibalba.canonical-json.v2` (SDK JCS via `shield/canonical.py`), TTL default 300s / max
+  3600s, 60s clock skew, fail-closed verification that never raises on untrusted input.
+  Sender DID must match the signing keypair's `did:integrity:<fingerprint>`. Crypto agility
+  via SDK suites: `ed25519` default, ML-DSA and hybrid suites supported, no downgrade.
+- **Task types** (`shield/a2a/schemas.py`): seven typed, fail-closed-validated tasks —
+  escalation, adjudication, HITL request/decision, command, policy sync, talk. Remote
+  commands are limited to `contain | resume | set_mode`.
+- **Edge client** (`shield/a2a/client.py`): durable SQLite outbox (10k cap), outbound HTTPS,
+  long-poll `GET /api/a2a/inbox`, pinned cloud key, recipient/TTL/nonce-replay checks
+  (`shield/a2a/replay.py`), receipt-before-actuation for commands. Cloud unreachable means
+  the outbox retains messages; local enforcement is unaffected.
+- **Agent card** (`shield/a2a/agent_card.py`): `/.well-known/agent.json`
+  (`xibalba.a2a.agent-card.v1`) with suite negotiation.
+- **Cloud gateway** (`shield/backend/a2a_gateway.py`): `POST /api/a2a/messages`,
+  `GET /api/a2a/inbox` (long-poll), `POST /api/a2a/ack`, operator `POST /api/a2a/dispatch`
+  (503 without a configured signing key). Per-device and per-fleet command rate caps.
+  Storage is native Postgres when `SHIELD_A2A_POSTGRES_URL` is set, otherwise in-memory
+  SQLite — queue and replay state are lost on restart in that configuration.
 
-## A2A Mutual Authentication Protocol
+## What A2A is not
 
-Communication between `shield.local` and `shield.cloud` is conducted strictly over RFC 8785 Canonical JSON envelopes:
+- No on-chain registry lookup, token roster, or wallet confinement in the protocol.
+- No Super-Cortex ingestion in the A2A client; memory delivery is the separate Cortex
+  outbox / Hermes path (see [Hermes & Network Control Plane](hermes-network.md)).
+- Console "agent passport" views are presentation data, not protocol state.
 
-1. **Mutual DID Handshake**: Each party presents its ERC-8004 token ID and cryptographic Ed25519 DID signature.
-2. **Policy Confinement Verification**: The receiving agent verifies that the sender's policy confinement contract (`wallet_confined: true`) and registry reference are active.
-3. **Payload Canonicalization**: Inbound intent requests and outbound threat correlation advisories are serialized via RFC 8785, hashed with SHA-256, and verified prior to ingestion.
-4. **Super-Cortex Memory Attribution**: All exchanges are ingested into Super-Cortex memory with strict `agent:*` scope isolation, verifiable provenance hashes, and zero leakage of raw unredacted credentials.
+Related: [Backend Control Plane](backend-control-plane.md),
+[Guardrail Hooks](guardrail-hooks.md), [Ecosystem Role](../architecture/ecosystem-role.md).

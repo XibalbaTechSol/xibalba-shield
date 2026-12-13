@@ -25,6 +25,7 @@ export fails. It correlates records but does not itself prove enforcement or eff
 - [pidof: why AgentEvent never gets contained here](#pidof-why-agentevent-never-gets-contained-here)
 - [Restoration note](#restoration-note)
 - [Related pages](#related-pages)
+- [Architecture correction (2026-12-13)](#architecture-correction-2026-12-13)
 
 ## Overview
 
@@ -35,7 +36,7 @@ carries out an already-made decision: contain via [Action Broker](action-broker.
 OTel/[Integrity Exporter](integrity-exporter.md). The module is kept deliberately dumb so a
 routing bug can never also become a false-enforcement bug.
 
-`handle()` runs five steps, in this exact order, for every event:
+`handle()` runs these steps, in this exact order, for every event:
 
 1. **Registry touch.** If the event is an `AgentEvent`, `self.registry.touch(event.agent.agent_id)`
    records that a known agent was observed again (see [Device Context](../entities/device-context.md)).
@@ -46,7 +47,7 @@ routing bug can never also become a false-enforcement bug.
    replaces Tier 1's. See [SLM Cascade Tiers](slm-cascade-tiers.md) for what backend is actually
    wired up. A raised exception here is caught and logged; the router falls back to keeping
    Tier 1's decision rather than losing the event.
-4. **Containment — FIRST, before anything else that could touch the network.** If an
+4. **Containment (after policy evaluation; OPA/Tier-2 already ran).** If an
    `ActionBroker` is configured and the (possibly Tier-2-revised) decision's action is
    `contain`, the router extracts a pid from the event and calls
    `self.action_broker.contain(pid)` with no `timeout_seconds` — a freeze-only call, because a
@@ -129,3 +130,12 @@ Shield with no path to a signed commitment. It was restored 2026-08-12 and now r
 - [Integrity Exporter](integrity-exporter.md) — the signed-commitment half of step 6
 - [SLM Cascade Tiers](slm-cascade-tiers.md) — step 3 in full
 - [Enforcement Pipeline](../architecture/enforcement-pipeline.md) — the end-to-end diagram
+
+## Architecture correction (2026-12-13)
+
+Current ordering also includes: unresolved `escalate` rewritten to `contain`;
+observe-mode rewrite to `log_only`; asynchronous Tier-3 dispatch post-containment;
+Jev shadow analysis; then guardrail hooks; OTel/exporter; event log; decision sink,
+Cortex memory, and Hermes publisher. A plain `deny` has no OS effect, and `contain`
+on an agent event records a failed outcome (no PID). OTel span creation does not prove
+a remote backend received anything.

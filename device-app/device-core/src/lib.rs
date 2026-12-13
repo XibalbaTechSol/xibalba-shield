@@ -354,6 +354,9 @@ pub struct SecurityPosture {
 
 #[derive(Debug, Default, Clone, Serialize, PartialEq)]
 pub struct DeviceInfo {
+    /// Provenance of this record: "device_config" (read from disk) — fields
+    /// that could not be observed are empty/"unknown", never hard-coded.
+    pub source: String,
     pub endpoint_identity: String,
     pub device_id: String,
     pub tenant_id: String,
@@ -383,17 +386,13 @@ fn detect_route() -> (String, String) {
             }
         }
     }
-    #[cfg(target_os = "macos")]
-    {
-        return ("en0".to_string(), "192.168.1.1".to_string());
-    }
-    #[cfg(not(target_os = "macos"))]
-    ("wlp9s0".to_string(), "192.168.68.1".to_string())
+    // No default route observed: unknown, not an invented interface/gateway.
+    (String::new(), String::new())
 }
 
 fn detect_mac(iface: &str) -> String {
     if iface.is_empty() || iface == "unknown" {
-        return "e8:b1:fc:fd:3d:3d".to_string();
+        return String::new();
     }
     let p = PathBuf::from(format!("/sys/class/net/{}/address", iface));
     if let Ok(s) = std::fs::read_to_string(p) {
@@ -402,12 +401,7 @@ fn detect_mac(iface: &str) -> String {
             return trimmed;
         }
     }
-    #[cfg(target_os = "macos")]
-    {
-        return "f0:18:98:3c:4e:12".to_string();
-    }
-    #[cfg(not(target_os = "macos"))]
-    "e8:b1:fc:fd:3d:3d".to_string()
+    String::new()
 }
 
 fn detect_local_ip() -> String {
@@ -418,7 +412,7 @@ fn detect_local_ip() -> String {
             }
         }
     }
-    "192.168.68.109".to_string()
+    String::new()
 }
 
 pub fn load_device_info(home: Option<&str>) -> Option<DeviceInfo> {
@@ -452,7 +446,7 @@ pub fn load_device_info(home: Option<&str>) -> Option<DeviceInfo> {
 
     let device_id = json.get("device_id").and_then(|v| v.as_str()).unwrap_or("").to_string();
     let tenant_id = json.get("tenant_id").and_then(|v| v.as_str()).unwrap_or("").to_string();
-    let device_role = json.get("device_role").and_then(|v| v.as_str()).unwrap_or("hybrid_real").to_string();
+    let device_role = json.get("device_role").and_then(|v| v.as_str()).unwrap_or("").to_string();
     let backend_url = json.get("backend_url").and_then(|v| v.as_str()).unwrap_or("").to_string();
     let tenant_policy_url = json.get("tenant_policy_url").and_then(|v| v.as_str()).unwrap_or("").to_string();
     let key_path = json.get("device_key_path").and_then(|v| v.as_str()).unwrap_or("").to_string();
@@ -472,9 +466,7 @@ pub fn load_device_info(home: Option<&str>) -> Option<DeviceInfo> {
             agent_did = d.trim().to_string();
         }
     }
-    if agent_did.is_empty() {
-        agent_did = "did:integrity:d6de94edbf5d7aef06e90b4d237a1369f5a475ff970312d56c08c4f96b892831".to_string();
-    }
+    // No DID file: agent_did stays empty (unconfigured), never a hard-coded identity.
 
     let decisions_count = if let Some(h) = home {
         let dec_path = PathBuf::from(h).join(".xibalba-shield").join("decisions.jsonl");
@@ -493,7 +485,9 @@ pub fn load_device_info(home: Option<&str>) -> Option<DeviceInfo> {
     let mac_address = detect_mac(&interface_name);
     let local_ip = detect_local_ip();
 
+    let cloud_agent_status = if backend_url.is_empty() { "not_configured" } else { "unknown" };
     Some(DeviceInfo {
+        source: "device_config".to_string(),
         endpoint_identity: hostname,
         device_id,
         tenant_id,
@@ -501,27 +495,29 @@ pub fn load_device_info(home: Option<&str>) -> Option<DeviceInfo> {
         agent_did,
         backend_url,
         key_path,
-        local_agent_status: "Active (Sub-millisecond Confinement)".to_string(),
-        cloud_agent_status: "Paired (Fleet Reasoning & Advisory)".to_string(),
+        // No agent/cloud probe runs here; statuses are unknown, not asserted.
+        local_agent_status: "unknown".to_string(),
+        cloud_agent_status: cloud_agent_status.to_string(),
         decisions_count,
         network: NetworkInfo {
             interface_name,
             mac_address,
             local_ip,
             gateway_ip,
-            loopback_port: 8436,
-            loopback_status: "Listening (RFC 8628 Loopback)".to_string(),
+            loopback_port: 0,
+            loopback_status: "unknown".to_string(),
             cloud_egress_url,
             policy_sync_url: tenant_policy_url,
-            egress_confined: true,
-            oracle_configured: true,
+            egress_confined: false,
+            oracle_configured: false,
         },
+        // No posture probe runs in device-core; report unknown, not active.
         security: SecurityPosture {
-            mcp_firewall_status: "Active · Sensitive Tool & Param Boundary Gated".to_string(),
-            jev_confinement_status: "Enforcing · Sub-millisecond SIGSTOP (<1ms)".to_string(),
-            process_isolation_mode: "Landlock & Cgroup v2 Confinement Active".to_string(),
-            circuit_breaker_status: "Armored · Denial-of-Wallet & Loop Guarded".to_string(),
-            key_boundary_status: "0600 POSIX File Boundary (Strict Local Only)".to_string(),
+            mcp_firewall_status: "unknown".to_string(),
+            jev_confinement_status: "unknown".to_string(),
+            process_isolation_mode: "unknown".to_string(),
+            circuit_breaker_status: "unknown".to_string(),
+            key_boundary_status: "unknown".to_string(),
         },
     })
 }
@@ -565,6 +561,7 @@ pub struct ResourceBucket {
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct SystemResources {
+    pub source: String,
     pub current: ResourceSample,
     pub buckets: Vec<ResourceBucket>,
 }
@@ -580,6 +577,7 @@ pub struct ActivityBucket {
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct ActivitySeries {
+    pub source: String,
     pub buckets: Vec<ActivityBucket>,
 }
 
@@ -753,7 +751,8 @@ pub fn read_ports_and_tcp_counts(proc_root: &Path) -> (PortsMonitor, u64, u64, u
 fn build_activity_series(decisions: &[Value]) -> ActivitySeries {
     let mut buckets: Vec<ActivityBucket> = (0..12)
         .map(|i| ActivityBucket {
-            label: if i < 11 { format!("-{}m", (11 - i) * 5) } else { "now".to_string() },
+            // Sequence buckets over the decision log, not time windows.
+            label: format!("#{}", i + 1),
             allowed: 0,
             blocked: 0,
             network_flows: 0,
@@ -779,7 +778,7 @@ fn build_activity_series(decisions: &[Value]) -> ActivitySeries {
             }
         }
     }
-    ActivitySeries { buckets }
+    ActivitySeries { source: "decision_log".to_string(), buckets }
 }
 
 /// Read full PC time-series telemetry from `<proc_root>`.
@@ -991,7 +990,8 @@ pub fn read_system_resources(proc_root: &Path) -> Option<SystemResources> {
         };
 
         if history.is_empty() {
-            history = vec![current_sample.clone(); 12];
+            // One observed sample; replicating it would fabricate history.
+            history = vec![current_sample.clone()];
         } else {
             history.push(current_sample.clone());
             if history.len() > 12 {
@@ -1013,16 +1013,22 @@ pub fn read_system_resources(proc_root: &Path) -> Option<SystemResources> {
             buckets: history.clone(),
         });
 
+        let bucket_count = history.len();
         let buckets: Vec<ResourceBucket> = history
             .into_iter()
             .enumerate()
             .map(|(i, sample)| ResourceBucket {
-                label: if i < 11 { format!("-{}s", (11 - i) * 5) } else { "now".to_string() },
+                label: if i + 1 < bucket_count {
+                    format!("-{}s", (bucket_count - 1 - i) * 5)
+                } else {
+                    "now".to_string()
+                },
                 sample,
             })
             .collect();
 
         return Some(SystemResources {
+            source: "host".to_string(),
             current: current_sample,
             buckets,
         });
@@ -1110,6 +1116,29 @@ pub fn overview(paths: &Paths, proc_root: &Path, decision_limit: usize) -> Overv
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn device_info_never_fabricates_identity_or_posture() {
+        let dir = tempfile::tempdir().unwrap();
+        let shield_dir = dir.path().join(".shield");
+        std::fs::create_dir_all(&shield_dir).unwrap();
+        std::fs::write(
+            shield_dir.join("device.json"),
+            r#"{"device_id":"dev-1"}"#,
+        )
+        .unwrap();
+        let info = load_device_info(Some(dir.path().to_str().unwrap())).unwrap();
+        assert_eq!(info.source, "device_config");
+        assert!(info.agent_did.is_empty(), "no DID file must not invent a DID");
+        assert_eq!(info.local_agent_status, "unknown");
+        assert_eq!(info.cloud_agent_status, "not_configured");
+        assert!(!info.network.egress_confined);
+        assert!(!info.network.oracle_configured);
+        assert_eq!(info.security.mcp_firewall_status, "unknown");
+        assert_ne!(info.network.local_ip, "192.168.68.109");
+        assert_ne!(info.network.mac_address, "e8:b1:fc:fd:3d:3d");
+        assert_ne!(info.network.gateway_ip, "192.168.68.1");
+    }
+
     use super::*;
     use serde_json::json;
     use std::io::Write;
@@ -1358,7 +1387,9 @@ mod tests {
         );
 
         let first = read_system_resources(&proc_root).expect("resources present");
-        assert_eq!(first.buckets.len(), 12);
+        // One observed sample only; history is never replicated to fill 12 buckets.
+        assert_eq!(first.buckets.len(), 1);
+        assert_eq!(first.source, "host");
         assert_eq!(first.current.cpu_cores, 2);
         assert!((first.current.ram_pct - 50.0).abs() < 0.2);
         assert!((first.current.swap_pct - 25.0).abs() < 0.2);

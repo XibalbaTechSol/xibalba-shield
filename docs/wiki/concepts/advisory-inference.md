@@ -2,7 +2,7 @@
 title: Configurable Advisory Inference
 acronyms: [Jev, LLM, SLM]
 created: 2026-10-04
-updated: 2026-11-03
+updated: 2026-12-13
 type: concept
 tags: [enforcement, compliance, slm, infrastructure]
 confidence: high
@@ -90,7 +90,7 @@ The advisory contains provider status, risk category, transition probabilities, 
 and the observed event hash. The trace explicitly records `causal_claim: false`; probabilities
 describe observational correlation and are not proof of reasoning or causality. See
 [`Compliance Evidence Trail`](../queries/compliance-evidence-trail.md) and the Integrity
-[`DecisionTrace contract`](../../../../integrity-core/docs/EXECUTION_PLAN.md#shared-sdk-contracts-c8-c11)
+[`DecisionTrace contract`](https://github.com/XibalbaTechSol/integrity-core/blob/main/docs/ecosystem/INTEGRITY_ECOSYSTEM_PLAN.md)
 for the cross-product evidence boundary.
 
 ## Failure boundary

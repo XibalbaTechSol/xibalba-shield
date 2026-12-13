@@ -200,14 +200,13 @@ export function App() {
       if (next?.resources?.current && !next.resources.buckets) {
         const cur = next.resources.current
         const prev = tauriResHistoryRef.current
-        const seeded = prev.length > 0 ? prev : Array.from({ length: 11 }, (_, i) => ({
-          ...cur,
-          label: `-${(11 - i) * 5}s`,
+        // Append only observed samples; never replicate one sample into a
+        // fabricated 12-bucket history.
+        const appended = [...prev.slice(-11), { ...cur, label: 'now' }]
+        const updated = appended.map((b, idx, arr) => ({
+          ...b,
+          label: idx === arr.length - 1 ? 'now' : `-${(arr.length - 1 - idx) * 5}s`,
         }))
-        const updated = [
-          ...seeded.slice(-11).map((b, idx, arr) => ({ ...b, label: `-${(arr.length - idx) * 5}s` })),
-          { ...cur, label: 'now' },
-        ]
         tauriResHistoryRef.current = updated
         next.resources = { ...next.resources, buckets: updated }
       }
@@ -546,12 +545,12 @@ export function App() {
                       <h2 className="identity-title">
                         {info.endpoint_identity || 'Local Host'}
                       </h2>
-                      <span className="badge accent">{info.device_role || 'hybrid_real'}</span>
-                      <span className="badge success">0600 POSIX Bound</span>
+                      <span className="badge accent">{info.device_role || 'role unknown'}</span>
+                      <span className="badge success">{info.security?.key_boundary_status && info.security.key_boundary_status !== 'unknown' ? info.security.key_boundary_status : 'Key boundary unknown'}</span>
                     </div>
                     <div className="identity-extra-meta">
                       <span className="badge subtle">
-                        TENANT: {info.tenant_id || 'local-sovereign'}
+                        TENANT: {info.tenant_id || 'not enrolled'}
                       </span>
                     </div>
                   </div>
@@ -562,7 +561,7 @@ export function App() {
                     </div>
                     <div className="identity-field">
                       <span className="field-label">Cryptographic Key Boundary</span>
-                      <span className="mono field-value">{info.key_path || '~/.shield/did/private_key.pem'} (Strictly Local)</span>
+                      <span className="mono field-value">{info.key_path || 'key path not reported'}</span>
                     </div>
                     <div className="identity-field">
                       <span className="field-label">Device Identifier</span>
@@ -576,30 +575,30 @@ export function App() {
               <section className="kpi-ribbon" aria-label="System KPI Telemetry">
                 <div className="kpi-card success">
                   <span className="kpi-label">Security Posture</span>
-                  <span className="kpi-val" style={{ color: '#34d399', fontSize: 18 }}>0600 POSIX</span>
-                  <span className="kpi-sub">Strict Kernel Isolation</span>
+                  <span className="kpi-val" style={{ color: '#34d399', fontSize: 18 }}>{overview?.posture?.self_integrity?.did_key_permissions && overview.posture.self_integrity.did_key_permissions !== 'unknown' ? overview.posture.self_integrity.did_key_permissions : 'Unknown'}</span>
+                  <span className="kpi-sub">Key boundary (reported only)</span>
                 </div>
                 <div className="kpi-card">
                   <span className="kpi-label">CPU Compute</span>
-                  <span className="kpi-val">{overview?.resources?.current?.cpu_pct ?? 0}%</span>
-                  <span className="kpi-sub">{overview?.resources?.current?.cpu_cores ? `${overview.resources.current.cpu_cores} Cores` : 'Fast Local JEV'}</span>
+                  <span className="kpi-val">{overview?.resources?.current?.cpu_pct ?? '—'}{overview?.resources?.current?.cpu_pct != null ? '%' : ''}</span>
+                  <span className="kpi-sub">{overview?.resources?.current?.cpu_cores ? `${overview.resources.current.cpu_cores} Cores` : 'CPU unavailable'}</span>
                 </div>
                 <div className="kpi-card">
                   <span className="kpi-label">Host Memory</span>
-                  <span className="kpi-val">{overview?.resources?.current?.ram_pct ?? 0}%</span>
-                  <span className="kpi-sub">{overview?.resources?.current?.ram_used_gb ? `${overview.resources.current.ram_used_gb} / ${overview.resources.current.ram_total_gb} GB` : 'RAM Active'}</span>
+                  <span className="kpi-val">{overview?.resources?.current?.ram_pct ?? '—'}{overview?.resources?.current?.ram_pct != null ? '%' : ''}</span>
+                  <span className="kpi-sub">{overview?.resources?.current?.ram_used_gb ? `${overview.resources.current.ram_used_gb} / ${overview.resources.current.ram_total_gb} GB` : 'RAM unavailable'}</span>
                 </div>
                 <div className="kpi-card">
                   <span className="kpi-label">Confinement Latency</span>
-                  <span className="kpi-val" style={{ color: '#38bdf8' }}>&lt; 1.0 ms</span>
-                  <span className="kpi-sub">Sub-millisecond SIGSTOP</span>
+                  <span className="kpi-val" style={{ color: '#38bdf8' }}>—</span>
+                  <span className="kpi-sub">Confinement latency not measured here</span>
                 </div>
                 <div className="kpi-card warning">
                   <span className="kpi-label">Protection Mode</span>
                   <span className="kpi-val" style={{ fontSize: 16 }}>
-                    {String(overview?.protection?.mode || 'ENFORCE').toUpperCase()}
+                    {String(overview?.protection?.mode || 'unknown').toUpperCase()}
                   </span>
-                  <span className="kpi-sub">{overview?.protection?.device_quarantined ? 'Quarantined' : 'Active Defense'}</span>
+                  <span className="kpi-sub">{overview?.protection?.device_quarantined ? 'Quarantined' : overview?.protection?.mode ? 'Mode reported by device' : 'Mode unknown'}</span>
                 </div>
               </section>
 
@@ -612,18 +611,18 @@ export function App() {
                         <p className="eyebrow">TIER 1 · DETERMINISTIC ENFORCEMENT</p>
                         <h3>Fast Local Agent (JEV Confinement)</h3>
                       </div>
-                      <span className="badge accent">Active · &lt;1ms</span>
+                      <span className="badge accent">{info.local_agent_status || 'unknown'}</span>
                     </div>
                     <p className="card-desc">
                       Continuous in-kernel and eBPF syscall interception. Executes deterministic SIGSTOP process confinement before malicious payload execution can compromise host state.
                     </p>
                     <div className="stats-row">
                       <div className="stat-item">
-                        <span className="stat-val">&lt; 1.0 ms</span>
+                        <span className="stat-val">—</span>
                         <span className="stat-lbl">Containment Latency</span>
                       </div>
                       <div className="stat-item">
-                        <span className="stat-val">{info.decisions_count ? `${info.decisions_count.toLocaleString()}+` : 'Audited'}</span>
+                        <span className="stat-val">{info.decisions_count != null ? info.decisions_count.toLocaleString() : '—'}</span>
                         <span className="stat-lbl">Local Decisions Checked</span>
                       </div>
                       <div className="stat-item">
@@ -644,29 +643,29 @@ export function App() {
                         <p className="eyebrow">TIER 2 · ASYNCHRONOUS REASONING</p>
                         <h3>Cloud Inference Agent (Fleet Loop)</h3>
                       </div>
-                      <span className="badge success">Paired &amp; Synced</span>
+                      <span className="badge success">{info.cloud_agent_status || 'unknown'}</span>
                     </div>
                     <p className="card-desc">
                       Deep contextual AI reasoning on local detection events. Correlates multi-turn prompts, identifies agent jailbreaks, detects prompt injection, and pushes dynamic policy updates.
                     </p>
                     <div className="stats-row">
                       <div className="stat-item">
-                        <span className="stat-val">Online</span>
+                        <span className="stat-val">{info.backend_url ? 'Configured' : 'Not configured'}</span>
                         <span className="stat-lbl">Control Plane</span>
                       </div>
                       <div className="stat-item">
-                        <span className="stat-val">RFC 8628</span>
-                        <span className="stat-lbl">Pairing Protocol</span>
+                        <span className="stat-val">—</span>
+                        <span className="stat-lbl">Pairing Protocol (unreported)</span>
                       </div>
                       <div className="stat-item">
-                        <span className="stat-val">Adaptive</span>
+                        <span className="stat-val">—</span>
                         <span className="stat-lbl">Fleet Policy Sync</span>
                       </div>
                     </div>
                     <div className="agent-specs">
-                      <div className="spec-line"><span>Control Plane:</span><span className="mono">{info.backend_url || 'https://xibalba-shield.onrender.com'}</span></div>
-                      <div className="spec-line"><span>Tenant Organization:</span><span className="mono">{info.tenant_id || 'jacob-v-universe-org'}</span></div>
-                      <div className="spec-line"><span>Telemetry Egress:</span><span className="mono">{info.network?.cloud_egress_url || '/api/shield/events'}</span></div>
+                      <div className="spec-line"><span>Control Plane:</span><span className="mono">{info.backend_url || 'not configured'}</span></div>
+                      <div className="spec-line"><span>Tenant Organization:</span><span className="mono">{info.tenant_id || 'not enrolled'}</span></div>
+                      <div className="spec-line"><span>Telemetry Egress:</span><span className="mono">{info.network?.cloud_egress_url || 'not configured'}</span></div>
                     </div>
                   </div>
                 </section>
@@ -711,27 +710,27 @@ export function App() {
                     <div className="telemetry-grid">
                       <div className="telemetry-card">
                         <span className="telemetry-label">Active Interface</span>
-                        <span className="telemetry-val">{info.network?.interface_name || 'wlp9s0'}</span>
+                        <span className="telemetry-val">{info.network?.interface_name || 'unknown'}</span>
                       </div>
                       <div className="telemetry-card">
                         <span className="telemetry-label">Hardware MAC Address</span>
-                        <span className="telemetry-val">{info.network?.mac_address || 'e8:b1:fc:fd:3d:3d'}</span>
+                        <span className="telemetry-val">{info.network?.mac_address || 'unknown'}</span>
                       </div>
                       <div className="telemetry-card">
                         <span className="telemetry-label">Local IPv4 Address</span>
-                        <span className="telemetry-val">{info.network?.local_ip || '192.168.68.109'}/24</span>
+                        <span className="telemetry-val">{info.network?.local_ip || 'unknown'}</span>
                       </div>
                       <div className="telemetry-card">
                         <span className="telemetry-label">Default Gateway</span>
-                        <span className="telemetry-val">{info.network?.gateway_ip || '192.168.68.1'}</span>
+                        <span className="telemetry-val">{info.network?.gateway_ip || 'unknown'}</span>
                       </div>
                       <div className="telemetry-card">
                         <span className="telemetry-label">Local Loopback Port</span>
-                        <span className="telemetry-val">Port {info.network?.loopback_port || 8436} (RFC 8628)</span>
+                        <span className="telemetry-val">{info.network?.loopback_port ? `Port ${info.network.loopback_port}` : 'unknown'}</span>
                       </div>
                       <div className="telemetry-card">
                         <span className="telemetry-label">Egress Confinement</span>
-                        <span className="telemetry-val">{info.network?.egress_confined ? 'Strict TLS Gated' : 'Open'}</span>
+                        <span className="telemetry-val">{info.network?.egress_confined == null ? 'Unknown' : info.network.egress_confined ? 'Confined (reported)' : 'Not confined (reported)'}</span>
                       </div>
                     </div>
                   </section>
@@ -744,28 +743,28 @@ export function App() {
                         <p className="posture-desc">
                           Inspects JSON-RPC tool parameters before execution. Intercepts filesystem traversal, dangerous shell operators, and sensitive key paths.
                         </p>
-                        <span className="badge accent">Active · Gated</span>
+                        <span className="badge accent">{info.security?.mcp_firewall_status || 'unknown'}</span>
                       </div>
                       <div className="posture-card">
                         <h3 className="posture-title">Landlock &amp; Cgroups Sandboxing</h3>
                         <p className="posture-desc">
                           Applies kernel-level filesystem write barriers and memory/CPU quotas to prevent unconstrained agent rogue processes.
                         </p>
-                        <span className="badge success">Enforcing</span>
+                        <span className="badge success">{info.security?.process_isolation_mode || 'unknown'}</span>
                       </div>
                       <div className="posture-card">
                         <h3 className="posture-title">Denial-of-Wallet Breaker</h3>
                         <p className="posture-desc">
                           Enforces continuous token burst ceilings and API loop circuit breakers to prevent runaway autonomous spending loops.
                         </p>
-                        <span className="badge warning">Armored</span>
+                        <span className="badge warning">{info.security?.circuit_breaker_status || 'unknown'}</span>
                       </div>
                       <div className="posture-card">
                         <h3 className="posture-title">Integrity Provenance Anchor</h3>
                         <p className="posture-desc">
                           Every decision, tool invocation, and freeze event is committed to a cryptographic Merkle tree bound to the Integrity protocol.
                         </p>
-                        <span className="badge success">Verified</span>
+                        <span className="badge success">{overview?.posture?.self_integrity?.receipt_chain || 'unknown'}</span>
                       </div>
                     </div>
                   </section>
@@ -1388,9 +1387,9 @@ export function App() {
                       <div className="spec-line"><span>Secure Boot:</span><span className="mono">{String(overview.posture.hardware?.secure_boot || 'unknown').toUpperCase()}</span></div>
                       <div className="spec-line"><span>Disk Encryption:</span><span className="mono">{String(overview.posture.hardware?.disk_encryption || 'unknown').toUpperCase()}</span></div>
                       <div className="spec-line"><span>TPM 2.0 Module:</span><span className="mono">{String(overview.posture.hardware?.tpm || 'unknown').toUpperCase()}</span></div>
-                      <div className="spec-line"><span>MCP Firewall:</span><span className="badge success">{overview.posture.self_integrity?.mcp_firewall || 'active'}</span></div>
-                      <div className="spec-line"><span>Policy Signature:</span><span className="badge success">{overview.posture.self_integrity?.policy_signature || 'verified'}</span></div>
-                      <div className="spec-line"><span>Receipt Chain:</span><span className="badge success">{overview.posture.self_integrity?.receipt_chain || 'chained'}</span></div>
+                      <div className="spec-line"><span>MCP Firewall:</span><span className="badge success">{overview.posture.self_integrity?.mcp_firewall || 'unknown'}</span></div>
+                      <div className="spec-line"><span>Policy Signature:</span><span className="badge success">{overview.posture.self_integrity?.policy_signature || 'unknown'}</span></div>
+                      <div className="spec-line"><span>Receipt Chain:</span><span className="badge success">{overview.posture.self_integrity?.receipt_chain || 'unknown'}</span></div>
                     </div>
                   </div>
                   <div className="frame">

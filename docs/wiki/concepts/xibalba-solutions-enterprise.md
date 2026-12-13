@@ -2,7 +2,7 @@
 title: Xibalba Solutions Enterprise & Commercial Operations
 acronyms: [AIS, BCC, DID, EDR, eBPF, OPA, SLM]
 created: 2026-11-18
-updated: 2026-11-18
+updated: 2026-12-13
 type: concept
 tags: [architecture, ecosystem, governance, operations, security]
 confidence: high
@@ -35,9 +35,9 @@ Xibalba Solutions LLC is the commercial parent organization and engineering auth
 Xibalba Solutions LLC operates across three synergistic software and infrastructure pillars:
 
 1. **Xibalba Shield (`xibalba-shield`):**
-   - Deterministic endpoint security, topological boundary gating, and response governance.
+   - Deterministic endpoint security and response governance.
    - *"The EDR detects and acts; Shield proves who authorized it."*
-   - Integrates Linux kernel eBPF sensors, cgroup containment, and vendor-neutral EDR connectors with cryptographically signed action receipts.
+   - Integrates Linux eBPF sensors, process-freeze containment (kill/cgroup/network readiness-gated), and one EDR connector (CrowdStrike, not yet live-tenant exercised) plus a labeled simulated provider, with signed receipts.
    - Public Landing & Console: [https://xibalba-shield.onrender.com](https://xibalba-shield.onrender.com)
 
 2. **Integrity Protocol (`integrity-core` & `integrity-console`):**
@@ -50,10 +50,12 @@ Xibalba Solutions LLC operates across three synergistic software and infrastruct
    - Replaces probabilistic next-token generation with geometric graph traversal, active inference, temporal event reification, and cryptographic Merkle provenance.
    - Public Landing & Console: [https://cortex-managed-pilot.onrender.com](https://cortex-managed-pilot.onrender.com)
 
+The flagship regulated-industry pilot across these pillars is **Personal Care Agency OS**, a Wisconsin Medicaid personal-care platform (private repository). Shield's `nurse-rachel-wi-medicaid` policy pack (literal pack identifier) carries its Medicaid controls; the public product name is Personal Care Agency OS.
+
 ## Endpoint Security & Response Governance Role
 
 Within the Xibalba Solutions portfolio, Shield is **🛡️ The Immune System**:
-- Enforces local eBPF containment and process-level SIGSTOP/SIGCONT/cgroup gates.
+- Enforces local policy with process freeze by default; other responders are readiness-gated.
 - Gating decisions are made offline on the local node; cloud outages never cause a fail-open security bypass.
 - Signs decision receipts bound to local `did:integrity:...` credentials and forwards telemetry to the Integrity Oracle.
 - Executive inquiries and enterprise containment pilots are coordinated via [jacob@xibalbasolutions.com](mailto:jacob@xibalbasolutions.com) or telephone +1 (262) 864-1589.

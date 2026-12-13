@@ -20,6 +20,8 @@ import {
   FileCode,
   SlidersHorizontal,
 } from 'lucide-react'
+import { DEMO_MODE, demoSeed } from '../demoMode';
+import { DemoBanner } from './DemoBanner';
 
 const INITIAL_FINDINGS = [
   {
@@ -102,7 +104,7 @@ export function ScanningView({
   searchQuery: controlledSearch,
   onSearchQueryChange,
 }) {
-  const [findings, setFindings] = useState(INITIAL_FINDINGS)
+  const [findings, setFindings] = useState(() => demoSeed(INITIAL_FINDINGS, []))
   const [filterSeverity, setFilterSeverity] = useState('ALL')
   const [filterCategory, setFilterCategory] = useState('ALL')
   const [internalTab, setInternalTab] = useState('findings')
@@ -114,11 +116,16 @@ export function ScanningView({
   const setSearchQuery = onSearchQueryChange ?? setInternalSearch
   const [scanning, setScanning] = useState(false)
   const [scanProgress, setScanProgress] = useState(100)
-  const [scanStep, setScanStep] = useState('Idle. All scheduled scanners active.')
+  const [scanStep, setScanStep] = useState(DEMO_MODE ? 'Idle (demo).' : 'Unavailable: no scanner source connected.')
   const [selectedFinding, setSelectedFinding] = useState(null)
   const [actionNotice, setActionNotice] = useState(null)
 
   const runScan = () => {
+    if (!DEMO_MODE) {
+      setScanStep('Unavailable: no scanner source is connected; no scan was run.')
+      setActionNotice({ type: 'error', text: 'Scan unavailable — no scanner source connected. Enable VITE_SHIELD_DEMO_MODE=1 for the labeled demo scan.' })
+      return
+    }
     setScanning(true)
     setScanProgress(15)
     setScanStep('Auditing MCP Tool schemas and capability bindings across 18 agents...')
@@ -137,8 +144,8 @@ export function ScanningView({
     setTimeout(() => {
       setScanProgress(100)
       setScanning(false)
-      setScanStep('Fleet scan complete. 5 findings verified across 18 endpoints.')
-      setActionNotice({ type: 'success', text: 'Fleet-wide security scan completed successfully.' })
+      setScanStep('DEMO scan complete (simulated): 5 demo findings across 18 demo endpoints.')
+      setActionNotice({ type: 'success', text: 'Demo scan completed (simulated, source: demo).' })
     }, 3000)
   }
 
@@ -148,7 +155,7 @@ export function ScanningView({
     )
     setActionNotice({
       type: 'success',
-      text: `Remediation executed for ${finding.id}: ${finding.remediation}`,
+      text: DEMO_MODE ? `DEMO remediation (simulated) for ${finding.id}: ${finding.remediation}` : `Remediation marked locally only for ${finding.id}; no host action was executed.`,
     })
     if (selectedFinding?.id === finding.id) {
       setSelectedFinding((prev) => (prev ? { ...prev, status: 'REMEDIATED' } : null))
@@ -194,6 +201,7 @@ export function ScanningView({
 
   return (
     <div className="scanning-workspace">
+      <DemoBanner what="scan findings" />
       {/* Workspace Header */}
       <section className="workspace-header">
         <div className="workspace-header-copy">
@@ -551,7 +559,7 @@ export function ScanningView({
             <p className="eyebrow">REGULATORY &amp; AUDIT ENFORCEMENT</p>
             <h3>Institutional Compliance Framework Alignment</h3>
           </div>
-          <span className="badge success">Audit-Ready</span>
+          <span className="badge success">{DEMO_MODE ? 'Audit-Ready (demo)' : 'Not assessed'}</span>
         </div>
         <div className="compliance-grid">
           <div className="compliance-item">
@@ -561,7 +569,7 @@ export function ScanningView({
             <div>
               <strong>HIPAA §164.312(a)(1)</strong>
               <p>Technical access controls and automatic session/socket termination for unauthorized patient data exfiltration.</p>
-              <span className="badge green">100% Enforced</span>
+              <span className="badge green">{DEMO_MODE ? '100% Enforced (demo)' : 'Not assessed'}</span>
             </div>
           </div>
 
@@ -572,7 +580,7 @@ export function ScanningView({
             <div>
               <strong>SOC 2 Type II CC6.8</strong>
               <p>Prevention and detection of unauthorized code execution, shadow agents, and malicious command injection.</p>
-              <span className="badge green">100% Enforced</span>
+              <span className="badge green">{DEMO_MODE ? '100% Enforced (demo)' : 'Not assessed'}</span>
             </div>
           </div>
 
@@ -583,7 +591,7 @@ export function ScanningView({
             <div>
               <strong>NIST AI RMF 1.0 (GOVERN 1.2)</strong>
               <p>Cryptographic DID identification, OPA Rego guardrails, and deterministic containment boundaries for autonomous agents.</p>
-              <span className="badge green">100% Enforced</span>
+              <span className="badge green">{DEMO_MODE ? '100% Enforced (demo)' : 'Not assessed'}</span>
             </div>
           </div>
         </div>

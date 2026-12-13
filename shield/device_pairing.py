@@ -4,6 +4,16 @@ Confinement Guarantee:
 - Each device (real or virtual) anchors its own unique identifier (hardware UUID or machine GUID).
 - Each device creates and holds its own Ed25519 private key locally. Private keys NEVER leave the device.
 - The agent DID (did:integrity:<fingerprint>) is cryptographically bound to that device ID.
+
+Pairing protocol (server half: ``shield/backend/pairing_security.py``):
+- At initiation the device generates a high-entropy redemption secret and
+  sends only its SHA-256 hash; the secret itself never leaves the device
+  until redemption.
+- Status polling (by device code or the short user code) returns status
+  only.  This client never accepts a device token from a poll response or
+  from the loopback callback: the callback is a token-free wake-up signal,
+  and the token is delivered exactly once by the redemption endpoint after
+  the device proves possession of the redemption secret.
 """
 
 from __future__ import annotations
@@ -14,6 +24,7 @@ import http.server
 import json
 import os
 import platform
+import secrets
 import socket
 import socketserver
 import sys
@@ -147,35 +158,31 @@ class _LoopbackHandler(http.server.BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         parsed = urllib.parse.urlparse(self.path)
         if parsed.path == "/callback":
-            params = urllib.parse.parse_qs(parsed.query)
-            token = params.get("token", [""])[0]
-            tenant_id = params.get("tenant_id", [""])[0]
-            device_id = params.get("device_id", [""])[0]
-            agent_did = params.get("agent_did", [""])[0]
-            if token:
-                self.__class__.result_holder["token"] = token
-                self.__class__.result_holder["tenant_id"] = tenant_id
-                self.__class__.result_holder["device_id"] = device_id
-                self.__class__.result_holder["agent_did"] = agent_did
-                if self.__class__.done_event:
-                    self.__class__.done_event.set()
-                
-                body = (
-                    "<!doctype html><html><head><meta charset='utf-8'><title>Shield Device Paired</title>"
-                    "<style>body{font-family:sans-serif;background:#0f172a;color:#f8fafc;display:flex;"
-                    "align-items:center;justify-content:center;height:100vh;margin:0;}"
-                    ".card{background:#1e293b;padding:32px;border-radius:12px;border:1px solid #334155;text-align:center;max-width:400px;}"
-                    "h1{color:#38bdf8;margin-top:0;}p{color:#94a3b8;line-height:1.5;}</style></head>"
-                    "<body><div class='card'><h1>&#x2713; Device Paired</h1>"
-                    "<p>Your endpoint has been authorized and cryptographically bound to your Shield workspace.</p>"
-                    "<p>You can close this tab and return to your terminal.</p></div></body></html>"
-                ).encode("utf-8")
-                self.send_response(200)
-                self.send_header("Content-Type", "text/html; charset=utf-8")
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
-                return
+            # Wake-up signal only.  The callback must never carry the device
+            # token (or tenant/device identifiers) in its query string: URLs
+            # leak into logs and history, and anyone who can reach this
+            # listener could otherwise inject a token.  Any such parameters
+            # are ignored; the device redeems the token itself by proving
+            # possession of its redemption secret.
+            self.__class__.result_holder["approved"] = True
+            if self.__class__.done_event:
+                self.__class__.done_event.set()
+            body = (
+                "<!doctype html><html><head><meta charset='utf-8'><title>Shield Device Paired</title>"
+                "<style>body{font-family:sans-serif;background:#0f172a;color:#f8fafc;display:flex;"
+                "align-items:center;justify-content:center;height:100vh;margin:0;}"
+                ".card{background:#1e293b;padding:32px;border-radius:12px;border:1px solid #334155;text-align:center;max-width:400px;}"
+                "h1{color:#38bdf8;margin-top:0;}p{color:#94a3b8;line-height:1.5;}</style></head>"
+                "<body><div class='card'><h1>&#x2713; Device Paired</h1>"
+                "<p>Your endpoint has been authorized and cryptographically bound to your Shield workspace.</p>"
+                "<p>You can close this tab and return to your terminal.</p></div></body></html>"
+            ).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         self.send_response(404)
         self.end_headers()
 
@@ -191,9 +198,19 @@ class DevicePairingFlow:
         self.device_type = detect_device_type()
         self.device_name = platform.node() or self.device_id
         self.agent_did, self.pub_b64, self.keypair = load_or_create_device_did(self.shield_home / "did")
+        # Per-pairing redemption secret: generated here, held only in memory,
+        # and proven at redemption time.  Only its hash is sent at initiation.
+        self._redemption_secret: str | None = None
+        self._device_code: str | None = None
 
     def request_pairing(self, callback_url: str | None = None) -> dict[str, Any]:
-        """Request a new pairing session from the Shield cloud backend."""
+        """Request a new pairing session from the Shield cloud backend.
+
+        Generates the redemption secret for this session and sends only its
+        SHA-256 hash; the server caps ``ttl_seconds`` regardless of what is
+        requested here and rejects non-loopback callback URLs.
+        """
+        self._redemption_secret = secrets.token_urlsafe(32)
         url = f"{self.backend_url}/api/shield/device/pair/request"
         payload = {
             "device_id": self.device_id,
@@ -203,6 +220,9 @@ class DevicePairingFlow:
             "agent_name": f"shield-agent@{self.device_name}",
             "agent_public_key": self.pub_b64,
             "callback_url": callback_url,
+            "redemption_secret_hash": hashlib.sha256(
+                self._redemption_secret.encode("utf-8")
+            ).hexdigest(),
             "ttl_seconds": 900,
         }
         data = json.dumps(payload).encode("utf-8")
@@ -214,17 +234,49 @@ class DevicePairingFlow:
         )
         try:
             with urllib.request.urlopen(req, timeout=10) as resp:
-                return json.loads(resp.read().decode("utf-8"))
+                result = json.loads(resp.read().decode("utf-8"))
+            self._device_code = result.get("device_code")
+            return result
         except urllib.error.HTTPError as exc:
             err_body = exc.read().decode("utf-8")
             raise RuntimeError(f"Pairing request failed ({exc.code}): {err_body}") from exc
 
     def poll_status(self, device_code: str) -> dict[str, Any]:
-        """Check status of a pending pairing session."""
+        """Check status of a pending pairing session.
+
+        Status only: the response never contains the device token, so
+        polling with the short user code cannot leak it.
+        """
         url = f"{self.backend_url}/api/shield/device/pair/{urllib.parse.quote(device_code)}/status"
         req = urllib.request.Request(url, headers={"Accept": "application/json"}, method="GET")
         with urllib.request.urlopen(req, timeout=8) as resp:
             return json.loads(resp.read().decode("utf-8"))
+
+    def redeem(self, device_code: str | None = None) -> dict[str, Any]:
+        """Redeem the approved pairing exactly once, proving secret possession.
+
+        This is the only step that receives the device token.  A second
+        redemption (by this device or anyone else) is refused server-side.
+        """
+        code = device_code or self._device_code
+        if not code or not self._redemption_secret:
+            raise RuntimeError("no pairing session to redeem; call request_pairing first")
+        url = f"{self.backend_url}/api/shield/device/pair/redeem"
+        data = json.dumps(
+            {"device_code": code, "redemption_secret": self._redemption_secret}
+        ).encode("utf-8")
+        req = urllib.request.Request(
+            url,
+            data=data,
+            headers={"Content-Type": "application/json", "Accept": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            err_body = exc.read().decode("utf-8", errors="replace")
+            raise RuntimeError(f"Pairing redemption failed ({exc.code}): {err_body}") from exc
 
     def run_pairing(
         self,
@@ -279,34 +331,29 @@ class DevicePairingFlow:
                 except Exception:
                     pass
 
-            # Await approval via loopback or polling
+            # Await approval via loopback wake-up or status polling, then
+            # redeem exactly once.  Neither the callback nor a poll response
+            # is ever trusted to carry the device token.
             start_time = time.time()
             while time.time() - start_time < timeout_seconds:
-                if done_event.is_set() and _LoopbackHandler.result_holder.get("token"):
-                    res = _LoopbackHandler.result_holder
-                    # The loopback redirect carries no entitlement keys; one best-effort poll does.
+                approved = done_event.is_set() and bool(
+                    _LoopbackHandler.result_holder.get("approved")
+                )
+                if not approved:
                     try:
-                        pinned = self.poll_status(device_code).get("gate_zone")
-                    except (urllib.error.URLError, TimeoutError, ConnectionError, ValueError):
-                        pinned = None
+                        status = self.poll_status(device_code)
+                        approved = status.get("status") == "approved"
+                        if status.get("status") == "expired":
+                            raise TimeoutError("Pairing request expired.")
+                    except (urllib.error.URLError, TimeoutError, ConnectionError):
+                        approved = False
+                if approved:
+                    redeemed = self.redeem(device_code)
                     return self._finalize_pairing(
-                        tenant_id=res.get("tenant_id") or "tenant-a",
-                        device_token=res["token"],
-                        gate_zone=pinned,
+                        tenant_id=redeemed.get("tenant_id") or "tenant-a",
+                        device_token=redeemed["device_token"],
+                        gate_zone=redeemed.get("gate_zone"),
                     )
-
-                try:
-                    status = self.poll_status(device_code)
-                    if status.get("status") == "approved":
-                        return self._finalize_pairing(
-                            tenant_id=status.get("tenant_id") or "tenant-a",
-                            device_token=status["device_token"],
-                            gate_zone=status.get("gate_zone"),
-                        )
-                    if status.get("status") == "expired":
-                        raise TimeoutError("Pairing request expired.")
-                except (urllib.error.URLError, TimeoutError, ConnectionError):
-                    pass
 
                 time.sleep(interval)
 

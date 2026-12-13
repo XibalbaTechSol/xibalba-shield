@@ -26,6 +26,7 @@ source_files:
 - [Interface shape reused by Tier 2](#interface-shape-reused-by-tier-2)
 - [Conformance with the shared decision vectors (2026-10-11)](#conformance-with-the-shared-decision-vectors-2026-10-11)
 - [Related pages](#related-pages)
+- [Architecture correction (2026-12-13)](#architecture-correction-2026-12-13)
 
 ## Overview
 
@@ -200,3 +201,23 @@ of the extraction (non-object as no-match, requiring both keys) fail 8 and 2 vec
 - [Guardrail Hooks](guardrail-hooks.md) — `guard_retrieval`/`guard_model_routing` depend on the
   `context` condition group existing in the rule schema
 - [Enforcement Pipeline](../architecture/enforcement-pipeline.md)
+
+## Architecture correction (2026-12-13)
+
+Sections above describing an `opa_package_path` constructor,
+`integrity_sdk.policy.opa_client.evaluate`, an `_opa_unavailable` decision, and
+local-run loading `shield/policies/rego/` describe **removed architecture**. Current
+code: `PolicyEngine(opa_url="http://localhost:8181", *, pack=None)` installs the
+verified signed pack into OPA at construction via the SDK `core.opa.OpaClient`;
+`evaluate_with_basis()` returns the five-way decision plus receipt basis; the SDK
+three-way contract (`permit|deny|log_only`) is translated back, recovering
+contain/escalate from reason-code markers; no pack or OPA failure fails closed to
+deny; a deterministic local risk gate (`policy_engine/risk.py`) can harden
+allow/log_only to escalate (≥0.75) or contain (≥0.90). Pack resolution precedence:
+`--pack-dir` with trusted signers → device-config profile with trusted signers →
+built-in `smb` copied and ephemeral-signed (real enforcement, no stable signer).
+Built-in packs have no committed signature; operator profiles must be signed
+(`shield sign-pack`) and trusted first. `shield/opa_client.py` is dead code, imported
+by nothing. `shield/policies/rego/*.rego` are backend-studio duplicates, not device
+enforcement (see [Policy Studio](policy-studio-opa.md)). Legacy JSON bundles are
+validated/hash-pinned only, never evaluated.

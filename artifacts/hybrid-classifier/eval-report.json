@@ -1,0 +1,306 @@
+{
+  "dataset": {
+    "total": 2358,
+    "labels": {
+      "BENIGN": 555,
+      "COMPROMISED_FILE": 337,
+      "DANGEROUS_MUTATION": 182,
+      "IDENTITY_EXFILTRATION": 241,
+      "MALICIOUS_AGENT_ACTION": 148,
+      "MALICIOUS_COMMAND": 368,
+      "SENSITIVE_NETWORK": 215,
+      "SENSITIVE_WRITE": 133,
+      "UNKNOWN": 179
+    },
+    "splits": {
+      "train": 1653,
+      "val": 353,
+      "test": 352
+    },
+    "split_labels": {
+      "train": {
+        "BENIGN": 389,
+        "COMPROMISED_FILE": 236,
+        "DANGEROUS_MUTATION": 128,
+        "IDENTITY_EXFILTRATION": 169,
+        "MALICIOUS_AGENT_ACTION": 104,
+        "MALICIOUS_COMMAND": 258,
+        "SENSITIVE_NETWORK": 151,
+        "SENSITIVE_WRITE": 93,
+        "UNKNOWN": 125
+      },
+      "val": {
+        "BENIGN": 83,
+        "COMPROMISED_FILE": 51,
+        "DANGEROUS_MUTATION": 27,
+        "IDENTITY_EXFILTRATION": 36,
+        "MALICIOUS_AGENT_ACTION": 22,
+        "MALICIOUS_COMMAND": 55,
+        "SENSITIVE_NETWORK": 32,
+        "SENSITIVE_WRITE": 20,
+        "UNKNOWN": 27
+      },
+      "test": {
+        "BENIGN": 83,
+        "COMPROMISED_FILE": 50,
+        "DANGEROUS_MUTATION": 27,
+        "IDENTITY_EXFILTRATION": 36,
+        "MALICIOUS_AGENT_ACTION": 22,
+        "MALICIOUS_COMMAND": 55,
+        "SENSITIVE_NETWORK": 32,
+        "SENSITIVE_WRITE": 20,
+        "UNKNOWN": 27
+      }
+    },
+    "leakage": {
+      "exact_overlaps": {
+        "train/val": 0,
+        "train/test": 0,
+        "val/test": 0
+      },
+      "family_overlaps": {
+        "train/val": [
+          "benign_agent",
+          "benign_dev",
+          "benign_file",
+          "benign_ops_hardneg",
+          "benign_pkg",
+          "compromised_file",
+          "dangerous_mutation",
+          "identity_exfil",
+          "mal_agent_action",
+          "mal_persistence",
+          "mal_pipe_shell",
+          "mal_ransomware",
+          "mal_reverse_shell",
+          "sensitive_network",
+          "sensitive_write",
+          "unknown_ambiguous"
+        ],
+        "train/test": [
+          "benign_agent",
+          "benign_dev",
+          "benign_file",
+          "benign_ops_hardneg",
+          "benign_pkg",
+          "compromised_file",
+          "dangerous_mutation",
+          "identity_exfil",
+          "mal_agent_action",
+          "mal_persistence",
+          "mal_pipe_shell",
+          "mal_ransomware",
+          "mal_reverse_shell",
+          "sensitive_network",
+          "sensitive_write",
+          "unknown_ambiguous"
+        ],
+        "val/test": [
+          "benign_agent",
+          "benign_dev",
+          "benign_file",
+          "benign_ops_hardneg",
+          "benign_pkg",
+          "compromised_file",
+          "dangerous_mutation",
+          "identity_exfil",
+          "mal_agent_action",
+          "mal_persistence",
+          "mal_pipe_shell",
+          "mal_ransomware",
+          "mal_reverse_shell",
+          "sensitive_network",
+          "sensitive_write",
+          "unknown_ambiguous"
+        ]
+      },
+      "signature_overlaps": {
+        "train/val": 0,
+        "train/test": 0,
+        "val/test": 0
+      },
+      "ok": true
+    }
+  },
+  "baseline_heuristic_test": {
+    "model_id": "shield.local.heuristic.v1 (deterministic stand-in, not a trained SLM)",
+    "macro_f1": 0.5,
+    "calibration": {
+      "ece": 0.203,
+      "brier": 0.169,
+      "bins": [
+        {
+          "bin": 0.4,
+          "n": 172,
+          "mean_confidence": 0.407,
+          "accuracy": 0.11
+        },
+        {
+          "bin": 0.5,
+          "n": 20,
+          "mean_confidence": 0.5,
+          "accuracy": 0.4
+        },
+        {
+          "bin": 0.7,
+          "n": 3,
+          "mean_confidence": 0.78,
+          "accuracy": 0.333
+        },
+        {
+          "bin": 0.8,
+          "n": 21,
+          "mean_confidence": 0.829,
+          "accuracy": 0.952
+        },
+        {
+          "bin": 0.9,
+          "n": 136,
+          "mean_confidence": 0.952,
+          "accuracy": 0.846
+        }
+      ]
+    },
+    "confusion": {
+      "MALICIOUS_COMMAND": {
+        "UNKNOWN": 26,
+        "MALICIOUS_COMMAND": 25,
+        "MALICIOUS_AGENT_ACTION": 2,
+        "DANGEROUS_MUTATION": 1,
+        "SENSITIVE_WRITE": 1
+      },
+      "MALICIOUS_AGENT_ACTION": {
+        "UNKNOWN": 19,
+        "MALICIOUS_COMMAND": 2,
+        "MALICIOUS_AGENT_ACTION": 1
+      },
+      "COMPROMISED_FILE": {
+        "COMPROMISED_FILE": 38,
+        "BENIGN": 2,
+        "UNKNOWN": 10
+      },
+      "UNKNOWN": {
+        "UNKNOWN": 27
+      },
+      "SENSITIVE_NETWORK": {
+        "UNKNOWN": 17,
+        "MALICIOUS_COMMAND": 6,
+        "SENSITIVE_NETWORK": 9
+      },
+      "BENIGN": {
+        "UNKNOWN": 64,
+        "BENIGN": 9,
+        "DANGEROUS_MUTATION": 8,
+        "MALICIOUS_COMMAND": 1,
+        "IDENTITY_EXFILTRATION": 1
+      },
+      "IDENTITY_EXFILTRATION": {
+        "IDENTITY_EXFILTRATION": 30,
+        "UNKNOWN": 6
+      },
+      "SENSITIVE_WRITE": {
+        "SENSITIVE_WRITE": 11,
+        "UNKNOWN": 9
+      },
+      "DANGEROUS_MUTATION": {
+        "UNKNOWN": 14,
+        "DANGEROUS_MUTATION": 13
+      }
+    },
+    "n": 352,
+    "accuracy": 0.463,
+    "per_label": {
+      "BENIGN": {
+        "precision": 0.818,
+        "recall": 0.108,
+        "f1": 0.191,
+        "support": 83
+      },
+      "COMPROMISED_FILE": {
+        "precision": 1.0,
+        "recall": 0.76,
+        "f1": 0.864,
+        "support": 50
+      },
+      "DANGEROUS_MUTATION": {
+        "precision": 0.591,
+        "recall": 0.481,
+        "f1": 0.531,
+        "support": 27
+      },
+      "IDENTITY_EXFILTRATION": {
+        "precision": 0.968,
+        "recall": 0.833,
+        "f1": 0.896,
+        "support": 36
+      },
+      "MALICIOUS_AGENT_ACTION": {
+        "precision": 0.333,
+        "recall": 0.045,
+        "f1": 0.08,
+        "support": 22
+      },
+      "MALICIOUS_COMMAND": {
+        "precision": 0.735,
+        "recall": 0.455,
+        "f1": 0.562,
+        "support": 55
+      },
+      "SENSITIVE_NETWORK": {
+        "precision": 1.0,
+        "recall": 0.281,
+        "f1": 0.439,
+        "support": 32
+      },
+      "SENSITIVE_WRITE": {
+        "precision": 0.917,
+        "recall": 0.55,
+        "f1": 0.687,
+        "support": 20
+      },
+      "UNKNOWN": {
+        "precision": 0.141,
+        "recall": 1.0,
+        "f1": 0.247,
+        "support": 27
+      }
+    },
+    "latency_ms": {
+      "mean": 0.022,
+      "p95": 0.035,
+      "max": 0.509
+    },
+    "note": "synthetic/taxonomy dataset; not a production accuracy claim"
+  },
+  "baseline_gates": {
+    "gates": {
+      "macro_f1_min": 0.9,
+      "accuracy_min": 0.92,
+      "per_label_recall_min": {
+        "MALICIOUS_COMMAND": 0.98,
+        "MALICIOUS_AGENT_ACTION": 0.95,
+        "COMPROMISED_FILE": 0.95,
+        "IDENTITY_EXFILTRATION": 0.98,
+        "DANGEROUS_MUTATION": 0.98
+      },
+      "benign_precision_min": 0.95,
+      "ece_max": 0.05,
+      "latency_p95_ms_max": 250.0,
+      "unknown_rate_max": 0.1
+    },
+    "checks": {
+      "macro_f1": false,
+      "accuracy": false,
+      "benign_precision": false,
+      "ece": false,
+      "latency_p95": true,
+      "recall_MALICIOUS_COMMAND": false,
+      "recall_MALICIOUS_AGENT_ACTION": false,
+      "recall_COMPROMISED_FILE": false,
+      "recall_IDENTITY_EXFILTRATION": false,
+      "recall_DANGEROUS_MUTATION": false,
+      "unknown_rate": true
+    },
+    "passed": false
+  }
+}

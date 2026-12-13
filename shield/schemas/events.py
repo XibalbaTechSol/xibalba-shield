@@ -83,6 +83,10 @@ class ProcessActivity:
     activity: Activity
     tenant_id: str = ""
     time: str = field(default_factory=_now_iso)
+    # Provenance: "observed" for real sensors; synthetic generators must set
+    # source="simulated"/"demo" and synthetic=True so payloads self-label.
+    source: str = "observed"
+    synthetic: bool = False
     klass: str = field(default="process_activity", init=False)
 
     def to_dict(self) -> dict[str, Any]:
@@ -90,6 +94,8 @@ class ProcessActivity:
             "class": self.klass,
             "time": self.time,
             "device_id": self.device_id,
+            "source": self.source,
+            "synthetic": self.synthetic,
             "tenant_id": self.tenant_id,
             "process": vars(self.process),
             "activity": vars(self.activity),
@@ -113,6 +119,8 @@ class FileActivity:
     file: FileInfo
     activity: Activity
     time: str = field(default_factory=_now_iso)
+    source: str = "observed"
+    synthetic: bool = False
     klass: str = field(default="file_activity", init=False)
 
     def to_dict(self) -> dict[str, Any]:
@@ -120,6 +128,8 @@ class FileActivity:
             "class": self.klass,
             "time": self.time,
             "device_id": self.device_id,
+            "source": self.source,
+            "synthetic": self.synthetic,
             "process": {"pid": self.process.pid, "name": self.process.name},
             "file": vars(self.file),
             "activity": vars(self.activity),
@@ -152,6 +162,8 @@ class NetworkFlow:
     activity: Activity
     dns: DnsInfo = field(default_factory=DnsInfo)
     time: str = field(default_factory=_now_iso)
+    source: str = "observed"
+    synthetic: bool = False
     klass: str = field(default="network_flow", init=False)
 
     def to_dict(self) -> dict[str, Any]:
@@ -159,6 +171,8 @@ class NetworkFlow:
             "class": self.klass,
             "time": self.time,
             "device_id": self.device_id,
+            "source": self.source,
+            "synthetic": self.synthetic,
             "process": {"pid": self.process.pid, "name": self.process.name},
             "flow": vars(self.flow),
             "activity": vars(self.activity),
@@ -199,6 +213,8 @@ class AgentEvent:
     activity: AgentActivity
     invocation_id: str | None = None
     time: str = field(default_factory=_now_iso)
+    source: str = "observed"
+    synthetic: bool = False
     klass: str = field(default="agent_event", init=False)
 
     def __post_init__(self) -> None:
@@ -210,6 +226,8 @@ class AgentEvent:
             "class": self.klass,
             "time": self.time,
             "device_id": self.device_id,
+            "source": self.source,
+            "synthetic": self.synthetic,
             "agent": vars(self.agent),
             "context": vars(self.context),
             "activity": vars(self.activity),
@@ -285,6 +303,8 @@ class PolicyDecision:
     policy: PolicyRef = field(default_factory=PolicyRef)
     export: ExportStatus = field(default_factory=ExportStatus)
     time: str = field(default_factory=_now_iso)
+    source: str = "observed"
+    synthetic: bool = False
     klass: str = field(default="policy_decision", init=False)
 
     def __post_init__(self) -> None:
@@ -295,6 +315,8 @@ class PolicyDecision:
             "class": self.klass,
             "time": self.time,
             "device_id": self.device_id,
+            "source": self.source,
+            "synthetic": self.synthetic,
             "invocation_id": self.invocation_id,
             # §5.5's canonical shape names this field "class", but the Python attribute is
             # `klass` (a bare `class` attribute isn't legal) -- vars() would emit the wrong

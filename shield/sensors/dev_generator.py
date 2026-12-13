@@ -69,6 +69,8 @@ class DevModeSensor:
                 parent_name=parent_name,
             ),
             activity=Activity(type="launch", severity=self._rng.choice(["low", "medium"])),
+            source="simulated",
+            synthetic=True,
         )
 
     def _next_network_event(self) -> NetworkFlow:
@@ -83,6 +85,8 @@ class DevModeSensor:
             ),
             activity=Activity(type="connect", severity="medium"),
             dns=DnsInfo(query_name="dev-mode-synthetic.example", resolved_ips=["203.0.113.10"]),
+            source="simulated",
+            synthetic=True,
         )
 
     def _next_agent_event(self) -> AgentEvent:
@@ -92,6 +96,8 @@ class DevModeSensor:
             agent=AgentInfo(agent_id=agent_id, name=agent_id, type="llm_tool"),
             context=AgentContext(tools_called=["read_file"], model_endpoint="dev-mode-synthetic"),
             activity=AgentActivity(type="inference", risk_level=self._rng.choice(["low", "medium", "high"])),
+            source="simulated",
+            synthetic=True,
         )
 
     def policy_fixtures(self) -> list[NormalizedEvent]:
@@ -108,30 +114,35 @@ class DevModeSensor:
                     process=ProcessInfo(pid=next(self._pid_counter), name="policy-fixture",
                                         exe_path="/opt/ai/shadow-agent/run"),
                     activity=Activity(type="launch", severity="medium"),
+                    source="simulated", synthetic=True,
                 ),
                 ProcessActivity(
                     device_id=self.device_id,
                     process=ProcessInfo(pid=next(self._pid_counter), name="policy-fixture",
                                         exe_path="/opt/llm-tools/model-runner"),
                     activity=Activity(type="launch", severity="medium"),
+                    source="simulated", synthetic=True,
                 ),
                 AgentEvent(
                     device_id=self.device_id,
                     agent=AgentInfo(agent_id="did:test:unregistered", name="policy-fixture-agent"),
                     context=AgentContext(tools_called=["read_file"]),
                     activity=AgentActivity(type="inference", risk_level="high"),
+                    source="simulated", synthetic=True,
                 ),
                 FileActivity(
                     device_id=self.device_id,
                     process=ProcessInfo(pid=next(self._pid_counter), name="policy-fixture"),
                     file=FileInfo(path="/etc/shield/policy-test", name="policy-test"),
                     activity=Activity(type="write", severity="high"),
+                    source="simulated", synthetic=True,
                 ),
                 FileActivity(
                     device_id=self.device_id,
                     process=ProcessInfo(pid=next(self._pid_counter), name="policy-fixture"),
                     file=FileInfo(path="/home/test/.ssh/authorized_keys", name="authorized_keys"),
                     activity=Activity(type="write", severity="high"),
+                    source="simulated", synthetic=True,
                 ),
             ]
         if self.policy_scenario == "professional-services":
@@ -141,24 +152,28 @@ class DevModeSensor:
                     agent=AgentInfo(agent_id="did:test:unregistered", name="policy-fixture-agent"),
                     context=AgentContext(tools_called=["read_file"]),
                     activity=AgentActivity(type="inference", risk_level="high"),
+                    source="simulated", synthetic=True,
                 ),
                 AgentEvent(
                     device_id=self.device_id,
                     agent=AgentInfo(agent_id="did:test:unapproved-routing", name="policy-fixture-agent"),
                     context=AgentContext(model_endpoint="https://unapproved.example/model"),
                     activity=AgentActivity(type="inference", risk_level="high"),
+                    source="simulated", synthetic=True,
                 ),
                 AgentEvent(
                     device_id=self.device_id,
                     agent=AgentInfo(agent_id="did:test:client-context", name="policy-fixture-agent"),
                     context=AgentContext(data_sources=["customer_records"]),
                     activity=AgentActivity(type="inference", risk_level="high"),
+                    source="simulated", synthetic=True,
                 ),
                 AgentEvent(
                     device_id=self.device_id,
                     agent=AgentInfo(agent_id="did:test:financial-context", name="policy-fixture-agent"),
                     context=AgentContext(data_sources=["financial_docs"]),
                     activity=AgentActivity(type="inference", risk_level="high"),
+                    source="simulated", synthetic=True,
                 ),
             ]
         if self.policy_scenario == "regulated":
@@ -168,6 +183,7 @@ class DevModeSensor:
                     agent=AgentInfo(agent_id="did:test:unregistered", name="policy-fixture-agent"),
                     context=AgentContext(tools_called=["read_file"]),
                     activity=AgentActivity(type="inference", risk_level="high"),
+                    source="simulated", synthetic=True,
                 ),
                 AgentEvent(
                     device_id=self.device_id,
@@ -180,12 +196,14 @@ class DevModeSensor:
                     agent=AgentInfo(agent_id="did:test:phi-context", name="policy-fixture-agent"),
                     context=AgentContext(data_sources=["patient_record"]),
                     activity=AgentActivity(type="inference", risk_level="high"),
+                    source="simulated", synthetic=True,
                 ),
                 FileActivity(
                     device_id=self.device_id,
                     process=ProcessInfo(pid=next(self._pid_counter), name="policy-fixture"),
                     file=FileInfo(path="/etc/shield/policy-test", name="policy-test"),
                     activity=Activity(type="write", severity="high"),
+                    source="simulated", synthetic=True,
                 ),
             ]
         return []
@@ -214,5 +232,5 @@ class DevModeSensor:
         return [self._next_process_event(), self._next_network_event(), self._next_agent_event()]
 
     def health(self) -> dict:
-        """Always healthy -- synthetic, never claims to observe real attach/loss state."""
-        return {"attached": True, "lost_events": 0, "last_event_at": self._last_event_at}
+        """Synthetic: not attached to any real sensor; loss is unmeasured (None)."""
+        return {"attached": False, "source": "simulated", "synthetic": True, "lost_events": None, "last_event_at": self._last_event_at}

@@ -23,6 +23,7 @@ source_files:
 - [Honesty rules](#honesty-rules)
 - [Known gaps](#known-gaps)
 - [Related pages](#related-pages)
+- [Architecture correction (2026-12-13)](#architecture-correction-2026-12-13)
 
 ## Overview
 
@@ -72,3 +73,10 @@ completed freezes in the window. Unlinked resumes are reported separately and no
 
 - [Action Broker](action-broker.md)
 - [Shield Detection Quality Metrics](shield-detection-quality-metrics.md)
+
+## Architecture correction (2026-12-13)
+
+Tier-3 backends (HTTP/TokenLab) exist and dispatch asynchronously post-containment,
+shadow by default — any "static/planned" rung wording is stale. Completed-freeze
+counts include completed non-resume containment outcomes, and false-freeze linkage
+only sees the latest-5000-outcome window.

@@ -554,19 +554,22 @@ def test_cli_entitlement_fetch_writes_the_file(backend, tmp_path, monkeypatch):
 
 
 def test_a_paired_device_config_pins_the_entitlement_keys(tmp_path, monkeypatch):
-    """`shield pair` builds its own device.json from the poll answer, so the pin must travel there."""
+    """`shield pair` builds its own device.json from the redemption answer, so the pin must travel there."""
     from shield.device_pairing import DevicePairingFlow
 
     _configure(monkeypatch)
     store = ShieldStore(tmp_path / "s.sqlite3")
     flow = DevicePairingFlow(backend_url="http://backend.invalid", shield_home=tmp_path / "home")
+    from shield.backend.pairing_security import hash_redemption_secret
+
     request = store.create_device_pairing_request(
         device_id=flow.device_id, device_name="ws", device_type="physical", agent_did=flow.agent_did,
-        callback_url="")
+        callback_url="", redemption_secret_hash=hash_redemption_secret("device-held-secret"))
     store.approve_device_pairing_request(code=request["code"], tenant_id=TENANT, account_id="op@example.com")
-    status = store.poll_device_pairing_status(request["device_code"])
-    assert status["gate_zone"] == {"entitlement_keys": [BACKEND_KEY]}
-    flow._finalize_pairing(tenant_id=TENANT, device_token=status["device_token"], gate_zone=status["gate_zone"])
+    assert "device_token" not in store.poll_device_pairing_status(request["device_code"])
+    redeemed = store.redeem_device_pairing(device_code=request["device_code"], redemption_secret="device-held-secret")
+    assert redeemed["gate_zone"] == {"entitlement_keys": [BACKEND_KEY]}
+    flow._finalize_pairing(tenant_id=TENANT, device_token=redeemed["device_token"], gate_zone=redeemed["gate_zone"])
     config = load_device_config(tmp_path / "home" / "device.json")
     assert config.gate_zone == {"entitlement_keys": [BACKEND_KEY]}
     # Junk from the backend is dropped, never written into a config the gate would refuse.

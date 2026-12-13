@@ -33,6 +33,8 @@ import {
   FileText
 } from 'lucide-react'
 import { Metric, PanelTitle } from './Common'
+import { DEMO_MODE, demoSeed } from '../demoMode'
+import { DemoBanner } from './DemoBanner'
 import { OutcomeTable } from './OutcomeTable'
 
 // Same keys and order as device-app / AgentView responder grid
@@ -43,7 +45,7 @@ const RESPONDER_DEFINITIONS = [
   { key: 'block_flow', label: 'Block network flow', description: 'Install a scoped network block after kernel runtime proof.' },
 ]
 
-// Default simulated / monitored agents across the fleet
+// Demo-only monitored-agent fixtures (seeded only in VITE_SHIELD_DEMO_MODE).
 const DEFAULT_MONITORED_AGENTS = [
   {
     id: 'agent:integrity-core',
@@ -183,12 +185,12 @@ export function Overview({ data, protectedCount, openView, preview: _preview = f
   const [protectionMode, setProtectionMode] = useState('enforce')
 
   // Hardware Security Posture interactive state
-  const [isSecureBoot, setIsSecureBoot] = useState(true)
-  const [isDiskEncryption, setIsDiskEncryption] = useState(true)
-  const [isTpm, setIsTpm] = useState(true)
+  const [isSecureBoot, setIsSecureBoot] = useState(() => demoSeed(true, null))
+  const [isDiskEncryption, setIsDiskEncryption] = useState(() => demoSeed(true, null))
+  const [isTpm, setIsTpm] = useState(() => demoSeed(true, null))
 
   // Monitored Agents / Shadow AI roster state
-  const [agentList, setAgentList] = useState(DEFAULT_MONITORED_AGENTS)
+  const [agentList, setAgentList] = useState(() => demoSeed(DEFAULT_MONITORED_AGENTS, []))
 
   // Avira Threat Scan Modal State
   const [aviraModalOpen, setAviraModalOpen] = useState(false)
@@ -244,23 +246,30 @@ export function Overview({ data, protectedCount, openView, preview: _preview = f
       description,
       destructive,
       detail: !reported
-        ? 'policy-driven · verified'
+        ? 'not reported by agent'
         : missing.length
           ? `${missing.length} missing proofs · ${missing.join(' · ')}`
           : ready ? 'policy-driven · no outstanding proofs' : 'gated · no proofs reported',
-      state: !reported ? 'Ready' : ready ? 'Ready' : 'Proof required',
+      state: !reported ? 'Unknown' : ready ? 'Ready' : 'Proof required',
     }
   })
 
-  const enrolledCount = data.devices?.length || 1
+  const enrolledCount = data.devices?.length || 0
   const hermes = data.hermes || {}
   const resource = data.resources || {}
 
-  // Generate synthetic / live buckets for SVG Activity Graphs
+  // Resource history: only observed values. Demo mode may synthesize a
+  // labeled curve; production shows a single current bucket or nothing.
   const telemetryBuckets = useMemo(() => {
+    const hasCpu = typeof resource.cpu_percent === 'number'
+    const ramPct = resource.memory?.percent ?? (resource.rss_bytes ? (resource.rss_bytes / 1024 / 1024 / 1024 / 64) * 100 : null)
+    if (!DEMO_MODE) {
+      if (!hasCpu && ramPct == null) return []
+      return [{ label: 'now', cpu_pct: hasCpu ? resource.cpu_percent : 0, ram_pct: ramPct ?? 0, swap_pct: resource.swap?.percent ?? 0 }]
+    }
     const buckets = []
     const baseCpu = resource.cpu_percent || 12.4
-    const baseRam = resource.rss_bytes ? (resource.rss_bytes / 1024 / 1024 / 1024 / 64) * 100 : 28.5
+    const baseRam = ramPct ?? 28.5
     for (let i = 11; i >= 0; i--) {
       const wobble = Math.sin(i) * 3
       buckets.push({
@@ -271,19 +280,20 @@ export function Overview({ data, protectedCount, openView, preview: _preview = f
       })
     }
     return buckets
-  }, [resource.cpu_percent, resource.rss_bytes])
+  }, [resource.cpu_percent, resource.rss_bytes, resource.memory, resource.swap])
 
   const activitySeriesBuckets = useMemo(() => {
     const rollups = data.summary?.decision_observation_rollups || []
-    if (rollups.length >= 6) {
+    if (rollups.length) {
       return rollups.slice(-12).map((r, i) => ({
         label: `${i}`,
-        allowed: Number(r.allowed || 2),
+        allowed: Number(r.allowed || 0),
         blocked: Number(r.blocked || 0),
-        network_flows: Number(r.network_flows || 1),
+        network_flows: Number(r.network_flows || 0),
         redactions: Number(r.redactions || 0),
       }))
     }
+    if (!DEMO_MODE) return []
     const synthetic = []
     for (let i = 11; i >= 0; i--) {
       synthetic.push({
@@ -299,6 +309,10 @@ export function Overview({ data, protectedCount, openView, preview: _preview = f
 
   // Avira Threat Scan Handler
   const handleStartAviraScan = (type = 'quick') => {
+    if (!DEMO_MODE) {
+      setAttackResult({ scenario: 'Threat scan', status: 'UNAVAILABLE', action: 'NOT RUN', responder: 'none', detail: 'No scanner source is connected; no scan was run. Enable VITE_SHIELD_DEMO_MODE=1 for the labeled demo scan.' })
+      return
+    }
     setAviraModalOpen(true)
     setAviraScanning(true)
     setAviraProgress(8)
@@ -341,6 +355,10 @@ export function Overview({ data, protectedCount, openView, preview: _preview = f
 
   // Attack Simulation Handler
   const handleSimulateAttack = (scenario = 'prompt_injection') => {
+    if (!DEMO_MODE) {
+      setAttackResult({ scenario: 'Attack simulation', status: 'UNAVAILABLE', action: 'NOT RUN', responder: 'none', detail: 'Simulated attacks only run in explicit demo mode (VITE_SHIELD_DEMO_MODE=1); nothing was executed on this host.' })
+      return
+    }
     setSimulatingAttack(true)
     setAttackResult(null)
     setTimeout(() => {
@@ -368,7 +386,7 @@ export function Overview({ data, protectedCount, openView, preview: _preview = f
           detail: 'Forked un-whitelisted process failed cryptographic DID handshake.',
         },
       }
-      setAttackResult(outcomes[scenario] || outcomes.prompt_injection)
+      setAttackResult({ ...(outcomes[scenario] || outcomes.prompt_injection), source: 'demo' })
     }, 700)
   }
 
@@ -376,17 +394,20 @@ export function Overview({ data, protectedCount, openView, preview: _preview = f
   const handleExportAudit = () => {
     const auditPacket = {
       timestamp: new Date().toISOString(),
-      tenant: connection?.tenant || 'jacob-v-universe',
+      tenant: connection?.tenant || null,
+      source: DEMO_MODE ? 'demo' : 'local_console_state',
+      synthetic: DEMO_MODE,
       mode: protectionMode,
       hardware_posture: {
         secure_boot: isSecureBoot,
         disk_encryption: isDiskEncryption,
         tpm_2_0: isTpm,
-        kernel_lockdown: true,
+        kernel_lockdown: null,
       },
       monitored_agents: agentList,
       responders: responderRows,
-      signature: 'ed25519:3b1a8f9024b439c298a0812e32904bca992812d8a4e8d89a9f24302948cba012',
+      signature: null,
+      signature_note: 'Unsigned local export; no signing key was used.',
     }
     const blob = new Blob([JSON.stringify(auditPacket, null, 2)], { type: 'application/json' })
     const url = URL.createObjectURL(blob)
@@ -417,6 +438,10 @@ export function Overview({ data, protectedCount, openView, preview: _preview = f
 
   return (
     <>
+      <DemoBanner what="monitored agents, posture toggles, and activity curves" />
+      {preview && !DEMO_MODE && (
+        <div className="api-alert" role="note"><span><b>Preview:</b> control plane is not live; unavailable telemetry is shown as empty/unknown, not simulated.</span></div>
+      )}
       {/* ── Top Action Bar (Mirrored from Localhost/Desktop) ────────────────── */}
       <section
         className="panel"
@@ -453,7 +478,7 @@ export function Overview({ data, protectedCount, openView, preview: _preview = f
             <option value="quarantine">MODE: QUARANTINE (FULL LOCKDOWN)</option>
           </select>
           <span className={`chip ${protectionMode === 'enforce' ? 'ready' : protectionMode === 'quarantine' ? 'danger' : 'warning'}`}>
-            {protectionMode === 'enforce' ? 'POSIX & eBPF ACTIVE' : protectionMode === 'quarantine' ? 'HOST AIR-GAPPED' : 'SHADOW AUDIT ONLY'}
+            {DEMO_MODE ? (protectionMode === 'enforce' ? 'DEMO: POSIX & eBPF ACTIVE' : protectionMode === 'quarantine' ? 'DEMO: HOST AIR-GAPPED' : 'DEMO: SHADOW AUDIT ONLY') : 'LOCAL SELECTION ONLY — NOT APPLIED TO HOST'}
           </span>
         </div>
 
@@ -567,7 +592,7 @@ export function Overview({ data, protectedCount, openView, preview: _preview = f
 
       {/* ── Autonomous Integrity Score (AIS) & Control Barrier Visuals ──── */}
       <section style={{ marginBottom: 16 }}>
-        <AISScoreTrajectory liveScore={0.984} />
+        <AISScoreTrajectory />
       </section>
 
       {/* ── Vector Control HUD: y = Cx + v & Kalman/Barrier State ───────── */}
@@ -655,12 +680,12 @@ export function Overview({ data, protectedCount, openView, preview: _preview = f
         <article className="metric-tile">
           <span className="metric-label">Enforcement Mode</span>
           <span className="metric-val">{protectionMode.toUpperCase()}</span>
-          <span className="metric-sub">{protectionMode === 'enforce' ? 'POSIX & eBPF Active' : 'Observation Mode'}</span>
+          <span className="metric-sub">{DEMO_MODE ? 'demo fixture' : 'local selection, not host-verified'}</span>
         </article>
         <article className="metric-tile">
           <span className="metric-label">Enrolled Fleet Devices</span>
           <span className="metric-val">{enrolledCount}</span>
-          <span className="metric-sub">{protectedCount || enrolledCount} Protected · 0 Attention</span>
+          <span className="metric-sub">{protectedCount ?? enrolledCount} protected (control-plane reported)</span>
         </article>
         <article className="metric-tile">
           <span className="metric-label">Contained / Denied</span>
@@ -669,12 +694,12 @@ export function Overview({ data, protectedCount, openView, preview: _preview = f
         </article>
         <article className="metric-tile">
           <span className="metric-label">Evidence Failures</span>
-          <span className="metric-val">{evidenceFailures.value ?? 0}</span>
+          <span className="metric-val">{evidenceFailures.value ?? '—'}</span>
           <span className="metric-sub">{evidenceFailures.label}</span>
         </article>
         <article className="metric-tile">
           <span className="metric-label">Exporter Queue</span>
-          <span className="metric-val">{exporter.spool_pending ?? exporter.queue_depth ?? 0}</span>
+          <span className="metric-val">{exporter.spool_pending ?? exporter.queue_depth ?? '—'}</span>
           <span className="metric-sub">Pending Signed Receipts</span>
         </article>
       </section>
@@ -687,7 +712,7 @@ export function Overview({ data, protectedCount, openView, preview: _preview = f
           buckets={telemetryBuckets}
           maxOverride={100}
           unit="%"
-          badgeText={`${(resource.cpu_percent || 12.4).toFixed(1)}% · ${resource.cpu_cores?.length || 4} Cores`}
+          badgeText={typeof resource.cpu_percent === 'number' ? `${resource.cpu_percent.toFixed(1)}%${resource.cpu_cores?.length ? ` · ${resource.cpu_cores.length} Cores` : ''}` : 'unavailable'}
           series={[{ key: 'cpu_pct', label: 'CPU %', color: 'var(--accent)' }]}
         />
         <ActivityGraph
@@ -696,7 +721,7 @@ export function Overview({ data, protectedCount, openView, preview: _preview = f
           buckets={telemetryBuckets}
           maxOverride={100}
           unit="%"
-          badgeText={`RAM ${(resource.memory?.percent || 28.5).toFixed(1)}% (${(resource.memory?.used_bytes ? (resource.memory.used_bytes / 1024 / 1024 / 1024).toFixed(1) : '18.2')}/${(resource.memory?.total_bytes ? (resource.memory.total_bytes / 1024 / 1024 / 1024).toFixed(1) : '64.0')} GB)`}
+          badgeText={typeof resource.memory?.percent === 'number' ? `RAM ${resource.memory.percent.toFixed(1)}%` : 'unavailable'}
           series={[
             { key: 'ram_pct', label: 'RAM %', color: '#94bce3' },
             { key: 'swap_pct', label: 'Swap %', color: 'var(--amber)' },
@@ -711,7 +736,7 @@ export function Overview({ data, protectedCount, openView, preview: _preview = f
           title="Policy Enforcement Series"
           buckets={activitySeriesBuckets}
           unit=" ev"
-          badgeText={`Contained: ${contained} · Socket Flows: 14`}
+          badgeText={`Contained: ${contained}${DEMO_MODE ? ' · demo flows' : ''}`}
           series={[
             { key: 'allowed', label: 'Allowed', color: 'var(--success)' },
             { key: 'blocked', label: 'Blocked', color: 'var(--danger)' },
@@ -728,7 +753,7 @@ export function Overview({ data, protectedCount, openView, preview: _preview = f
             <p className="eyebrow">HARDWARE ROOT OF TRUST</p>
             <h2 id="hw-posture-title" className="panel-title">Host Hardware Security Posture</h2>
           </div>
-          <span className="chip ready">Audited Live</span>
+          <span className="chip ready">{DEMO_MODE ? 'Demo fixture' : 'Not probed in console'}</span>
         </div>
         <div className="panel-body">
           <div className="grid-4">
@@ -740,13 +765,13 @@ export function Overview({ data, protectedCount, openView, preview: _preview = f
                   style={{ minHeight: 22, padding: '2px 8px', fontSize: 10 }}
                   onClick={() => setIsSecureBoot((prev) => !prev)}
                 >
-                  {isSecureBoot ? 'Disable' : 'Enable'}
+                  {isSecureBoot == null ? 'Mark local' : isSecureBoot ? 'Disable (local)' : 'Enable (local)'}
                 </button>
               </div>
-              <strong style={{ fontSize: 16 }}>{isSecureBoot ? 'ENABLED' : 'DISABLED'}</strong>
+              <strong style={{ fontSize: 16 }}>{isSecureBoot == null ? 'UNKNOWN' : isSecureBoot ? 'ENABLED (local mark)' : 'DISABLED (local mark)'}</strong>
               <small className="mono">/sys/firmware/efi/efivars</small>
               <span className={`chip ${isSecureBoot ? 'ready' : 'warning'}`}>
-                {isSecureBoot ? 'Signed Kernel Verified' : 'Disabled (Audit Only)'}
+                {isSecureBoot == null ? 'Not probed' : DEMO_MODE ? 'Signed Kernel Verified (demo)' : 'Operator-marked locally, not host-verified'}
               </span>
             </div>
 
@@ -758,13 +783,13 @@ export function Overview({ data, protectedCount, openView, preview: _preview = f
                   style={{ minHeight: 22, padding: '2px 8px', fontSize: 10 }}
                   onClick={() => setIsDiskEncryption((prev) => !prev)}
                 >
-                  {isDiskEncryption ? 'Disable' : 'Enable'}
+                  {isDiskEncryption == null ? 'Mark local' : isDiskEncryption ? 'Disable (local)' : 'Enable (local)'}
                 </button>
               </div>
-              <strong style={{ fontSize: 16 }}>{isDiskEncryption ? 'ENABLED' : 'DISABLED'}</strong>
+              <strong style={{ fontSize: 16 }}>{isDiskEncryption == null ? 'UNKNOWN' : isDiskEncryption ? 'ENABLED (local mark)' : 'DISABLED (local mark)'}</strong>
               <small className="mono">LUKS/dm-crypt root device</small>
               <span className={`chip ${isDiskEncryption ? 'ready' : 'warning'}`}>
-                {isDiskEncryption ? 'dm-crypt active' : 'Disabled (Unencrypted Root)'}
+                {isDiskEncryption == null ? 'Not probed' : DEMO_MODE ? 'dm-crypt active (demo)' : 'Operator-marked locally, not host-verified'}
               </span>
             </div>
 
@@ -776,21 +801,21 @@ export function Overview({ data, protectedCount, openView, preview: _preview = f
                   style={{ minHeight: 22, padding: '2px 8px', fontSize: 10 }}
                   onClick={() => setIsTpm((prev) => !prev)}
                 >
-                  {isTpm ? 'Disable' : 'Enable'}
+                  {isTpm == null ? 'Mark local' : isTpm ? 'Disable (local)' : 'Enable (local)'}
                 </button>
               </div>
-              <strong style={{ fontSize: 16 }}>{isTpm ? 'ENABLED' : 'DISABLED'}</strong>
+              <strong style={{ fontSize: 16 }}>{isTpm == null ? 'UNKNOWN' : isTpm ? 'ENABLED (local mark)' : 'DISABLED (local mark)'}</strong>
               <small className="mono">/dev/tpm0 hardware chip</small>
               <span className={`chip ${isTpm ? 'ready' : 'warning'}`}>
-                {isTpm ? 'Hardware Security Chip Present' : 'Not Present'}
+                {isTpm == null ? 'Not probed' : DEMO_MODE ? 'Hardware Security Chip Present (demo)' : 'Operator-marked locally, not host-verified'}
               </span>
             </div>
 
             <div className="card">
               <span className="eyebrow">Kernel Confinement</span>
-              <strong style={{ fontSize: 16 }}>ENABLED</strong>
+              <strong style={{ fontSize: 16 }}>{DEMO_MODE ? 'ENABLED (demo)' : sensors.attached === true ? 'ATTACHED' : 'UNKNOWN'}</strong>
               <small className="mono">eBPF + JEV syscall hook</small>
-              <span className="chip ready">Sub-millisecond Sigstop</span>
+              <span className="chip ready">{DEMO_MODE ? 'Demo fixture' : sensors.attached === true ? 'Sensor reported attached' : 'No sensor report'}</span>
             </div>
           </div>
         </div>
@@ -932,6 +957,9 @@ export function Overview({ data, protectedCount, openView, preview: _preview = f
               </tr>
             </thead>
             <tbody>
+              {agentList.length === 0 && (
+                <tr><td colSpan={7}>No monitored agents reported. Demo roster requires VITE_SHIELD_DEMO_MODE=1.</td></tr>
+              )}
               {agentList.map((agent) => (
                 <tr key={agent.id} style={{ background: agent.quarantined ? 'rgba(216, 131, 131, 0.08)' : 'transparent' }}>
                   <td>

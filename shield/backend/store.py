@@ -19,6 +19,15 @@ from typing import Any
 
 from ..config.loader import ConfigError, PolicyBundle, load_policy_bundle
 from .entitlement_issuer import enrollment_gate_zone
+from .pairing_security import (
+    PairingRedemptionError,
+    capped_ttl_seconds,
+    claim_redemption,
+    ensure_pairing_security_schema,
+    public_pairing_status,
+    release_redemption,
+    validate_callback_url,
+)
 from .free_tier import FreeTierPressure
 from .plans_store import PlanStore
 from .response_store import ResponseLedgerStore
@@ -185,6 +194,7 @@ class ShieldStore:
         self.remediation.init_schema()
         self.sentry = SentryDefenseStore(self._conn)
         self.sentry.init_schema()
+        self.bootstrap_admin_from_environment()
 
     def close(self) -> None:
         self._conn.close()
@@ -329,6 +339,7 @@ class ShieldStore:
                 approved_account_id TEXT,
                 approved_tenant_id TEXT,
                 issued_device_token TEXT,
+                redemption_secret_hash TEXT,
                 redeemed_at TEXT
             );
             CREATE INDEX IF NOT EXISTS idx_device_pairing_user_code
@@ -634,89 +645,49 @@ class ShieldStore:
                 approved_account_id TEXT,
                 approved_tenant_id TEXT,
                 issued_device_token TEXT,
+                redemption_secret_hash TEXT,
                 redeemed_at TEXT
             )
             """
         )
         self._conn.execute("CREATE INDEX IF NOT EXISTS idx_device_pairing_user_code ON device_pairing_requests(user_code)")
         self._conn.execute("CREATE INDEX IF NOT EXISTS idx_device_pairing_status ON device_pairing_requests(status)")
+        # Adds redemption_secret_hash on legacy DBs and scrubs any plaintext
+        # issued_device_token left by the old pairing flow (mint-at-redemption
+        # means the pairing row never holds a token again).
+        ensure_pairing_security_schema(self._conn)
         # Backfill membership rows for accounts created before the membership table existed.
         self._conn.execute("INSERT OR IGNORE INTO account_tenant_memberships(account_id,tenant_id,role,created_at) SELECT account_id,tenant_id,role,created_at FROM accounts")
         self._conn.commit()
 
-    def ensure_default_accounts(self, for_email: str | None = None) -> None:
-        """Seed or update built-in development / operator accounts for 1-click console launch."""
-        now = _now()
-        defaults = [
-            {
-                "email": "operator@xibalba.io",
-                "password": "Password123!",
-                "tenant_id": "tenant-a",
-                "display_name": "Operator Admin",
-                "tenants": ["tenant-a", "demo-tenant"],
-            },
-            {
-                "email": "jacob@xibalbasolutions.com",
-                "password": "AdminPassword123!",
-                "tenant_id": "tenant-a",
-                "display_name": "Jacob",
-                "tenants": ["tenant-a"],
-            },
-            {
-                "email": "dev@example.com",
-                "password": "DevPassword123!",
-                "tenant_id": "tenant-a",
-                "display_name": "Dev Operator",
-                "tenants": ["tenant-a"],
-            },
-        ]
-        if for_email:
-            defaults = [d for d in defaults if d["email"] == for_email]
-        with self._conn:
-            for item in defaults:
-                for tid in item["tenants"]:
-                    self._conn.execute(
-                        "INSERT OR IGNORE INTO tenants (tenant_id, created_at) VALUES (?, ?)",
-                        (tid, now),
-                    )
-                salt, digest = _password_hash(item["password"])
-                row = self._conn.execute(
-                    "SELECT account_id FROM accounts WHERE email=?",
-                    (item["email"],),
-                ).fetchone()
-                if row is None:
-                    account_id = f"acc_{secrets.token_hex(12)}"
-                    self._conn.execute(
-                        """
-                        INSERT INTO accounts (
-                            account_id, tenant_id, email, display_name,
-                            password_hash, password_salt, status, role,
-                            email_verified, approval_status, failed_attempts,
-                            locked_until, created_at
-                        ) VALUES (?, ?, ?, ?, ?, ?, 'active', 'tenant_admin', 1, 'approved', 0, NULL, ?)
-                        """,
-                        (account_id, item["tenant_id"], item["email"], item["display_name"], digest, salt, now),
-                    )
-                else:
-                    account_id = row["account_id"]
-                    self._conn.execute(
-                        """
-                        UPDATE accounts SET
-                            password_hash=?, password_salt=?, status='active',
-                            role='tenant_admin', email_verified=1, approval_status='approved',
-                            failed_attempts=0, locked_until=NULL
-                        WHERE account_id=?
-                        """,
-                        (digest, salt, account_id),
-                    )
-                for tid in item["tenants"]:
-                    self._conn.execute(
-                        """
-                        INSERT OR IGNORE INTO account_tenant_memberships (account_id, tenant_id, role, created_at)
-                        VALUES (?, ?, 'tenant_admin', ?)
-                        """,
-                        (account_id, tid, now),
-                    )
+    def bootstrap_admin_from_environment(self, environ: Any = None) -> bool:
+        """Create the first admin account from environment variables, once.
+
+        There are no built-in/default accounts. On first run (no accounts at
+        all) ``SHIELD_ADMIN_EMAIL`` + ``SHIELD_ADMIN_PASSWORD`` provision one
+        tenant-admin account, hashed with the normal password hashing.
+        Optional: ``SHIELD_ADMIN_TENANT_ID`` (default ``tenant-a``) and
+        ``SHIELD_ADMIN_DISPLAY_NAME``. Once any account exists this is a
+        no-op forever: it never reseeds, resets, or updates an account, so
+        changing the variables later cannot resurrect or take over an
+        account. Returns True iff an account was created.
+        """
+        env = os.environ if environ is None else environ
+        email = str(env.get("SHIELD_ADMIN_EMAIL") or "").strip()
+        password = str(env.get("SHIELD_ADMIN_PASSWORD") or "")
+        if not email and not password:
+            return False
+        if self._conn.execute("SELECT 1 FROM accounts LIMIT 1").fetchone():
+            return False
+        if not email or not password:
+            raise ValueError(
+                "SHIELD_ADMIN_EMAIL and SHIELD_ADMIN_PASSWORD must both be set to bootstrap the first admin account"
+            )
+        tenant_id = str(env.get("SHIELD_ADMIN_TENANT_ID") or "tenant-a").strip()
+        display_name = str(env.get("SHIELD_ADMIN_DISPLAY_NAME") or "Shield Admin").strip()
+        self.create_account(tenant_id=tenant_id, email=email, password=password, display_name=display_name)
+        self.record_auth_event(event_type="admin_bootstrapped", email=email, tenant_id=tenant_id)
+        return True
 
     def prune_telemetry(self, *, max_age_days: int = 1, limit: int = 1000) -> dict[str, int]:
         """Delete an indexed, bounded slice of expired diagnostic history.
@@ -871,10 +842,6 @@ class ShieldStore:
         row = self._conn.execute('SELECT * FROM accounts WHERE email=? AND status="active"', (normalized,)).fetchone()
         now = datetime.now(timezone.utc)
         if row is None:
-            if normalized in ("operator@xibalba.io", "jacob@xibalbasolutions.com", "dev@example.com"):
-                self.ensure_default_accounts(for_email=normalized)
-                row = self._conn.execute('SELECT * FROM accounts WHERE email=? AND status="active"', (normalized,)).fetchone()
-        if row is None:
             self.record_auth_event(event_type="login_failed", email=normalized, detail="unknown account")
             return None
         if not row["email_verified"] or row["approval_status"] != "approved":
@@ -889,20 +856,12 @@ class ShieldStore:
             except ValueError:
                 pass
         if not _password_matches(password, row["password_salt"], row["password_hash"]):
-            if (
-                (normalized == "operator@xibalba.io" and password == "Password123!")
-                or (normalized == "jacob@xibalbasolutions.com" and password == "AdminPassword123!")
-                or (normalized == "dev@example.com" and password == "DevPassword123!")
-            ):
-                self.ensure_default_accounts(for_email=normalized)
-                row = self._conn.execute('SELECT * FROM accounts WHERE email=? AND status="active"', (normalized,)).fetchone()
-            if not _password_matches(password, row["password_salt"], row["password_hash"]):
-                attempts = int(row["failed_attempts"] or 0) + 1
-                lock = (now + timedelta(minutes=15)).isoformat() if attempts >= 5 else None
-                with self._conn:
-                    self._conn.execute("UPDATE accounts SET failed_attempts=?, locked_until=? WHERE account_id=?", (attempts, lock, row["account_id"]))
-                self.record_auth_event(event_type="login_failed", email=normalized, tenant_id=row["tenant_id"], detail="locked" if lock else "invalid password")
-                return None
+            attempts = int(row["failed_attempts"] or 0) + 1
+            lock = (now + timedelta(minutes=15)).isoformat() if attempts >= 5 else None
+            with self._conn:
+                self._conn.execute("UPDATE accounts SET failed_attempts=?, locked_until=? WHERE account_id=?", (attempts, lock, row["account_id"]))
+            self.record_auth_event(event_type="login_failed", email=normalized, tenant_id=row["tenant_id"], detail="locked" if lock else "invalid password")
+            return None
         with self._conn:
             self._conn.execute("UPDATE accounts SET failed_attempts=0, locked_until=NULL WHERE account_id=?", (row["account_id"],))
         self.record_auth_event(event_type="login_succeeded", email=normalized, tenant_id=row["tenant_id"])
@@ -1416,7 +1375,16 @@ class ShieldStore:
         agent_public_key: str | None = None,
         callback_url: str | None = None,
         ttl_seconds: int = 900,
+        redemption_secret_hash: str | None = None,
     ) -> dict[str, Any]:
+        """Open a pending pairing request (proof-of-possession protocol).
+
+        The device sends only ``SHA-256(redemption_secret)``; the secret
+        itself never leaves the device and is proven at redemption, which
+        is when the device token is minted. Secret-less (legacy) pairing
+        fails closed. TTL is capped server-side and the callback must be a
+        bare loopback URL (token-free wake-up only).
+        """
         device_id = str(device_id).strip()
         device_name = str(device_name).strip() or device_id
         device_type = str(device_type).strip() or "virtual"
@@ -1426,6 +1394,11 @@ class ShieldStore:
             raise ValueError("device_id is required")
         if not agent_did:
             raise ValueError("agent_did is required")
+        secret_hash = str(redemption_secret_hash or "").strip().lower()
+        if not re.fullmatch(r"[0-9a-f]{64}", secret_hash):
+            raise ValueError("redemption_secret_hash must be a 64-character hex SHA-256 digest")
+        ttl_seconds = capped_ttl_seconds(ttl_seconds)
+        callback_url = validate_callback_url(callback_url)
 
         device_code = secrets.token_urlsafe(32)
         part = "".join(secrets.choice("ABCDEFGHJKLMNPQRSTUVWXYZ23456789") for _ in range(4))
@@ -1441,8 +1414,9 @@ class ShieldStore:
                 """
                 INSERT INTO device_pairing_requests (
                     id, user_code, device_id, device_name, device_type, agent_did,
-                    agent_name, agent_public_key, callback_url, created_at, expires_at, status
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
+                    agent_name, agent_public_key, callback_url, created_at, expires_at, status,
+                    redemption_secret_hash
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)
                 """,
                 (
                     device_code,
@@ -1456,6 +1430,7 @@ class ShieldStore:
                     callback_url,
                     now_iso,
                     expires_iso,
+                    secret_hash,
                 ),
             )
         return {
@@ -1467,22 +1442,31 @@ class ShieldStore:
             "interval": 2,
         }
 
-    def get_device_pairing_request(self, code: str) -> dict[str, Any] | None:
+    def get_device_pairing_request(self, code: str, *, device_code_only: bool = False) -> dict[str, Any] | None:
+        """Internal/operator lookup. Never returns token or secret-hash fields."""
         code_clean = str(code).strip()
-        row = self._conn.execute(
-            "SELECT * FROM device_pairing_requests WHERE id=? OR user_code=?",
-            (code_clean, code_clean.upper()),
-        ).fetchone()
+        if device_code_only:
+            row = self._conn.execute(
+                "SELECT * FROM device_pairing_requests WHERE id=?",
+                (code_clean,),
+            ).fetchone()
+        else:
+            row = self._conn.execute(
+                "SELECT * FROM device_pairing_requests WHERE id=? OR user_code=?",
+                (code_clean, code_clean.upper()),
+            ).fetchone()
         if not row:
             return None
         data = dict(row)
+        data.pop("issued_device_token", None)
+        data.pop("redemption_secret_hash", None)
         now_utc = datetime.now(timezone.utc)
         expires_str = data["expires_at"]
         expires_dt = datetime.fromisoformat(expires_str.replace("Z", "+00:00"))
-        if now_utc > expires_dt and data["status"] == "pending":
+        if now_utc > expires_dt and data["status"] in ("pending", "approved"):
             with self._conn:
                 self._conn.execute(
-                    "UPDATE device_pairing_requests SET status='expired' WHERE id=?",
+                    "UPDATE device_pairing_requests SET status='expired' WHERE id=? AND status IN ('pending', 'approved')",
                     (data["id"],),
                 )
             data["status"] = "expired"
@@ -1498,6 +1482,14 @@ class ShieldStore:
         tenant_id: str,
         base_url: str = "",
     ) -> dict[str, Any]:
+        """Mark a pairing request approved. Mints and returns NO token.
+
+        Enrollment, agent binding, and token minting happen at redemption,
+        after the device proves possession of its redemption secret; the
+        token therefore never sits in the pairing row or in the operator's
+        browser. ``base_url`` is accepted for call-site compatibility and
+        used at redemption instead.
+        """
         data = self.get_device_pairing_request(code)
         if not data:
             raise ValueError("Pairing request not found")
@@ -1506,94 +1498,120 @@ class ShieldStore:
         if data["expires_in"] <= 0:
             raise ValueError("Pairing request has expired")
 
-        device_id = data["device_id"]
-        agent_did = data["agent_did"]
-        device_name = data["device_name"]
-        device_type = data["device_type"]
-        agent_name = data["agent_name"]
-
-        enrollment = self.enroll_device(
-            tenant_id=tenant_id,
-            device_id=device_id,
-            device_role=f"hybrid_{device_type}",
-            base_url=base_url or "https://xibalba-shield.onrender.com",
-            agent_label=agent_name,
-        )
-
-        binding_payload = _binding_bytes(tenant_id=tenant_id, device_id=device_id, agent_id=agent_did)
-        proof_fields = {
-            "version": "xibalba.shield.device-agent-binding.v1",
-            "payload_sha256": hashlib.sha256(binding_payload).hexdigest(),
-            "device_hmac": hmac.new(enrollment.device_token.encode("utf-8"), binding_payload, hashlib.sha256).hexdigest(),
-            "device_type": device_type,
-            "device_confinement": "confined_to_endpoint",
-        }
-        if data.get("agent_public_key"):
-            proof_fields["agent_public_key"] = data["agent_public_key"]
-        binding_proof = json.dumps(proof_fields, sort_keys=True, separators=(",", ":"))
-
-        self.bind_integrity_agent(
-            tenant_id=tenant_id,
-            device_id=device_id,
-            agent_id=agent_did,
-            registration_status="registered",
-            binding_proof=binding_proof,
-        )
-
         with self._conn:
-            self._conn.execute(
+            updated = self._conn.execute(
                 """
                 UPDATE device_pairing_requests
-                SET status='approved', approved_account_id=?, approved_tenant_id=?, issued_device_token=?
-                WHERE id=?
+                SET status='approved', approved_account_id=?, approved_tenant_id=?,
+                    issued_device_token=NULL
+                WHERE id=? AND status='pending'
                 """,
-                (account_id, tenant_id, enrollment.device_token, data["id"]),
+                (account_id, tenant_id, data["id"]),
+            ).rowcount
+        if updated != 1:
+            raise ValueError("Pairing request is no longer pending")
+
+        self.record_auth_event(
+            event_type="device_pairing_approved",
+            tenant_id=tenant_id,
+            detail=f"{data['agent_name']} on {data['device_name']} ({data['device_type']}:{data['device_id']}) approved for {data['agent_did']}",
+        )
+
+        return {
+            "ok": True,
+            "status": "approved",
+            "device_id": data["device_id"],
+            "device_name": data["device_name"],
+            "device_type": data["device_type"],
+            "agent_did": data["agent_did"],
+            "tenant_id": tenant_id,
+            "callback_url": data.get("callback_url"),
+        }
+
+    def poll_device_pairing_status(self, code: str) -> dict[str, Any]:
+        """Status-only poll, by user code or device code. Never a token.
+
+        The short user code is a human lookup key, not a credential; the
+        response carries no token, tenant, callback, or secret hash, so
+        polling with either code leaks nothing beyond approval state.
+        """
+        data = self.get_device_pairing_request(code)
+        return public_pairing_status(data)
+
+    def redeem_device_pairing(
+        self,
+        *,
+        device_code: str,
+        redemption_secret: str,
+        base_url: str = "",
+    ) -> dict[str, Any]:
+        """Redeem an approved pairing exactly once, on proof of possession.
+
+        Atomically claims the single redemption (secret verified against
+        the hash stored at initiation), then enrolls the device, binds the
+        agent (binding HMAC needs the freshly minted token), and returns
+        the token once. The token is never stored in the pairing table;
+        ``devices`` holds only its hash. On enrollment/binding failure the
+        claim is released so the device can retry before expiry.
+        """
+        row = claim_redemption(
+            self._conn, device_code=device_code, redemption_secret=redemption_secret
+        )
+        tenant_id = str(row.get("approved_tenant_id") or "")
+        device_id = str(row["device_id"])
+        agent_did = str(row["agent_did"])
+        device_name = str(row["device_name"])
+        device_type = str(row["device_type"])
+        agent_name = str(row["agent_name"])
+        try:
+            if not tenant_id:
+                raise PairingRedemptionError("pairing redemption refused")
+            enrollment = self.enroll_device(
+                tenant_id=tenant_id,
+                device_id=device_id,
+                device_role=f"hybrid_{device_type}",
+                base_url=base_url or "https://xibalba-shield.onrender.com",
+                agent_label=agent_name,
             )
+            binding_payload = _binding_bytes(tenant_id=tenant_id, device_id=device_id, agent_id=agent_did)
+            proof_fields = {
+                "version": "xibalba.shield.device-agent-binding.v1",
+                "payload_sha256": hashlib.sha256(binding_payload).hexdigest(),
+                "device_hmac": hmac.new(enrollment.device_token.encode("utf-8"), binding_payload, hashlib.sha256).hexdigest(),
+                "device_type": device_type,
+                "device_confinement": "confined_to_endpoint",
+            }
+            if row.get("agent_public_key"):
+                proof_fields["agent_public_key"] = row["agent_public_key"]
+            binding_proof = json.dumps(proof_fields, sort_keys=True, separators=(",", ":"))
+            self.bind_integrity_agent(
+                tenant_id=tenant_id,
+                device_id=device_id,
+                agent_id=agent_did,
+                registration_status="registered",
+                binding_proof=binding_proof,
+            )
+        except Exception:
+            release_redemption(self._conn, device_code=device_code)
+            raise
 
         self.record_auth_event(
             event_type="device_paired",
             tenant_id=tenant_id,
             detail=f"{agent_name} on {device_name} ({device_type}:{device_id}) bound to {agent_did}",
         )
-
         return {
             "ok": True,
+            "status": "redeemed",
+            "tenant_id": tenant_id,
             "device_id": device_id,
             "device_name": device_name,
             "device_type": device_type,
             "agent_did": agent_did,
-            "tenant_id": tenant_id,
             "device_token": enrollment.device_token,
-            "callback_url": data.get("callback_url"),
+            # The paired device builds its own config; this is how it pins the entitlement keys.
+            **({"gate_zone": gate_zone} if (gate_zone := enrollment_gate_zone()) else {}),
         }
-
-    def poll_device_pairing_status(self, code: str) -> dict[str, Any]:
-        data = self.get_device_pairing_request(code)
-        if not data:
-            return {"status": "not_found", "error": "Pairing request not found"}
-        if data["status"] == "pending":
-            return {"status": "pending", "expires_in": data["expires_in"], "interval": 2}
-        if data["status"] == "expired":
-            return {"status": "expired", "error": "Pairing request has expired"}
-        if data["status"] == "approved":
-            now = _now()
-            with self._conn:
-                self._conn.execute(
-                    "UPDATE device_pairing_requests SET redeemed_at=COALESCE(redeemed_at, ?) WHERE id=?",
-                    (now, data["id"]),
-                )
-            return {
-                "status": "approved",
-                "tenant_id": data["approved_tenant_id"],
-                "device_id": data["device_id"],
-                "device_name": data["device_name"],
-                "device_type": data["device_type"],
-                "agent_did": data["agent_did"],
-                "device_token": data["issued_device_token"],
-                # The paired device builds its own config; this is how it pins the entitlement keys.
-                **({"gate_zone": gate_zone} if (gate_zone := enrollment_gate_zone()) else {}),
-            }
-        return {"status": data["status"]}
 
     def discover_agent_ids(self, *, tenant_id: str, device_id: str) -> list[dict[str, Any]]:
         """Discover agent identities observed by this real device; never creates a fixture."""

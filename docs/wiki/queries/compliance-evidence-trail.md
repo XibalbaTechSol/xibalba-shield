@@ -20,6 +20,7 @@ source_files:
 - [What's still open](#what-s-still-open)
 - [The other half of this story lives in super-cortex](#the-other-half-of-this-story-lives-in-super-cortex)
 - [Related pages](#related-pages)
+- [Architecture correction (2026-12-13)](#architecture-correction-2026-12-13)
 
 ## Open question
 
@@ -36,7 +37,7 @@ resolved.
 1. **Local JSONL decision log.** [Event Log](../entities/event-log.md) appends every finished
    `PolicyDecision` — including its `ExportStatus` — to a plain JSONL file. Optionally, each row
    carries a `sha256`-chained, HMAC-signed `_integrity` block (`shield --log-integrity-key ...`),
-   verifiable with `shield verify-log`. This detects edits, truncation-continuity breaks, and
+   verifiable with `shield verify-log`. This detects edits, but not tail truncation, and
    verification against the wrong key.
 2. **Signed BCC commitment path.** When [Integrity Exporter](../concepts/integrity-exporter.md)
    is configured and `bcc_middleware` submission succeeds, each `contain`/`deny`/`escalate`
@@ -84,3 +85,11 @@ for a review, after Shield has produced it.
 - [Integrity Exporter](../concepts/integrity-exporter.md) — the signed, externally-verifiable half
 - [Policy Engine](../concepts/policy-engine.md) — the open provenance gap named above
 - [Enforcement Pipeline](../architecture/enforcement-pipeline.md) — where this evidence is produced
+
+## Architecture correction (2026-12-13)
+
+Exporter failures are now spooled durably and replayed with health reporting, so
+"fails silently" is weaker than earlier wording. Sentry adds OCSF Class 6003 events
+and Proof-of-Justification tickets as evidence surfaces ([Sentry](../concepts/sentry.md));
+SIEM export supports generic/elastic/splunk field profiles over JSONL/webhook, still
+with no proprietary SIEM destination or vendor transport.

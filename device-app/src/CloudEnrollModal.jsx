@@ -61,16 +61,17 @@ export function CloudEnrollModal({ isOpen, onClose, bridge, onEnrolled }) {
             <div className="enroll-success-box">
               <div className="flex items-center gap-2 text-emerald">
                 <CheckCircle2 size={20} />
-                <strong className="mono">CRYPTOGRAPHIC BINDING ESTABLISHED</strong>
+                <strong className="mono">{result.enrolled ? (result.source === 'demo' ? 'DEMO ENROLLMENT (SIMULATED)' : 'ENROLLMENT ESTABLISHED') : 'ENROLLMENT PENDING VERIFICATION'}</strong>
               </div>
               <p className="modal-sub">
-                Edge Cockpit successfully bound to tenant <strong>{result.tenant_id || 'active-tenant'}</strong>.
-                Outbound A2A device-dials-out long-poll channel is verified and active.
+                {result.enrolled
+                  ? <>Edge Cockpit bound to tenant <strong>{result.tenant_id || 'unknown'}</strong>{result.source === 'demo' ? ' (demo simulation; no gateway was contacted)' : ''}.</>
+                  : <>Enrollment claims for tenant <strong>{result.tenant_id || 'unknown'}</strong> were recorded locally only. No cloud gateway was contacted and no binding is verified yet.</>}
               </p>
               <div className="meta-card mono" style={{ marginTop: 12 }}>
                 <div><span className="text-muted">Tenant ID:</span> <strong>{result.tenant_id}</strong></div>
-                <div><span className="text-muted">Transport:</span> <code>device-dials-out (/api/a2a/inbox)</code></div>
-                <div><span className="text-muted">Signed Suite:</span> <code>Ed25519 + hybrid-ed25519-ml-dsa-65</code></div>
+                <div><span className="text-muted">Status:</span> <code>{result.status || 'unknown'} (source: {result.source || 'unknown'})</code></div>
+                <div><span className="text-muted">Gateway:</span> <code>{result.gateway_url || 'not reported'}</code></div>
               </div>
               <div className="modal-actions" style={{ marginTop: 16 }}>
                 <button

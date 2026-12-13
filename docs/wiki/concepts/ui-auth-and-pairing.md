@@ -1,74 +1,81 @@
-# UI Authentication, OAuth SSO, and Device Pairing
-
-> **Scope:** Web Console & Tauri Desktop UI  
-> **Status:** Active / Production  
-> **Last Updated:** 2026-11-21  
-
 ---
+title: UI Authentication & Device Pairing
+created: 2026-12-13
+updated: 2026-12-13
+type: concept
+tags: [infrastructure, compliance]
+confidence: high
+source_files:
+  - shield/backend/api.py
+  - shield/backend/store.py
+  - shield/backend/auth0_auth.py
+  - shield/backend/supabase_auth.py
+  - shield/backend/oidc.py
+  - shield/device_pairing.py
+  - shield/device_assertion.py
+---
+
+# UI Authentication & Device Pairing
+
+> **Architecture correction (2026-12-13):** this page previously described a single
+> Auth0 flow, a fixed callback, and "RFC 8628 zero-trust pairing." The code implements
+> several converging auth paths and a custom pairing flow with known limitations, stated
+> below. Do not treat this subsystem as production-hardened.
 
 ## Table of contents
 
-- [1. Overview](#1-overview)
-- [2. Auth0 OIDC Integration Architecture](#2-auth0-oidc-integration-architecture)
-  - [Configuration Parameters](#configuration-parameters)
-- [3. UI Layout & Accessibility Standard](#3-ui-layout-accessibility-standard)
-- [4. Verification & Testing](#4-verification-testing)
+- [Operator authentication (four paths, one session)](#operator-authentication-four-paths-one-session)
+- [Device authentication](#device-authentication)
+- [Pairing (custom flow, not RFC 8628)](#pairing-custom-flow-not-rfc-8628)
+- [Authorization model](#authorization-model)
 
-## 1. Overview
+## Operator authentication (four paths, one session)
 
-Xibalba Shield's user authentication architecture supports zero-trust operator access, web console single-sign-on (SSO), and cryptographic device pairing for headless or desktop agent environments.
+All paths converge on a 24h session token stored hashed in SQLite, delivered as an
+HttpOnly, SameSite=Strict cookie (Secure unless explicitly disabled for local dev).
+Bearer tokens are also accepted: a global admin token, or tenant-scoped admin tokens.
 
-Authentication is governed by three primary subsystems:
-1. **Auth0 Universal OAuth / Social SSO**: Primary web authentication broker providing Google and GitHub identity verification.
-2. **Local Scrypt Operator Auth**: Self-hosted, air-gapped credential storage using `scrypt` hashing and secure HttpOnly session cookies (`shield_session`).
-3. **RFC 8628 OAuth 2.0 Device Authorization Grant**: Zero-trust cryptographic device pairing for autonomous nodes and desktop agents.
+1. **Local password** — scrypt-hashed accounts in SQLite, minimum length and lockout
+   after repeated failures. Signup creates a new tenant; joining an existing tenant by
+   signup is refused. Password reset is SMTP-based and fails closed when unconfigured.
+2. **Auth0** — implicit flow (`token id_token`) with Google/GitHub connections; the
+   backend verifies RS256 tokens against Auth0 JWKS. The configured tenant is a
+   development tenant; the default redirect is the serving origin.
+3. **Supabase** — same session endpoint; tokens are tried against Auth0 first, then
+   Supabase JWKS. Authorize falls back to Supabase in some configurations.
+4. **Direct Google OIDC** — PKCE code flow, only when client credentials are configured;
+   otherwise login routes fall back to Auth0/Supabase.
 
----
+OAuth sign-in auto-provisions an account and tenant (tenant_admin) or links by provider
+identity/email. There is a per-email+IP auth rate limit held in process memory.
 
-## 2. Auth0 OIDC Integration Architecture
+## Device authentication
 
-```
-User (Browser)
-   │
-   ├─► Click "Sign in with Google" / "Sign in with GitHub"
-   │   └─► GET /api/shield/auth/auth0/authorize?connection=google-oauth2
-   │       └─► 302 Redirect -> dev-2acdt0dlqgi0pqcu.us.auth0.com/authorize
-   │
-   ├─► Auth0 completes authentication with Google/GitHub IdP
-   │   └─► 302 Redirect -> http://localhost:5173/#access_token=...&id_token=...
-   │
-   ├─► Frontend Client (ui/src/App.jsx) extracts tokens from URL hash
-   │   └─► POST /api/shield/auth/auth0/session { id_token, access_token }
-   │
-   └─► Backend (shield/backend/auth0_auth.py)
-       ├─► Decodes & validates RS256 JWT claims against Auth0 JWKS endpoint
-       ├─► Validates audience (Yj3RdbTXctEWUQPYc2gLvQ7OTQkL5t6u) & issuer
-       ├─► Resolves/creates account in Store (store.authenticate_or_create_oauth_account)
-       └─► Sets HttpOnly 'shield_session' cookie & returns user profile
-```
+Preferred: short-lived Ed25519 signed assertions (audience-bound, nonce replay guard,
+key bound to the enrolled `did:integrity` identity). A legacy long-lived device bearer
+token is still accepted on device routes. Assertions only work for devices with a bound
+agent identity.
 
-### Configuration Parameters
+## Pairing (custom flow, not RFC 8628)
 
-| Parameter | Environment Variable | Default Production Value | Description |
-| :--- | :--- | :--- | :--- |
-| **Domain** | `AUTH0_DOMAIN` | `dev-2acdt0dlqgi0pqcu.us.auth0.com` | Verified tenant host |
-| **Client ID** | `AUTH0_CLIENT_ID` | `Yj3RdbTXctEWUQPYc2gLvQ7OTQkL5t6u` | Application OIDC client identifier |
-| **JWKS URL** | N/A | `https://{domain}/.well-known/jwks.json` | Public key set for token verification |
-| **Callback** | `AUTH0_CALLBACK_URL`| `http://localhost:5173/` | Whitelisted frontend return route |
+The device generates/loads an Ed25519 key, detects a hardware ID, and posts a pairing
+request; an operator approves it in the console; the device polls status or receives a
+loopback callback (127.0.0.1:8436) and writes its device config (0600) including the
+device token and pinned entitlement keys.
 
----
+Pairing redemption was hardened 2026-12-13 (`shield/backend/pairing_security.py`):
+the device holds a high-entropy redemption secret, the server stores only its hash,
+status polling never returns the device credential, and redemption is a single
+atomic claim — a second redemption by anyone fails. Still treat pairing codes as
+secrets and pair only on trusted networks.
 
-## 3. UI Layout & Accessibility Standard
+## Authorization model
 
-The authentication interface (`ui/src/components/SignIn.jsx`) adheres strictly to the **0-Scroll Reachability Standard**:
-- **2-Column Responsive Card**: On standard viewports (>=1024px), the UI splits into a branding/SSO hero column on the left and an explicit credential form column on the right.
-- **Immediate Action Fold**: All primary action buttons (Sign In, Create Account, Social SSO) are positioned well above the 720px vertical viewport limit without requiring user scrolling.
-- **Enterprise Dark Aerospace Aesthetic**: High-contrast typography, subtle backdrop blur (`backdrop-filter: blur(12px)`), and accessible focus states for keyboard navigation.
+Route authorization is default-deny (central gate in `shield/backend/api.py`,
+landed 2026-12-13): unknown routes are operator-only. Operator routes require a
+session/admin token, device routes a device credential, the Stripe webhook a valid
+signature, and a small set of routes is public (health, install scripts, agent
+card, auth entry points). There are no hard-coded default accounts and no one-click
+operator login. See [Backend Control Plane](backend-control-plane.md).
 
----
-
-## 4. Verification & Testing
-
-- Token signature validation, claims extraction, and error handling are verified in `tests/test_auth0_auth.py`.
-- Dual-provider fallback with backward-compatible endpoints is verified in `tests/test_supabase_auth.py`.
-- End-to-end endpoint delivery is verified in `tests/test_backend.py`.
+Related: [Device App](device-app.md), [Billing, Metering & Entitlement](billing-and-metering.md).

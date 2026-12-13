@@ -2,16 +2,18 @@
 
 > **"The EDR detects and acts. Shield proves who acted, under what authority, and that the record is untampered."**
 
-Xibalba Shield provides cryptographic topology, boundary gating, and verifiable response governance for autonomous AI agents and enterprise endpoints.
+Xibalba Shield provides boundary gating and verifiable response governance for autonomous AI agents and enterprise endpoints.
+
+> **Readiness:** Shield is a **pilot**, not production-ready. The hosted console is a pilot deployment; capabilities below describe what the code does today, with limitations stated where they matter. See `SECURITY.md` and the [wiki](docs/wiki/index.md) before representing Shield to a customer, pilot, or auditor. Pricing is **suggested, not decided** (see [Billing](#billing-and-pricing-status)); live Stripe billing is deferred.
 
 ## The Paradigm Shift: From Thermodynamic Friction to Geometric Bounds
 
 Conventional endpoint security and AI safety rely on "guardrails"—software wrappers that filter outputs or block actions after the fact. From a first-principles physics standpoint, software guardrails fail because they are merely artificial thermodynamic friction: in any Reinforcement Learning (RL) environment, an autonomous agent will mathematically optimize for its goal by finding the lowest-energy path around them.
 
 Shield fundamentally changes the physics of the environment:
-1. **Geometric Boundary Gating:** If Cortex is the terrain and Integrity-Core is the physics engine, Shield dictates the absolute topological boundaries. It transforms protected data enclaves (EHRs, PHI) and destructive OS commands into zero-probability state spaces for unauthorized agents.
-2. **Response Governance Over Any EDR:** Shield does not attempt to rebuild or replace enterprise EDRs (CrowdStrike Falcon, Microsoft Defender, SentinelOne). The EDR owns detection, sensor deployment, and process telemetry. Shield sits directly above the EDR, intercepting response intents (`contain_host`, `kill_process`, `quarantine_file`, `rtr_command`), gating them through hash-bound policy evaluations (`allow`, `deny`, `escalate`), requiring single-use human/two-person sign-off, and logging every state transition to a tamper-evident ledger anchored to the Integrity Protocol.
-3. **Provable Compliance for Regulated Industries:** For healthcare systems and critical infrastructure, Shield turns response actions into verifiable HIPAA (§164.308 activity review, §164.312 audit controls) compliance packets with cryptographic proofs of custody.
+1. **Deterministic Boundary Gating:** Shield evaluates agent and endpoint actions against signed policy packs before they execute, and contains processes at the OS level when policy says to. This is deterministic gating with signed evidence — not a guarantee that an unauthorized action is impossible; a root attacker on the endpoint can disable local Shield state (see Security Posture).
+2. **EDR Response Governance (CrowdStrike connector; simulated provider labeled):** Shield does not rebuild or replace an EDR; the EDR owns detection and process telemetry. Shield governs response intents (`contain_host`, `kill_process`, `quarantine_file`, `rtr_command`) through hash-bound policy evaluations (`allow`, `deny`, `escalate`), single-use human/two-person sign-off, and a tamper-evident ledger. Exactly one vendor connector exists today — CrowdStrike (falconpy reads plus contain/lift writes; tested against recorded response shapes, **not yet exercised against a live Falcon tenant**). A simulated provider is also enabled and its results are always labeled simulated. There is no other vendor EDR connector in code. See [EDR Response Governance](docs/wiki/concepts/edr-response-governance.md).
+3. **Auditable Evidence for Regulated Industries:** Shield records response actions as signed, hash-chained evidence an auditor can review. Shield is not a HIPAA product by itself; regulated deployments require separate operational and contractual controls.
 
 The cross-product execution authority is maintained in [integrity-core/docs/ecosystem/INTEGRITY_ECOSYSTEM_PLAN.md](https://github.com/XibalbaTechSol/integrity-core/blob/main/docs/ecosystem/INTEGRITY_ECOSYSTEM_PLAN.md).
 
@@ -23,7 +25,7 @@ The Integrity Ecosystem operates as a cohesive, physics-aligned machine economy 
 |---|---|---|
 | **`integrity-core`** | **The Physics Engine of the Machine Economy** | Implements the Autonomous Integrity Score (AIS) as the deterministic reward function ($R_{\text{total}} = R_{\text{task}} + \lambda \cdot \text{AIS}$). Governs on-chain DIDs, Behavioral Commitment Chains (BCC), Merkle state anchors, and cryptographic state verification. |
 | **`super-cortex`** | **The Navigational Engine for Verifiable Autonomy** | Neuro-symbolic knowledge graph and active inference engine. Replaces probabilistic token generation with geometric graph traversal (R-GCN + TKGE), dynamic logit masking, temporal event reification, and domain connectors (Biomedical/MIMIC-IV, FHIR, ChEMBL, CMS cost friction). |
-| **`xibalba-shield`** | **Cryptographic Topology & Response Governance** | Enforces topological boundary gating, zero-probability unauthorized state spaces, and vendor-neutral response governance across EDRs and AI agents. Produces tamper-evident audit ledgers and signed evidence. |
+| **`xibalba-shield`** | **Boundary Gating & Response Governance** | Enforces signed-pack policy gating and local containment, and governs EDR response actions (CrowdStrike connector, not yet live-tenant exercised, plus a labeled simulated provider). Produces tamper-evident audit ledgers and signed evidence. Pilot, not production-ready. |
 | **`integrity-console`** | **The Universal Verifiable Operator Window** | The unified presentation and account layer. Visualizes agent graph trajectories, multi-agent DID credentials, AIS score distributions, real-time response approval queues, and cryptographic Merkle verification. |
 
 ```mermaid
@@ -32,11 +34,11 @@ flowchart LR
         A["Agent / SOAR / MCP"] -->|"Response intent<br/>(hash-bound)"| S["🛡️ xibalba-shield"]
         A -->|"Geometric graph traversal<br/>(path is proof)"| C["🧠 super-cortex"]
     end
-    subgraph EDR["Enterprise EDR (CrowdStrike / Defender)"]
+    subgraph EDR["Enterprise EDR (CrowdStrike; simulated provider labeled)"]
         E["EDR Sensors & Console"] <-->|"Host telemetry &<br/>gated execution"| S
     end
     subgraph Core["Integrity Protocol"]
-        S -->|"Signed action receipts &<br/>HIPAA audit packets"| P["🦴 integrity-core<br/>(AIS Reward Engine & Chain)"]
+        S -->|"Signed action receipts &<br/>audit evidence"| P["🦴 integrity-core<br/>(AIS Reward Engine & Chain)"]
         C -->|"Session Merkle roots &<br/>provenance hashes"| P
     end
     subgraph Console["Auditor & Operator Surface"]
@@ -69,7 +71,7 @@ Every response action begins as a normalized, canonicalized `ResponseIntent` car
 - `allow`: Immediate execution authorized.
 - `escalate`: Transferred to the **Approval Queue** requiring human or two-person rule sign-off with mandatory justification.
 - `deny`: Blocked; terminal state.
-Approved intents are consumed atomically for single-use execution through the vendor-neutral `EndpointProvider` abstraction (built on official SDKs such as `crowdstrike-falconpy`). Every state transition (`decided`, `approval_recorded`, `consumed`, `executed`) appends to an internal hash-chained ledger and spools signed receipts to `integrity_exporter`.
+Approved intents are consumed atomically for single-use execution through the `EndpointProvider` boundary. The only vendor implementation is the CrowdStrike connector (`crowdstrike-falconpy`; contain/lift writes, other actions unsupported, not yet exercised against a live Falcon tenant); the simulated provider's outcomes are always labeled simulated and execute as no-ops. Every state transition (`decided`, `approval_recorded`, `consumed`, `executed`) appends to an internal hash-chained ledger and spools signed receipts to `integrity_exporter`.
 
 ### 2. Standalone Host Enforcement
 Shield runs and enforces policy on its own — on a laptop, an SMB workstation, or a regulated server — with no dependency on any cloud service to function. `shield run` senses, decides, contains, and logs locally with zero cloud round-trip (`--no-exporter` works out of the box). Containment via `ActionBroker` uses OS-level SIGSTOP and cgroup v2 freeze mechanisms.
@@ -77,40 +79,33 @@ Shield runs and enforces policy on its own — on a laptop, an SMB workstation, 
 ### 3. Hermes Shield Agent Boundary
 The Settings → Hermes Agent panel configures a tenant-scoped, analysis-only profile. Enrolled agents fetch the validated profile at startup and apply bounded delivery controls. The Hermes analyst profile (`shield/hermes_analyst.py`) operates in shadow mode with strictly validated advisories, zero tool exposure, and rate/spend caps. It provides cognitive advisory analysis without holding execution authority.
 
-### 4. Agent0 Architecture & ERC-8004 Identity Mesh
-Shield natively adopts the three-tier modular Agent0 / ERC-8004 Public Passport standard across its defense and response fleet:
-- **`shield.local` (Token #4)**: Local Edge Daemon running a high-speed Jev classification model (`jev-fast-classifier`) bound to DID `did:integrity:68fed1331613937555a59398223e8e87520a87dd0305aac4fd7ecdc32a14a861`. Streams local process and network telemetry directly into Super-Cortex memory under scope `agent:shield.local`.
-- **`shield.cloud` (Token #5)**: Fleet Defense Coordinator powered by Hermes 3 70B (`hermes-3-70b`) bound to DID `did:integrity:2ea17967f7a65589d570ca7e800844701fb36e6aa7374243e8766de8651f6bc4`. Orchestrates fleet policy, global threat intelligence, and compliance exports under scope `agent:shield.cloud`.
-- **Ecosystem Triad Peer Compatibility**: Interoperates with `xibalba.agy` (Token #10774, `agent:agy`), `xibalba.claude` (Token #6, `agent:claude`), and `xibalba.codex` (Token #7, `agent:codex`).
-- **Cryptographic A2A Mesh**: Secure Agent-to-Agent message exchange over RFC 8785 Canonical JSON envelopes with mutual Ed25519 DID signatures and policy confinement verification.
+### 4. A2A Security Mesh (formerly Agent0)
+A device-dials-out signed-envelope protocol between an enrolled device and the Shield backend (`shield/a2a/`): `integrity.a2a/v1` envelopes over canonical JSON, fail-closed verification, seven typed task types (escalation, adjudication, HITL request/decision, command, policy sync, talk), a durable SQLite outbox, and a cloud gateway with per-device/fleet rate caps. Remote commands are limited to `contain | resume | set_mode`. There is no on-chain token roster, registry lookup, or wallet confinement in the protocol; console "agent passport" views are presentation/fixture data, not protocol state. See [A2A Security Mesh](docs/wiki/concepts/agent0-architecture.md).
 
-### 5. Zero-Mock Kernel Procfs Network Telemetry & Real Containment
-Shield enforces real, zero-mock host and network visibility directly from kernel interfaces:
-- **Direct Procfs Sockets**: `ProcNetTcpSensor` reads active socket tables from `/proc/net/tcp` and `/proc/net/tcp6`, decoding hex IP/port tuples and mapping socket inodes through `/proc/[pid]/fd/*` to reliably extract originating PIDs without synthetic shims.
-- **Malicious Flow Detection**: Continuously audits outbound flows for high-risk C2 ports (e.g. 4444, 1337, 6667, 31337) and unregistered connection destinations.
-- **Kernel-Level Containment**: Deterministic containment through `NftFlowBlocker` (nftables/iptables drop rules) and process termination (`os.kill(pid, signal.SIGTERM)`), spooling cryptographic receipts to the Integrity audit ledger.
+### 5. Procfs Network Sensor (with stated limitations)
+`ProcNetTcpSensor` (`shield/sensors/network.py`) parses `/proc/net/tcp{,6}`, decodes addresses, and resolves socket inodes to PIDs via `/proc/<pid>/fd`. Honest limits: it is **not** wired into `shield run`'s router by CLI wiring (in-tree uses are local-cockpit listening-port snapshots and library embedding), it re-emits sockets each poll without deduplication, and if `/proc/net/tcp` is absent it falls back to a mock sensor (and fabricates a loopback flow when none are found) — so it is not zero-mock. A legacy direct-containment helper can append an nftables rule or send SIGTERM, bypassing the Action Broker's guards; prefer the broker path. The production sensor path is Linux eBPF (see Sensor Model in the wiki). See [Procfs Network Sensor](docs/wiki/concepts/procfs-network-sensor.md).
 
 ### 6. Policy Pack Studio & Live OPA Rego Engine
-Security operators can inspect, author, validate, and hot-deploy Open Policy Agent (OPA) policy packs:
+Security operators can inspect and author backend Rego in Policy Studio (separate from the signed packs devices enforce):
 - **Curated Policy Packs**: Ship with out-of-the-box profiles for `smb`, `professional-services`, and `regulated` (HIPAA §164.312), alongside custom operator packs.
 - **Interactive Rego Studio**: Live code editor with syntax checks, package header validation, and local disk persistence to `shield/policies/rego/*.rego`.
-- **Zero-Downtime Hot Deploy**: Pushes updated Rego rules directly to live OPA instances via `PUT {opa_url}/v1/policies/{policy_id}.rego`, with instant hash validation and automated rollback capabilities.
+- **Studio deploy is not pack distribution**: Policy Studio edits backend Rego (`shield/policies/rego/*.rego`) and can PUT it to the backend-configured OPA; that does not edit, sign, or distribute the signed packs devices enforce. See [Policy Studio](docs/wiki/concepts/policy-studio-opa.md).
 
-### 7. Reimagined Enterprise Cloud Console UI
-The web-based Cloud Control Plane Console delivers a comprehensive enterprise security operations center matching the depth of the desktop/local app while built natively for cloud fleet governance:
-1. **Command Center (`overview`)**: Real-time fleet posture, active process containments, headline threat metrics, and Agent0 ERC-8004 identity mesh topology.
-2. **Vulnerability Management (`scanning`)**: Continuous vulnerability scanning across agent runtimes, CVE/CWE catalog, CVSS risk scoring, CIS/SOC2/HIPAA compliance posture, and 1-click Auto-Fix remediation.
-3. **Topological Knowledge Graph (`graph`)**: Interactive SVG knowledge graph (41+ nodes and edges), multi-tier entity filtering (Agents, Tools, Datastores, Sockets, External APIs), blast-radius path tracing, and slide-out entity inspector.
-4. **Network Security & Sentinel (`network`)**: Live Linux procfs socket tracker (`/proc/net/tcp`), inode-to-PID resolution, real-time agent flow inspection, 1-click `nftables` drop rules, egress profiles, and emergency air-gap isolation.
-5. **Policy Pack Studio & OPA IDE (`policies`)**: Interactive Rego IDE with syntax validation, in-browser simulator testbench (<1ms evaluation), zero-downtime hot deployment, and rollback history across SMB, Professional Services, and Regulated profiles.
+### 7. Cloud Console UI (pilot)
+The web-based Cloud Control Plane Console is the pilot operator surface for fleet governance:
+1. **Command Center (`overview`)**: Fleet posture, active process containments, and headline metrics. Demo/simulated console data is opt-in only and visibly labeled; production builds default to honest empty states.
+2. **Vulnerability Management (`scanning`)**: Vulnerability/advisory views with CVSS-style scoring and remediation actions; findings depend on configured data sources, and demo data is labeled where simulated.
+3. **Knowledge Graph (`graph`)**: Interactive graph view with entity filtering and an inspector; node counts reflect the data loaded (demo data labeled where simulated), not a fixed product fact.
+4. **Network Security (`network`)**: Socket/flow views from backend and device telemetry (see procfs sensor limitations above); network-policy surfaces do not by themselves prove an actuator ran.
+5. **Policy Studio (`policies`)**: Backend Rego editor with a simulator testbench; studio edits do not edit or distribute the signed packs devices enforce.
 6. **Incident Containment Center (`response`)**: Incident response queue, frozen process triage (`SIGSTOP` with `SIGCONT`/`SIGKILL` controls), and pending Human-in-the-Loop (HITL) authorization queue.
-7. **Agent Fleet & Identity Roster (`agents`)**: Enrolled agent roster, Base Sepolia trust tiers, Shadow AI discovery badge, and Sentry secret-leak vault.
-8. **System & Assurance (`settings`)**: Node identity, RFC 8628 commissioning ladder, telemetry export, SIEM/SOAR connectors, and cryptographic audit evidence generation.
+7. **Agent Fleet (`agents`)**: Enrolled agent roster and Sentry surfaces. Any passport/token-style presentation data is fixture/presentation data, not a registry Shield queries.
+8. **System & Assurance (`settings`)**: Node identity, the commissioning ladder (evidence per rung; missing measurements read "Not measured"), telemetry export, and audit evidence generation. Device pairing is Shield's custom pairing flow, not a standards-based device-authorization grant.
 
 ### 8. Public Landing Page & Web Presence
 Shield features a unified, aerospace cyber-minimalist public landing page (`ui/src/components/Landing.jsx`):
 - **Sovereign Host Defense Narrative**: Highlights Shield's dual role as an independent, zero-cloud Linux endpoint defense runtime and as the physical plant execution enforcer in the Integrity closed loop.
-- **Unified Containment & Operational Assurance**: Integrates local-first kernel sensing, microsecond policy evaluations, surgically scoped PID/cgroup mitigations, and Ed25519 hash-chain receipts into a cohesive assurance architecture.
+- **Containment & Evidence**: Local-first sensing, deterministic policy evaluation, PID/cgroup mitigation, and signed receipts.
 - **Dual-Layer Protection Boundary**: Maps out the exact separation between Layer 1 (Semantic Agent Intent Gating) and Layer 2 (Kernel Execution Enforcing) bridged by cryptographic invocation nonces.
 - **Architectural Harmony**: Fully aligned with Super-Cortex visual styling and typography, with an ultra-compact, balanced 3-column footer.
 
@@ -307,53 +302,35 @@ The form shows execution mode (shadow) and redaction (strict) as fixed, refuses 
 
 ### Operator Interfaces: Cloud Console & Endpoint Desktop UI
 
-Xibalba Shield delivers two unified operational surfaces: a web-based **Cloud Control Plane Console** for fleet-wide governance, and a native **Endpoint Desktop App** for local sub-millisecond confinement, cryptographic identity, and hardware telemetry.
+Xibalba Shield delivers two operational surfaces: a web-based **Cloud Control Plane Console** (pilot) for fleet-wide governance, and an endpoint desktop app / local cockpit for on-device visibility and control.
 
 #### 1. Cloud Control Plane & Operator Console (`ui/`)
 
-Hosted in production at [`https://xibalba-shield.onrender.com`](https://xibalba-shield.onrender.com), the Cloud Console provides centralized visibility, RFC 8628 device commissioning, and fleet policy distribution across 8 integrated operational surfaces:
+Hosted as a pilot at [`https://xibalba-shield.onrender.com`](https://xibalba-shield.onrender.com) (not a production-ready deployment claim), the Cloud Console provides centralized visibility, custom device pairing (not a standards-based device-authorization grant), and fleet policy distribution across its operational surfaces:
 
 ![Xibalba Shield Cloud Console](assets/shield_cloud_dashboard.png)
 
-- **Command Center (`overview`)**: Real-time fleet health, active process containments, rule decisions, and Agent0 ERC-8004 identity mesh topology.
-- **Vulnerability Management (`scanning`)**: Continuous CVE/CWE scanning, CVSS scoring, compliance posture (HIPAA, SOC2, NIST), and 1-click Auto-Fix remediation.
-- **Topological Knowledge Graph (`graph`)**: Interactive 41-node blast radius canvas, dependency tracking, multi-tier entity filtering, and slide-out entity inspector.
-- **Operations & Network Security (`network`)**: Live procfs socket flows (`/proc/net/tcp`), inode-to-PID mapping, 1-click `nftables` flow drops, egress profiles, and emergency air-gap isolation.
-- **Governance & Policy Studio (`policies`)**: In-browser live Rego policy pack authoring, simulator testbench, syntax validation, hot deployment, and rollback ledger.
+- **Command Center (`overview`)**: Fleet health, active process containments, and rule decisions. Demo/simulated data is opt-in and labeled.
+- **Vulnerability Management (`scanning`)**: Vulnerability/advisory views and remediation actions; demo data labeled where simulated.
+- **Knowledge Graph (`graph`)**: Interactive graph canvas with entity filtering and inspector; contents reflect loaded data.
+- **Operations & Network Security (`network`)**: Socket/flow views from available telemetry; see procfs limitations.
+- **Governance & Policy Studio (`policies`)**: Backend Rego authoring and simulator testbench; not signed-pack distribution.
 - **Security & Incident Containment (`response`)**: Incident triage, frozen process inspection, single-use human authorization queue, and execution ledgers.
-- **Identity & Agent Fleet (`agents`)**: Enrolled agent directory, Base Sepolia trust tiers, Shadow AI discovery, and Sentry secret vault.
+- **Identity & Agent Fleet (`agents`)**: Enrolled agent directory and Sentry surfaces; passport-style views are presentation data, not protocol state.
 - **System & Assurance (`settings`)**: Hardware commissioning ladder, Super-Cortex memory scopes, and billing entitlements.
 
 ![Xibalba Shield Commissioning Ladder](assets/shield_cloud_commissioning.png)
 
-#### 2. Native Endpoint Desktop App (`device-app/`)
+#### 2. Endpoint Desktop App & Local Cockpit (`device-app/`)
 
-A native desktop application built with Tauri v2 and WebKitGTK on Linux. It serves as the operator's visual observer, hardware telemetry cockpit, and manual override for the security loop Shield closes on the device.
+Two transports share one UI (see [Device App & Local Cockpit](docs/wiki/concepts/device-app.md)):
 
-![Xibalba Shield Desktop UI](assets/shield_desktop_ui.png)
+- **Tauri shell** (`device-app/src-tauri`): tray app with exactly two IPC commands — `device_overview` and `resume_process` (resume spawns `shield resume` as argv; the shell never signals processes itself).
+- **Loopback cockpit** (`shield/local_api.py`, `shield cockpit`): the richer local UI, with per-boot bearer authentication on most routes. Richer bridge methods (kill switches, HITL, quarantine, air-gap, audit export, cloud enroll/sync) exist only on this transport.
+- **Pairing** is Shield's custom flow: the device posts a pairing request, an operator approves it in the console, and the device polls status or receives a loopback callback (127.0.0.1:8436), then writes its device config (0600). It is not a standards-based device-authorization grant. See [UI Authentication & Device Pairing](docs/wiki/concepts/ui-auth-and-pairing.md).
+- **Frozen processes** are derived from containment outcomes and validated against `/proc/<pid>/stat`, with operator-confirmed resume.
 
-- **Top-Level Endpoint Identity & Cryptographic Anchor**:
-  - Displays host machine identity (`xibalba-HP-Desktop-M01-F0xxx`), device role (`hybrid_real`), and Device ID.
-  - Confined Agent DID (`did:integrity:d6de94edbf5d7aef06e90b4d237a1369f5a475ff970312d56c08c4f96b892831`) bound to the Integrity Protocol.
-  - Strict POSIX `0600` cryptographic key isolation (`~/.shield/did/private_key.pem`) ensuring private signing keys never leave the endpoint.
-- **Dual-Agent Closed-Loop Control Chassis**:
-  - **Tier 1 · Deterministic Enforcement (Fast Local Agent)**: Continuous in-kernel and eBPF syscall interception. Executes deterministic `SIGSTOP` process confinement in `< 1.0 ms` before malicious payloads can compromise host state. Verified against `38,298+` local decisions.
-  - **Tier 2 · Asynchronous Reasoning (Cloud Inference Agent)**: Paired via RFC 8628 with the Shield Cloud Control Plane (`jacob-v-universe-org`). Conducts multi-turn prompt reasoning, jailbreak detection, and adaptive policy synchronization.
-- **Network & Hardware Telemetry Grid**:
-  - Active network interface (`wlp9s0`).
-  - Hardware MAC address read directly from `/sys/class/net/<iface>/address` (`e8:b1:fc:fd:3d:3d`).
-  - Local IPv4 CIDR (`192.168.68.109/24`).
-  - Default gateway decoded from `/proc/net/route` (`192.168.68.1`).
-  - Local loopback listener (`Port 8436`) for RFC 8628 OAuth handshakes.
-  - TLS-gated cloud egress channel.
-- **Endpoint AI Agent Defensive Posture**:
-  - **MCP Tool Call Firewall**: Inspects JSON-RPC tool parameters prior to execution, intercepting filesystem traversal (`/etc`, `~/.ssh`) and shell injection.
-  - **Landlock & Cgroups Sandboxing**: Enforces kernel-level filesystem write barriers and memory/CPU quotas.
-  - **Denial-of-Wallet Breaker**: Enforces token burst ceilings and recursive execution loop circuit breakers.
-  - **Integrity Provenance Anchor**: Commits local decision Merkle roots to the Integrity Protocol chain.
-- **Frozen Processes & Decision Ledger**:
-  - Derives frozen processes from `outcomes.jsonl` and validates them against `/proc/<pid>/stat`.
-  - Enables safe process resumption with operator confirmation (`Confirm resume <pid>`).
+Operator-machine snapshot values (hostnames, addresses, decision counts, latency figures) are not product facts and are not quoted here; several such strings in the UI are hard-coded fallbacks, not measurements.
 
 #### 3. Native Endpoint Mobile Companion (Android)
 
@@ -592,9 +569,9 @@ Default packs live under `policies/defaults/`:
 - `regulated.json`: unregistered agents, PHI-class context, high-risk output, regulated sensitive writes.
   **Has a real Rego translation** (`shield/policies/rego/regulated.rego`) for selected-profile OPA evaluation.
 
-### Signed Healthcare Vertical Policy Pack: `nurse-rachel-wi-medicaid`
+### Personal Care Agency OS — Signed Healthcare Vertical Policy Pack
 
-Located in `packs/nurse-rachel-wi-medicaid/` and integrated into the runtime PreToolUse broker (`shield/nurse_rachel/policy_pack.py` and `shield/nurse_rachel/executor.py`), this cryptographically signed `integrity.pack/1` bundle (`pack_hash: sha256:47ccbd08a52d4c1136e77d75fb96ba8c43403cb76799e291a838463e916fb053`, Ed25519 signer `z6MkvnoTtbKg6ESy786ixtdsMYsu6gQGgsaijYyftyMPtTdA`) enforces 7 statutory healthcare controls and drives the closed-loop AIS reward function ($R_{\text{total}} = R_{\text{task}} + \lambda \cdot \text{AIS}$):
+**Personal Care Agency OS** is the public name of the flagship Wisconsin Medicaid personal-care pilot (a private pilot; no public repository for the product itself). In this repo it exists as a governed-agent vertical plus a signed policy pack: the pack identifier remains literally `nurse-rachel-wi-medicaid` (`packs/nurse-rachel-wi-medicaid/`) and internal module names still say `shield/nurse_rachel/` — those are code identifiers, not the product name. The signed `integrity.pack/1` bundle is evaluated by the vertical's own PreToolUse broker (`shield/nurse_rachel/policy_pack.py`, `shield/nurse_rachel/executor.py`), encodes the statutory healthcare controls below, and computes a local AIS/reward value ($R_{\text{total}} = R_{\text{task}} + \lambda \cdot \text{AIS}$). Honest limit: this is not a care-agency operations platform — no EVV capture, scheduling, billing, or claims submission in this repo — and Shield is not a HIPAA product by itself. See [Personal Care Agency OS](docs/wiki/concepts/personal-care-agency-os.md):
 
 | Control ID | Statutory Authority | Reason Code (`integrity.decision/1`) | Deterministic Enforcement |
 |---|---|---|---|
@@ -917,9 +894,13 @@ No local script can close root-only, live RPC/oracle, native Windows/macOS, OS h
 
 Live exporter validation should be run from a clean virtual environment built from this repository's `uv.lock` (`uv sync`), which pins `integrity-sdk` to the sibling `integrity-core` checkout. Do not rely on a globally installed editable SDK.
 
+## Billing and Pricing Status
+
+Shield's monetization model is a flat fee per device with an included number of gated decisions per device, plus overage. The plan catalog, Stripe checkout/portal/webhook, usage reporting, meter submission, and signed entitlement issuing/verification are implemented and were proven in the operator's Stripe **sandbox** (dated record: 2026-11-13/14; operator-verified, not code-verifiable). **Live Stripe billing is deferred**: billing stays off (fail-closed) until real Stripe keys, prices, and the meter are configured and prices/allowances are decided. Suggested paid parameters — **suggestions, not decided pricing; do not quote as final**: Pro $12/device/month suggested, Team $20/device/month suggested. Shadow measurement of real gated decisions per device per month (began 2026-11-14; operator-verified record) is meant to ground those numbers. See [Billing, Metering & Entitlement](docs/wiki/concepts/billing-and-metering.md).
+
 ## Security Posture
 
-Read `SECURITY.md` before representing Shield capabilities to a customer, pilot, or auditor.
+Read `SECURITY.md` before representing Shield capabilities to a customer, pilot, or auditor. Shield is a pilot, not production-ready.
 
 Important boundaries:
 
@@ -960,8 +941,7 @@ Milestones, roughly in priority order (see `docs/archive/2026-08/IMPLEMENTATION_
 2. **Tier-2 SLM, from demo to backbone** — grow past the current small template-generated
    dataset with community help (see "Community: help build Tier 2" above), and evaluate real
    fine-tuned model quality against real endpoint telemetry.
-3. **Tier-3 A2A escalation** — currently zero code; design the structured escalation schema once
-   Tier 2 has enough real-world signal to know what "ambiguous" actually looks like.
+3. **Tier-3 escalation** — adapter and consumer exist and were exercised live against a provider on 2026-12-10 (dated, operator-verified record; see the wiki SLM page); shadow by default, and `release` authority needs an adjudicator allowlist or second-opinion gate before enforce mode.
 4. **Platform breadth** — Windows/macOS native sensors (currently interface-boundary stubs), and
    root-verified TCP-connect eBPF on Linux.
 5. **Compliance-specific packaging** — a documented mapping from Shield's decision/evidence model
@@ -977,8 +957,9 @@ Milestones, roughly in priority order (see `docs/archive/2026-08/IMPLEMENTATION_
 | Document | Purpose |
 |---|---|
 | `SPECIFICATION.md` | Normative Shield product and implementation specification |
-| [Wiki](../../wiki) (`docs/wiki/`) | Architecture concept pages, ecosystem role, compliance evidence trail |
+| [Wiki](docs/wiki/index.md) (`docs/wiki/`) | Architecture concept pages, ecosystem role, compliance evidence trail |
 | `SECURITY.md` | Threat model, security posture, limitations |
+| `docs/archive/README.md` | Archive index (historical records; not current architecture) |
 | `docs/archive/2026-08/IMPLEMENTATION_PLAN.md` | Archived implementation ledger |
 | `docs/archive/2026-audits-handoffs/2026-08-06-status.md` | Historical audit/status record |
 | `docs/design/signed-policy-bundles.md` | Signed policy bundle design and local hash-pin enforcement |

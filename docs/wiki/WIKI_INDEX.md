@@ -4,7 +4,7 @@
 > now — see the schema's "no aspirational content" rule. This is a focused core set covering
 > Shield's actual architecture, not an exhaustive catalog — contributions adding more pages are
 > welcome.
-> Last updated: 2026-11-21 | Total pages: 22 (17 concepts, 2 entities, 2 architecture, 1 query)
+> Last updated: 2026-12-13 | Total pages: 30 (25 concepts, 2 entities, 2 architecture, 1 query)
 
 ## Acronym glossary
 
@@ -18,23 +18,32 @@
 
 ## Concepts
 
-- [Agent0 Architecture & A2A Security Mesh](concepts/agent0-architecture.md) — ERC-8004 tokens (#4 shield.local, #5 shield.cloud, #10774 xibalba.agy), mutual DID verification, and policy confinement
-- [Kernel Procfs Network Sensor & Real Containment](concepts/procfs-network-sensor.md) — real `/proc/net/tcp` socket telemetry, inode-to-PID correlation, and zero-mock containment via `NftFlowBlocker` & `SIGTERM`
-- [Policy Pack Studio & Live OPA Editor](concepts/policy-studio-opa.md) — in-browser Rego editor with live validation, disk persistence, and hot runtime deployment via `PUT /v1/policies/<id>`
+- [A2A Security Mesh](concepts/agent0-architecture.md) — device-dials-out signed envelopes, typed tasks, durable outbox, cloud gateway; no token registry in protocol
+- [Procfs Network Sensor](concepts/procfs-network-sensor.md) — `/proc/net/tcp` parsing and inode-to-PID correlation; not router-wired, mock fallback, legacy direct-containment helper
+- [Policy Studio](concepts/policy-studio-opa.md) — backend Rego editor, disconnected from signed-pack device enforcement
 - [Configurable Advisory Inference](concepts/advisory-inference.md) — tenant-configurable Jev, local classifier, Lila JSON, and OpenAI-compatible advisory providers with deterministic enforcement authority preserved
 - [Event Router](concepts/event-router.md) — `EventRouter.handle()`'s exact step ordering: Tier 1 → optional Tier 2 → containment (before any network call) → guardrail hooks → two independent export paths → event log
 - [Policy Engine](concepts/policy-engine.md) — Tier 1; delegates evaluation to a local OPA sidecar with packaged, explicitly selected profile bundles
 - [Action Broker](concepts/action-broker.md) — real SIGSTOP/SIGCONT/cgroup-v2 containment, SIGKILL only via explicit timeout escalation, wired into `shield run`'s live loop by default
 - [Commissioning Ladder](concepts/commissioning-ladder.md) — the console view that shows, per rung from observe to autonomous, only the evidence the control plane holds; missing measurements read "Not measured", never zero
-- [Device App](concepts/device-app.md) — the Tauri tray and desktop app that shows what Shield has frozen on this machine, checked against host OS process state, with dual-agent closed-loop controls; native shell built for Linux and Universal macOS with Playwright E2E verification
+- [Device App & Local Cockpit](concepts/device-app.md) — Tauri shell (2 IPC commands) vs loopback cockpit; measured data vs displayed state flags
+- [Billing, Metering & Entitlement](concepts/billing-and-metering.md) — per-device plans plus included gated decisions and overage; Stripe sandbox-proven, live billing deferred until prices/allowances are decided
 - [Guardrail Hooks](concepts/guardrail-hooks.md) — the six real semantic hook points; explains why `shield run` never wires them in, and how that differs from Action Broker
 - [Integrity Exporter](concepts/integrity-exporter.md) — DID + signed BCC commitment + telemetry submission; restored 2026-08-12 after a 2026-08-07 regression
 - [Shield Detection Quality Metrics](concepts/shield-detection-quality-metrics.md) — Shield ADR, false-positive rate, precision, time-to-contain, and export-success metrics derived from labeled Integrity-backed evidence
-- [SLM Cascade Tiers](concepts/slm-cascade-tiers.md) — the 3-tier Hybrid Cascading Architecture: Tier 1 real, Tier 2 has real inference code now wired via `--slm-backend`, Tier 3 `[PLANNED]`
-- [Sensor Model](concepts/sensor-model.md) — the `Sensor` protocol, the synthetic dev sensor, verified/pending Linux eBPF probes, and honest Windows/macOS stubs
+- [SLM Cascade Tiers](concepts/slm-cascade-tiers.md) — the 3-tier Hybrid Cascading Architecture: Tier 1 real, Tier 2 has real inference code now wired via `--slm-backend`, Tier 3 implemented and exercised live 2026-12-10 (dated, operator-verified record, not code-verifiable), `shadow` by default
+- [Sensor Model](concepts/sensor-model.md) — the `Sensor` protocol, the synthetic dev sensor, Linux eBPF probes (kernel verification is a dated, operator-verified record), and Windows/macOS status
 - [Exporter Remediation](concepts/exporter-remediation.md) — authenticated, bounded `retry`/`flush`/`reconnect` recovery jobs; not a remote shell
-- [UI Authentication, OAuth SSO & Pairing](concepts/ui-auth-and-pairing.md) — Auth0 OIDC integration (`dev-2acdt0dlqgi0pqcu`), Google/GitHub Social SSO, 2-column 0-scroll layout standard, and RFC 8628 device pairing
+- [UI Authentication & Device Pairing](concepts/ui-auth-and-pairing.md) — four operator auth paths, device assertions, custom pairing flow and its limitations (not RFC 8628)
 - [Xibalba Solutions Enterprise & Commercial Operations](concepts/xibalba-solutions-enterprise.md) — corporate authority, executive contacts, and the 3 commercial software pillars
+
+- [Backend Control Plane](concepts/backend-control-plane.md) — stdlib HTTP backend, SQLite system of record, Render/Supabase snapshot topology, port map
+- [CLI & Deployment](concepts/cli-and-deployment.md) — 24 subcommands, entrypoints, systemd/launchd/Docker/Caddy shapes
+- [EDR Response Governance](concepts/edr-response-governance.md) — hash-bound intents, approvals, CrowdStrike-only connector, simulated provider
+- [Hermes Analyst & Network Control Plane](concepts/hermes-network.md) — advisory-only Hermes, network policy without actuator, transaction gateway, vulnerability advisories
+- [Local Cockpit & MCP Proxy](concepts/local-cockpit-mcp-proxy.md) — loopback cockpit state flags and the MCP proxy's actual (non-gate) behavior
+- [Personal Care Agency OS](concepts/personal-care-agency-os.md) — governed-agent vertical + signed Wisconsin Medicaid pack, vault limitation
+- [Sentry](concepts/sentry.md) — taint, canary, scrubber, Proof-of-Justification, OCSF, enclave, client SDK
 
 ## Entities
 
@@ -55,3 +64,4 @@
 - [index.md](index.md) — the wiki's landing/Home page
 - [WIKI_SCHEMA.md](WIKI_SCHEMA.md) — page format, frontmatter, tag taxonomy
 - [WIKI_LOG.md](WIKI_LOG.md) — chronological record of every wiki change, append-only
+- [../archive/README.md](../archive/README.md) — historical records index; removed-architecture pages that are merely bannered (not rewritten) move there

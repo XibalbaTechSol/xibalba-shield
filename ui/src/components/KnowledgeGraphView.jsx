@@ -20,6 +20,8 @@ import {
   Layers,
   Zap,
 } from 'lucide-react'
+import { DEMO_MODE, demoSeed } from '../demoMode';
+import { DemoBanner } from './DemoBanner';
 
 const INITIAL_NODES = [
   // Agents
@@ -94,8 +96,8 @@ export function KnowledgeGraphView({
   searchQuery: controlledSearch,
   onSearchQueryChange,
 } = {}) {
-  const [nodes, setNodes] = useState(INITIAL_NODES)
-  const [edges] = useState(INITIAL_EDGES)
+  const [nodes, setNodes] = useState(() => demoSeed(INITIAL_NODES, []))
+  const [edges] = useState(() => demoSeed(INITIAL_EDGES, []))
   const [selectedNode, setSelectedNode] = useState(null)
   const [blastRadiusMode, setBlastRadiusMode] = useState(false)
   const [internalFilter, setInternalFilter] = useState('ALL')
@@ -209,6 +211,7 @@ export function KnowledgeGraphView({
 
   return (
     <div className="knowledge-graph-workspace">
+      <DemoBanner what="knowledge graph" />
       {/* Header */}
       <section className="workspace-header">
         <div className="workspace-header-copy">

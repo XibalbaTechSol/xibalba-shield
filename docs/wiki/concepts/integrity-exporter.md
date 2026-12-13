@@ -29,6 +29,7 @@ commitment; an unsigned local correlation value is not receipt-bound evidence.
 - [Restored 2026-08-12](#restored-2026-08-12)
 - [Local enforcement does not depend on export succeeding](#local-enforcement-does-not-depend-on-export-succeeding)
 - [Related pages](#related-pages)
+- [Architecture correction (2026-12-13)](#architecture-correction-2026-12-13)
 
 ## Overview
 
@@ -122,3 +123,14 @@ is allowed. This is the load-bearing fact behind
   and isn't sufficient for
 - [Shield Detection Quality Metrics](shield-detection-quality-metrics.md) — how labeled Shield
   evidence supports ADR and false-positive measurement
+
+## Architecture correction (2026-12-13)
+
+The constructor now also takes `chain_id`, `verifying_contract`, `spool_db_path`,
+`async_export`, and `async_queue_size`. Failures spool to a durable SQLite queue of
+already-signed commitments with capped-backoff replay (watchdog tick); "delivered"
+means submit did not raise, regardless of verdict. `preflight.py` checks DID/BCC/
+Oracle reachability and registration readback without on-chain registration;
+`register_offchain_once()` performs gas-free Oracle registration. The agent label is
+a portable identifier, explicitly **not** device-bound — superseding any
+"one identity per device" wording above. The exporter never computes AIS.
