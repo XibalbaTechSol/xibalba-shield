@@ -32,7 +32,7 @@ def test_health_starts_at_zero_failures(mock_bcc, mock_load_did, mock_client_cls
     mock_bcc.NonceStore.return_value = MagicMock()
     mock_client_cls.return_value = MagicMock(_batcher=None)
 
-    exporter = IntegrityExporter(bcc_middleware_url="http://unused", spool_db_path=tmp_path / "spool.db")
+    exporter = IntegrityExporter(bcc_middleware_url="https://unused.example", spool_db_path=tmp_path / "spool.db")
 
     assert exporter.health() == {
         "export_failures": 0,
@@ -56,7 +56,7 @@ def test_health_counts_export_failures_without_raising(mock_bcc, mock_load_did, 
     mock_bcc.submit_commitment.side_effect = RuntimeError("bcc_middleware unreachable")
     mock_client_cls.return_value = MagicMock(_batcher=MagicMock(queue_depth=MagicMock(return_value=2)))
 
-    exporter = IntegrityExporter(bcc_middleware_url="http://unused", spool_db_path=tmp_path / "spool.db")
+    exporter = IntegrityExporter(bcc_middleware_url="https://unused.example", spool_db_path=tmp_path / "spool.db")
 
     result = exporter.export_decision(_decision())
 
@@ -87,7 +87,7 @@ def test_health_never_calls_the_consuming_drain_api(mock_bcc, mock_load_did, moc
     batcher = MagicMock(queue_depth=MagicMock(return_value=0))
     mock_client_cls.return_value = MagicMock(_batcher=batcher)
 
-    exporter = IntegrityExporter(bcc_middleware_url="http://unused", spool_db_path=tmp_path / "spool.db")
+    exporter = IntegrityExporter(bcc_middleware_url="https://unused.example", spool_db_path=tmp_path / "spool.db")
     exporter.health()
 
     batcher.drain_dropped_count.assert_not_called()
