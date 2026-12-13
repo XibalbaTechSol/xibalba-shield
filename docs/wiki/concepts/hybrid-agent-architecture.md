@@ -12,6 +12,8 @@ source_files:
   - shield/hybrid/human_loop.py
   - shield/hybrid/dataset.py
   - shield/hybrid/generators.py
+  - shield/hybrid/cpu_classifier.py
+  - shield/hybrid/train_cpu.py
   - shield/hybrid/train_lora.py
   - shield/hybrid/serve_slm.py
   - shield/hybrid/training.py
@@ -103,13 +105,45 @@ gates. **Baseline (heuristic, test split): accuracy 0.463, macro-F1
 agent-action/network/benign-wrapped shapes; that gap is what
 fine-tuning must close. It fails the replacement gates, as it should.
 
+**CPU Lyia classifier (trained, no GPU):** `shield/hybrid/train_cpu.py`
+trains a TF-IDF (word uni/bi-grams + char_wb 3-5 grams + structural
+tokens, slot-blanked normalization) + multinomial logistic-regression
+classifier with scikit-learn on CPU (~32 s for 10 configs). Selection on
+the validation split only (best: word+char LR C=20 class-balanced, val
+macro-F1 0.968; word-only 0.928, ComplementNB 0.894, calibrated
+LinearSVC 0.939); temperature 0.6 fitted on val for calibration.
+Weights export to `artifacts/hybrid-classifier/cpu-model.json`
+(1.2 MB, 6,675 features; joblib copy alongside) and
+`shield/hybrid/cpu_classifier.py` runs inference in pure stdlib
+(export parity with sklearn: 100% label agreement on test), failing
+closed to UNKNOWN if the artifact is missing/corrupt. Selectable via
+`select_classifier("cpu")` / demo `--classifier cpu`.
+
+Measured once on the held-out test split (n=352): **accuracy 0.901,
+macro-F1 0.891, ECE 0.059, latency p50 0.44 ms / p95 0.92 ms,
+predicted UNKNOWN 7.7%** — vs heuristic macro-F1 0.500. Per-label F1:
+COMPROMISED_FILE 1.000, UNKNOWN 1.000, MALICIOUS_AGENT_ACTION 0.955,
+MALICIOUS_COMMAND 0.931, BENIGN 0.886 (precision 0.804),
+DANGEROUS_MUTATION 0.877, SENSITIVE_NETWORK 0.836, SENSITIVE_WRITE
+0.833, IDENTITY_EXFILTRATION 0.702 (recall 0.556). On a harder
+out-of-template set (n=270; novel tools/templates + obfuscation, never
+trained on): **accuracy 0.670, macro-F1 0.683, ECE 0.170, p95 0.81 ms**
+(heuristic: 0.234) — the honest generalization gap; template-family
+scores overstate field performance. **Acceptance gates still fail** on
+both sets (macro-F1/accuracy/BENIGN precision/ECE and identity +
+dangerous recall on test), so this model is a strong advisory backend
+for shadow evaluation, not yet a heuristic replacement by gate policy.
+Full report: `artifacts/hybrid-classifier/cpu-eval-report.json`.
+
 `shield/hybrid/train_lora.py` is the LoRA/QLoRA trainer (default base
 `Qwen/Qwen2.5-0.5B-Instruct`, configurable; r=16, alpha=32, lr 1e-4,
 3 epochs, seq 512, checkpoint/eval steps). `--dry-run` validates data
 and config with stdlib only. Real training needs a CUDA GPU
 (>=8GB VRAM QLoRA, >=16GB bf16) plus torch/transformers/peft/trl —
-**not available in the current dev environment, so no model has been
-trained yet**; the pipeline is ready to run and refuses to fake it.
+**not available in the current dev environment, so no SLM has been
+fine-tuned yet**; the pipeline is ready to run and refuses to fake it.
+(The CPU Lyia classifier above is trained and is the current best
+local model; the SLM path remains for a later GPU run.)
 `shield/hybrid/serve_slm.py` serves the adapter behind the
 `HttpSlmClassifier` contract (fail-closed to UNKNOWN/escalate), with
 GGUF/llama.cpp export as the on-device alternative.
@@ -125,7 +159,10 @@ precision >=0.95, ECE <=0.05, latency p95 <=250 ms, UNKNOWN rate
 ```bash
 .venv/bin/python -m shield.hybrid.demo          # benign / malicious / compromised-file / uncertain, e2e
 .venv/bin/python -m pytest tests/hybrid/ -q     # unit + localhost HTTP e2e
+.venv/bin/python -m shield.hybrid.demo --classifier cpu   # e2e with CPU-trained Lyia model
 .venv/bin/python -m shield.hybrid.training      # dataset export + baseline eval (dry-run)
+# retrain CPU model (needs scikit-learn in a training venv):
+# python -m shield.hybrid.train_cpu             # -> artifacts/hybrid-classifier/cpu-model.json
 .venv/bin/python -m shield.hybrid.train_lora --dry-run   # validate LoRA data/config
 # GPU host: pip install torch transformers peft trl datasets accelerate bitsandbytes
 # .venv/bin/python -m shield.hybrid.train_lora --train artifacts/hybrid-classifier/train.jsonl --val artifacts/hybrid-classifier/val.jsonl
@@ -134,13 +171,15 @@ precision >=0.95, ECE <=0.05, latency p95 <=250 ms, UNKNOWN rate
 
 ## Real vs pluggable vs planned
 
-- **Real today:** pre-filter signatures, redaction, signed A2A
+- **Real today:** CPU-trained Lyia classifier (TF-IDF+logreg, stdlib
+  inference, fail-closed), pre-filter signatures, redaction, signed A2A
   escalation/adjudication/HITL envelopes with replay protection,
   hash-chained receipts, human queue with fail-safe timeout, dataset
   builder/evaluator, localhost HTTP transport (TLS-ready).
 - **Pluggable:** local SLM backend and cloud reasoning model via HTTP
   adapters with fail-closed semantics.
 - **Planned:** fine-tuned local SLM (2,358-example dataset, LoRA trainer
-  and server ready; model not trained — needs a GPU run), frontier cloud verifier, production TLS deployment and key
+  and server ready; SLM not trained — needs a GPU run; CPU Lyia model
+  above is trained but has not passed acceptance gates), frontier cloud verifier, production TLS deployment and key
   provisioning for both agent DIDs, wiring into the sensor/gate runtime
   paths.
