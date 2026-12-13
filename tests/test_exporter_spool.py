@@ -105,7 +105,7 @@ def test_replay_pending_delivers_a_previously_failed_decision(mock_bcc, mock_loa
 
     from shield.integrity_exporter import IntegrityExporter
 
-    exporter = IntegrityExporter(bcc_middleware_url="http://unused", spool_db_path=tmp_path / "spool.db")
+    exporter = IntegrityExporter(bcc_middleware_url="https://bcc.example", spool_db_path=tmp_path / "spool.db")
     decision = PolicyDecision(
         device_id="dev-test",
         event_ref=EventRef(klass="network_flow", event_id="evt-test-1"),

@@ -33,6 +33,8 @@ from typing import Any
 
 from integrity_sdk import did as sdk_did
 
+from ..transport_security import secure_urlopen
+
 _DEFAULT_TIMEOUT_SECONDS = 5.0
 
 
@@ -43,7 +45,7 @@ def _now_iso() -> str:
 def _reachable(url: str, *, timeout: float) -> bool:
     request = urllib.request.Request(url, method="GET", headers={"Accept": "application/json"})
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with secure_urlopen(request, timeout=timeout, purpose='exporter preflight') as response:
             return 200 <= response.status < 300
     except Exception:  # noqa: BLE001 - a preflight check reports False/None, never raises
         return False
@@ -56,7 +58,7 @@ def _oracle_registered(oracle_url: str, agent_id: str, *, timeout: float) -> boo
     url = f"{oracle_url.rstrip('/')}/v1/agent/{urllib.parse.quote(agent_id, safe='')}"
     request = urllib.request.Request(url, method="GET", headers={"Accept": "application/json"})
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with secure_urlopen(request, timeout=timeout, purpose='exporter preflight') as response:
             return 200 <= response.status < 300
     except urllib.error.HTTPError as exc:
         if exc.code == 404:

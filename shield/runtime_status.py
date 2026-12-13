@@ -12,6 +12,7 @@ from urllib.request import Request, urlopen
 from .config import DeviceConfig
 from .config.tls import build_client_context
 from .device_assertion import device_auth_header
+from .transport_security import secure_urlopen
 
 logger = logging.getLogger("shield.runtime_status")
 
@@ -99,7 +100,7 @@ class BackendEvidencePublisher:
             method="POST",
         )
         context = build_client_context(self.device_config)
-        with urlopen(request, timeout=self.timeout, **({"context": context} if context else {})) as response:
+        with secure_urlopen(request, timeout=self.timeout, context=context, purpose='device control plane') as response:
             if not 200 <= getattr(response, "status", 200) < 300:
                 raise OSError(f"backend returned HTTP {response.status}")
 
@@ -159,7 +160,7 @@ def publish_runtime_status(
     )
     try:
         context = build_client_context(device_config)
-        with urlopen(request, timeout=timeout, **({"context": context} if context else {})) as response:
+        with secure_urlopen(request, timeout=timeout, context=context, purpose='device control plane') as response:
             if not 200 <= getattr(response, "status", 200) < 300:
                 raise OSError(f"backend returned HTTP {response.status}")
         return True

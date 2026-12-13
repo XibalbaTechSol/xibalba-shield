@@ -7,7 +7,15 @@ export const DEFAULT_LOCAL_COCKPIT_URL = 'http://127.0.0.1:8788'
 
 export class ShieldApi {
   constructor(baseUrl, tenantId, adminToken) {
-    this.baseUrl = String(baseUrl || window.location.origin).replace(/\/+$/, '')
+    const rawBase = String(baseUrl || window.location.origin).replace(/\/+$/, '')
+    // Credentials (cookie + bearer) must never ride plaintext HTTP off-loopback.
+    const parsed = new URL(rawBase)
+    const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(parsed.hostname) || parsed.hostname.startsWith('127.')
+    if (parsed.protocol !== 'https:' && !loopback) {
+      throw new Error('Shield API base URL must use HTTPS (loopback HTTP allowed for local dev)')
+    }
+    if (parsed.username || parsed.password) throw new Error('Shield API base URL must not embed credentials')
+    this.baseUrl = rawBase
     this.tenantId = String(tenantId || '').trim()
     this.adminToken = String(adminToken || '').trim()
     this.devProxy = this.adminToken === '__shield_local_proxy__'
@@ -22,7 +30,7 @@ export class ShieldApi {
     else if (token || this.adminToken) headers.Authorization = `Bearer ${token || this.adminToken}`
     // The operator session is an HttpOnly cookie this code cannot read, so it has to ride along
     // on every request. `adminToken` remains only for machine-minted tokens passed in explicitly.
-    const response = await fetch(url, { method, headers, credentials: 'include', body: body === undefined ? undefined : JSON.stringify(body) })
+    const response = await fetch(url, { method, headers, credentials: 'include', redirect: 'error', body: body === undefined ? undefined : JSON.stringify(body) })
     const payload = await response.json().catch(() => ({}))
     if (!response.ok) throw new Error(payload.error || payload.message || `${response.status} ${response.statusText}`)
     return payload

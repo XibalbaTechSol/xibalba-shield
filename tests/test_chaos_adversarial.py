@@ -114,7 +114,7 @@ def test_sequential_exports_use_strictly_increasing_nonces(mock_load_did, mock_c
         captured_nonces.append(commitment["nonce"])
         return {"authorized": True}
 
-    exporter = IntegrityExporter(bcc_middleware_url="http://unused", spool_db_path=tmp_path / "spool.db")
+    exporter = IntegrityExporter(bcc_middleware_url="https://unused.example", spool_db_path=tmp_path / "spool.db")
 
     with patch("shield.integrity_exporter.exporter.bcc.submit_commitment", side_effect=_fake_submit):
         for i in range(5):
@@ -197,7 +197,7 @@ def test_export_decision_still_returns_a_clean_failure_when_disk_is_also_full(mo
     blocker = tmp_path / "not-a-directory"
     blocker.write_text("a file, not a directory")
 
-    exporter = IntegrityExporter(bcc_middleware_url="http://unused", spool_db_path=blocker / "nested" / "spool.db")
+    exporter = IntegrityExporter(bcc_middleware_url="https://unused.example", spool_db_path=blocker / "nested" / "spool.db")
     result = exporter.export_decision(PolicyDecision(
         device_id="dev-test",
         event_ref=EventRef(klass="network_flow", event_id="evt-1"),
@@ -312,7 +312,7 @@ def test_a_fresh_exporter_instance_after_restart_delivers_what_the_old_one_spool
     mock_client_cls.return_value = MagicMock(_batcher=None)
 
     spool_path = tmp_path / "spool.db"
-    old_exporter = IntegrityExporter(bcc_middleware_url="http://unused", spool_db_path=spool_path)
+    old_exporter = IntegrityExporter(bcc_middleware_url="https://unused.example", spool_db_path=spool_path)
     old_exporter.export_decision(PolicyDecision(
         device_id="dev-test",
         event_ref=EventRef(klass="network_flow", event_id="evt-1"),
@@ -324,7 +324,7 @@ def test_a_fresh_exporter_instance_after_restart_delivers_what_the_old_one_spool
 
     mock_bcc.submit_commitment.side_effect = None
     mock_bcc.submit_commitment.return_value = {"authorized": True}
-    new_exporter = IntegrityExporter(bcc_middleware_url="http://unused", spool_db_path=spool_path)
+    new_exporter = IntegrityExporter(bcc_middleware_url="https://unused.example", spool_db_path=spool_path)
     result = new_exporter.replay_pending()
 
     assert result.delivered == 1

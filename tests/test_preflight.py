@@ -56,7 +56,7 @@ def _url(server: HTTPServer) -> str:
 def test_reports_did_load_failure_without_raising(mock_load_did):
     mock_load_did.side_effect = RuntimeError("disk full")
 
-    result = check_did_preflight(bcc_middleware_url="http://unused")
+    result = check_did_preflight(bcc_middleware_url="https://unused.example")
 
     assert result["did_loaded"] is False
     assert "disk full" in result["error"]

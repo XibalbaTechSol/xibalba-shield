@@ -33,7 +33,8 @@ class SupabaseAuthVerifier:
         jwks_client: PyJWKClient | None = None,
     ) -> None:
         raw_url = supabase_url or os.getenv("SUPABASE_URL", DEFAULT_SUPABASE_URL)
-        self.supabase_url = raw_url.strip().rstrip("/")
+        from ..transport_security import validate_outbound_url
+        self.supabase_url = validate_outbound_url(raw_url.strip(), purpose="Supabase URL").rstrip("/")
         self.audience = (audience or os.getenv("SUPABASE_JWT_AUDIENCE", DEFAULT_AUDIENCE)).strip()
         self.jwks_url = f"{self.supabase_url}/auth/v1/.well-known/jwks.json"
         self._jwks_client = jwks_client or PyJWKClient(self.jwks_url)

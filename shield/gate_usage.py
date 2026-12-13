@@ -43,6 +43,7 @@ from integrity_sdk.billing import (
 from integrity_sdk.core.receipts import ReceiptError, verify_log
 
 from .gate_receipts import CHECKPOINTS_FILENAME, RECEIPTS_FILENAME
+from .transport_security import secure_urlopen
 
 logger = logging.getLogger(__name__)
 
@@ -239,7 +240,7 @@ def _urllib_transport(context: Any = None, timeout: float = 10.0) -> Transport:
     def send(url: str, body: bytes, headers: dict[str, str]) -> tuple[int, str]:
         request = Request(url, data=body, headers=headers, method="POST")
         try:
-            with urlopen(request, timeout=timeout, **({"context": context} if context else {})) as response:
+            with secure_urlopen(request, timeout=timeout, context=context, purpose='device control plane') as response:
                 return int(getattr(response, "status", 200)), response.read(4096).decode("utf-8", "replace")
         except HTTPError as exc:
             return int(exc.code), exc.read(4096).decode("utf-8", "replace") if exc.fp else ""

@@ -42,7 +42,7 @@ def test_worker_records_terminal_failure(request):
 
 
 @patch("shield.remediation_worker.json.load", return_value={"request": None})
-@patch("shield.remediation_worker.urlopen")
+@patch("shield.remediation_worker.secure_urlopen")
 @patch("shield.remediation_worker.build_client_context")
 def test_worker_uses_configured_mtls_context(build_context, urlopen, _json_load):
     config = DeviceConfig(

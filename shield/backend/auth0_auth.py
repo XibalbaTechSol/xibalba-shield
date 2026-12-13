@@ -31,8 +31,8 @@ class Auth0Verifier:
     ) -> None:
         raw_domain = domain if domain is not None else os.getenv("AUTH0_DOMAIN", DEFAULT_AUTH0_DOMAIN)
         self.domain = raw_domain.strip().removeprefix("https://").removeprefix("http://").rstrip("/")
-        if not self.domain:
-            raise ValueError("Auth0 domain must not be empty")
+        if not self.domain or any(c in self.domain for c in "/@:?# "):
+            raise ValueError("Auth0 domain must not be empty and must be a bare hostname")
         self.client_id = (client_id or os.getenv("AUTH0_CLIENT_ID", DEFAULT_AUTH0_CLIENT_ID)).strip()
         self.audience = (audience or os.getenv("AUTH0_AUDIENCE", "")).strip() or None
         self.issuer = f"https://{self.domain}/"

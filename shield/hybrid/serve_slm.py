@@ -87,7 +87,11 @@ def make_handler(service: SlmService):
             if self.path != "/classify":
                 return self._send(404, {"error": "not found"})
             try:
-                obs = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                length = int(self.headers.get("Content-Length", "0"))
+                if length <= 0 or length > 1_000_000:
+                    return self._send(413, {"label": "UNKNOWN", "confidence": 0.0,
+                                            "rationale": "request too large", "signals": []})
+                obs = json.loads(self.rfile.read(length))
             except Exception:
                 return self._send(400, {"label": "UNKNOWN", "confidence": 0.0,
                                         "rationale": "bad request", "signals": []})
@@ -101,8 +105,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--base-model", default="Qwen/Qwen2.5-0.5B-Instruct")
     p.add_argument("--adapter", default="")
     p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--allow-non-loopback", action="store_true",
+                   help="bind beyond loopback (plain HTTP: only behind a TLS proxy)")
     p.add_argument("--port", type=int, default=8436)
     args = p.parse_args(argv)
+    from ..transport_security import is_loopback_host
+    if not is_loopback_host(args.host) and not args.allow_non_loopback:
+        p.error("refusing non-loopback bind without --allow-non-loopback (plain HTTP service)")
     server = ThreadingHTTPServer((args.host, args.port),
                                  make_handler(SlmService(args.base_model, args.adapter)))
     print(f"shield.local SLM serving on http://{args.host}:{args.port}/classify")

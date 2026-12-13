@@ -22,6 +22,8 @@ from typing import Mapping, Optional
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 
+from shield.transport_security import secure_urlopen
+
 from integrity_sdk.core.decision import DENY, ENFORCE, LOG_ONLY, NO_MATCH, PERMIT, resolve as resolve_decision
 from integrity_sdk.core.opa import OpaClient, OpaError
 from integrity_sdk.core.packs import LoadedPack
@@ -196,7 +198,7 @@ class PolicyEngine:
         Shield itself supervises the OPA process."""
         try:
             request = Request(f"{self.opa_url.rstrip('/')}/health", method="GET")
-            with urlopen(request, timeout=timeout) as response:
+            with secure_urlopen(request, timeout=timeout) as response:
                 self._opa_healthy = 200 <= getattr(response, "status", 200) < 300
                 self._last_opa_error = None if self._opa_healthy else f"HTTP {response.status}"
         except (OSError, URLError) as exc:

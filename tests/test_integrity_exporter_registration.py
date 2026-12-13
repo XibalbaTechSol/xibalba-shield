@@ -46,7 +46,7 @@ def _make(tmp_path, monkeypatch, oracle_url=ORACLE, label="xibalba-shield-reg-te
         bcc.NonceStore.return_value = MagicMock()
         client.return_value = MagicMock(_batcher=None)
         return IntegrityExporter(
-            bcc_middleware_url="http://unused", oracle_url=oracle_url, agent_label=label,
+            bcc_middleware_url="https://unused.example", oracle_url=oracle_url, agent_label=label,
             spool_db_path=tmp_path / "spool.db",
         )
 

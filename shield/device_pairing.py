@@ -40,6 +40,8 @@ from typing import Any
 
 from integrity_sdk.did import Keypair, fingerprint_for_pubkey
 
+from .transport_security import secure_urlopen, validate_outbound_url
+
 DEFAULT_SHIELD_HOME = Path.home() / ".shield"
 DEFAULT_CLOUD_BACKEND = "https://xibalba-shield.onrender.com"
 
@@ -191,7 +193,7 @@ class DevicePairingFlow:
     """Manages initiating pairing, loopback listener, and status polling."""
 
     def __init__(self, backend_url: str = DEFAULT_CLOUD_BACKEND, shield_home: Path | None = None) -> None:
-        self.backend_url = backend_url.rstrip("/")
+        self.backend_url = validate_outbound_url(backend_url, purpose='pairing backend URL').rstrip("/")
         self.shield_home = Path(shield_home or DEFAULT_SHIELD_HOME)
         self.shield_home.mkdir(parents=True, exist_ok=True)
         self.device_id = detect_device_id()
@@ -233,7 +235,7 @@ class DevicePairingFlow:
             method="POST",
         )
         try:
-            with urllib.request.urlopen(req, timeout=10) as resp:
+            with secure_urlopen(req, timeout=10, purpose='device pairing') as resp:
                 result = json.loads(resp.read().decode("utf-8"))
             self._device_code = result.get("device_code")
             return result
@@ -249,7 +251,7 @@ class DevicePairingFlow:
         """
         url = f"{self.backend_url}/api/shield/device/pair/{urllib.parse.quote(device_code)}/status"
         req = urllib.request.Request(url, headers={"Accept": "application/json"}, method="GET")
-        with urllib.request.urlopen(req, timeout=8) as resp:
+        with secure_urlopen(req, timeout=8, purpose='device pairing status') as resp:
             return json.loads(resp.read().decode("utf-8"))
 
     def redeem(self, device_code: str | None = None) -> dict[str, Any]:
@@ -272,7 +274,7 @@ class DevicePairingFlow:
             method="POST",
         )
         try:
-            with urllib.request.urlopen(req, timeout=10) as resp:
+            with secure_urlopen(req, timeout=10, purpose='device pairing') as resp:
                 return json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
             err_body = exc.read().decode("utf-8", errors="replace")
@@ -307,6 +309,10 @@ class DevicePairingFlow:
             user_code = req["user_code"]
             device_code = req["device_code"]
             verification_url = req.get("verification_url") or f"{self.backend_url}/#pair?code={user_code}"
+            try:
+                validate_outbound_url(str(verification_url).split("#")[0], purpose='pairing verification URL')
+            except ValueError:
+                verification_url = f"{self.backend_url}/#pair?code={user_code}"
             interval = req.get("interval", 2)
 
             print("\n" + "=" * 64)

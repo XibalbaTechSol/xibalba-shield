@@ -63,7 +63,8 @@ class TokenLabTier3Backend:
         timeout_seconds: float = 20.0,
         temperature: float = 0.0,
     ) -> None:
-        self.endpoint = _normalize_endpoint(endpoint)
+        from shield.transport_security import validate_outbound_url
+        self.endpoint = validate_outbound_url(_normalize_endpoint(endpoint), purpose="TokenLab endpoint")
         self.api_key = api_key or os.environ.get("AMD_TOKENLAB_API_KEY", "")
         self.model = model or DEFAULT_TOKENLAB_MODEL
         if timeout_seconds <= 0:
@@ -95,7 +96,7 @@ class TokenLabTier3Backend:
                 self.endpoint,
                 json=payload,
                 headers=headers,
-                timeout=self.timeout_seconds,
+                timeout=self.timeout_seconds, verify=True, follow_redirects=False, trust_env=False,
             )
 
             if response.status_code < 200 or response.status_code >= 300:

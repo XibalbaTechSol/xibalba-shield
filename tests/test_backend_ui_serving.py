@@ -234,3 +234,20 @@ def test_root_falls_back_to_builtin_console_without_a_dist(tmp_path):
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_signin_ui_has_no_prefilled_or_quick_fill_login():
+    """Production sign-in UI (web + device app) must not ship prefilled
+    credentials, quick-fill chips, or one-click/demo login options."""
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    signin = (root / "ui" / "src" / "components" / "SignIn.jsx").read_text(encoding="utf-8")
+    for forbidden in ("quickFill", "Quick fill", "local-connect", "connectLocal"):
+        assert forbidden not in signin
+    # Email/password state starts empty (no prefilled credentials).
+    assert "useState('')" in signin
+    device_src = root / "device-app" / "src"
+    for path in device_src.rglob("*.jsx"):
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        assert "quickFill" not in text and "Quick fill" not in text, path
