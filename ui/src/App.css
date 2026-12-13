@@ -2167,34 +2167,6 @@ h1, h2, h3, h4, b {
   box-shadow: 0 0 0 2px var(--accent-soft);
 }
 
-.dev-auth-helper {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 2px 0 14px;
-  flex-wrap: wrap;
-  font-size: 11px;
-  color: var(--dim);
-}
-
-.dev-auth-helper .chip-btn {
-  padding: 3px 8px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid var(--line);
-  border-radius: 0;
-  color: var(--accent-text);
-  font-size: 11px;
-  font-family: var(--font-mono);
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-
-.dev-auth-helper .chip-btn:hover {
-  background: var(--accent-soft);
-  border-color: var(--accent);
-  color: var(--text);
-}
-
 .auth-error {
   padding: 10px 12px;
   border: 1px solid color-mix(in srgb, var(--red) 40%, transparent);

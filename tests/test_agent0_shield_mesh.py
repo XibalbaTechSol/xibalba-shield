@@ -120,25 +120,14 @@ def test_save_opa_policy_and_status(tmp_path):
     assert custom_entry["rego"] == valid_rego
 
 
-def test_handle_agent0_talk_shield_local_and_cloud():
-    # shield.local (token 4)
-    resp_local = _handle_agent0_talk(
-        message="perform socket scan on /proc/net/tcp",
-        token_id=4,
-        chain_id=84532,
-    )
-    assert resp_local["status"] == "completed"
-    assert "Jev Fast Classifier" in resp_local["response"]
-    assert resp_local["a2a_envelope"]["model"] == "jev-fast-classifier"
-    assert resp_local["a2a_envelope"]["sender_did"] == "did:integrity:68fed1331613937555a59398223e8e87520a87dd0305aac4fd7ecdc32a14a861"
-
-    # shield.cloud (token 5)
-    resp_cloud = _handle_agent0_talk(
-        message="correlate threats across the fleet",
-        token_id=5,
-        chain_id=84532,
-    )
-    assert resp_cloud["status"] == "completed"
-    assert "Hermes 3 Reasoning Engine" in resp_cloud["response"]
-    assert resp_cloud["a2a_envelope"]["model"] == "hermes-3-70b"
-    assert resp_cloud["a2a_envelope"]["sender_did"] == "did:integrity:2ea17967f7a65589d570ca7e800844701fb36e6aa7374243e8766de8651f6bc4"
+def test_handle_agent0_talk_shield_local_and_cloud(monkeypatch):
+    # Production: no canned shield.local/shield.cloud replies or fixture DIDs.
+    monkeypatch.delenv("SHIELD_DEMO_MODE", raising=False)
+    monkeypatch.delenv("SHIELD_REAL_TELEMETRY_ONLY", raising=False)
+    for token_id in (4, 5):
+        resp = _handle_agent0_talk(message="perform socket scan", token_id=token_id, chain_id=84532)
+        assert resp["status"] == "unavailable"
+        assert resp["source"] == "unavailable" and resp["synthetic"] is False
+        assert resp["a2a_envelope"]["sender_did"] is None
+        assert resp["a2a_envelope"]["model"] is None
+    assert _get_agent0_passport(token_id=4, chain_id=84532) is None

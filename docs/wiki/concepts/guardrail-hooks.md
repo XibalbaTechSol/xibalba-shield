@@ -2,7 +2,7 @@
 title: Guardrail Hooks
 acronyms: []
 created: 2026-08-12
-updated: 2026-11-12
+updated: 2026-12-13
 type: concept
 tags: [enforcement, compliance]
 confidence: high
@@ -31,10 +31,11 @@ source_files:
   - [The zone mask (--zone-mode)](#the-zone-mask-zone-mode)
   - [Usage reports and the backend ledger (shield usage-report)](#usage-reports-and-the-backend-ledger-shield-usage-report)
 - [Related pages](#related-pages)
+- [Architecture correction (2026-12-13)](#architecture-correction-2026-12-13)
 
 ## Overview
 
-`shield/guardrail_hooks/` is six real modules, one per semantic boundary an instrumented agent
+`shield/guardrail_hooks/` is seven real modules (six semantic hooks plus `sentry_gate.py` / `guard_sentry_tool_call`, Proof-of-Justification first, then router policy), one per semantic boundary an instrumented agent
 runtime crosses. Each wraps a caller-supplied action with a policy check before (or, for one
 hook, after) that action runs:
 
@@ -236,8 +237,8 @@ hosted oracle in the request path.
     devices, 5,000 decisions per device, no enforce). `pro` and `team` exist only once their price,
     allowance and overage are set. Any invalid value means that plan is not loaded, and the reason is logged. A tenant's
     plan is the `tenant_plans` row (`shield/backend/plans_store.py`). No row means free. No HTTP setter
-    exists yet, because tenant-scoped admin tokens would let a tenant upgrade itself. Phase 3c's Stripe webhook will
-    write it.
+    exists, because tenant-scoped admin tokens would let a tenant upgrade itself. Phase 3c's Stripe webhook
+    is the writer (see [Billing, Metering & Entitlement](billing-and-metering.md)).
   - **Environment variables. Setting them on Render is an operator action:**
     `SHIELD_ENTITLEMENT_SIGNING_KEY` (Ed25519 private key as inline PKCS#8 PEM; `\n` escapes
     accepted) or `SHIELD_ENTITLEMENT_SIGNING_KEY_FILE` (a path to it). Set exactly one. If neither is set,
@@ -308,3 +309,11 @@ split; a later audit spot-checks it (design §3.4).
   documented above
 - [Action Broker](action-broker.md) — the counter-example that *is* wired into the live loop
 - [Policy Engine](policy-engine.md) — every hook's underlying decision source
+
+## Architecture correction (2026-12-13)
+
+Hooks go through the router, so unresolved escalation reaches a hook as `contain`,
+and router observe mode turns would-block decisions into `log_only`, allowing the
+wrapped call. The gate wire contract also carries conditional `zone_mask`. Shipped
+packs do not match output categories or ingress identity; only supplied risk level is
+policy-relevant there. See [Sentry](sentry.md).

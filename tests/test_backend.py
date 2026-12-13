@@ -828,12 +828,23 @@ def test_backend_records_and_lists_enforcement_outcomes(tmp_path):
         store.close()
 
 
-def test_backend_demo_seed_populates_console_data(tmp_path):
+def test_backend_demo_seed_populates_console_data(tmp_path, monkeypatch):
     server, store, base = _start_backend(tmp_path)
     try:
+        # Production (no SHIELD_DEMO_MODE): seeding is refused.
+        monkeypatch.delenv("SHIELD_DEMO_MODE", raising=False)
+        monkeypatch.delenv("SHIELD_REAL_TELEMETRY_ONLY", raising=False)
+        with pytest.raises(urllib.error.HTTPError) as refused:
+            _request(f"{base}/api/shield/demo/seed", method="POST", body={"tenant_id": "demo-tenant"})
+        assert refused.value.code == 403
+        monkeypatch.setenv("SHIELD_DEMO_MODE", "1")
         status, seeded = _request(f"{base}/api/shield/demo/seed", method="POST", body={"tenant_id": "demo-tenant"})
         assert status == 201
+        assert seeded["source"] == "demo" and seeded["synthetic"] is True
         assert seeded["seeded_decisions"] == 4
+        # Seeded rows never count as real agents.
+        _status, agents = _request(f"{base}/api/shield/agents?tenant_id=demo-tenant")
+        assert all(a.get("source") != "enrolled_device" for a in agents["agents"])
         assert seeded["policy_hash"].startswith("sha256:")
 
         _status, summary = _request(f"{base}/api/shield/dashboard-summary?tenant_id=demo-tenant")
@@ -1551,17 +1562,38 @@ def test_commissioning_metrics_requires_admin(tmp_path):
         store.close()
 
 
-def test_backend_default_operator_account_seeded_for_1_click_dev(tmp_path):
+def test_backend_operator_login_requires_explicitly_provisioned_account(tmp_path):
+    """No default/seeded accounts: login only works for an account that was
+    explicitly provisioned (signup, OAuth, or SHIELD_ADMIN_* bootstrap)."""
     server, store, base = _start_backend(tmp_path)
     try:
+        # A fresh backend has no accounts to log in to.
+        for email in ("operator@xibalba.io", "dev@example.com"):
+            with pytest.raises(urllib.error.HTTPError) as caught:
+                _request(
+                    f"{base}/api/shield/auth/login",
+                    method="POST",
+                    token=None,
+                    body={"email": email, "password": "not-a-real-password-123"},
+                )
+            assert caught.value.code == 400
+            assert store.authenticate_account(email=email, password="not-a-real-password-123") is None
+
+        # Provision the operator account explicitly, then login works.
+        store.create_account(
+            tenant_id="tenant-a",
+            email="operator@example.com",
+            password="explicit-test-password-123",
+            display_name="Operator Admin",
+        )
         status, login, token = _request_capture_cookie(
             f"{base}/api/shield/auth/login",
             method="POST",
-            token="",
-            body={"email": "operator@xibalba.io", "password": "Password123!"},
+            token=None,
+            body={"email": "operator@example.com", "password": "explicit-test-password-123"},
         )
         assert status == 200
-        assert login["account"]["email"] == "operator@xibalba.io"
+        assert login["account"]["email"] == "operator@example.com"
         assert login["account"]["role"] == "tenant_admin"
         assert login["tenant_id"] == "tenant-a"
         assert token
@@ -1575,16 +1607,6 @@ def test_backend_default_operator_account_seeded_for_1_click_dev(tmp_path):
         status_no_query, dash_no_query = _request(f"{base}/api/shield/dashboard-summary", token=token)
         assert status_no_query == 200
         assert dash_no_query["tenant_id"] == "tenant-a"
-
-        # Verify quick fill dev account
-        status, dev_login, _ = _request_capture_cookie(
-            f"{base}/api/shield/auth/login",
-            method="POST",
-            token="",
-            body={"email": "dev@example.com", "password": "DevPassword123!"},
-        )
-        assert status == 200
-        assert dev_login["account"]["email"] == "dev@example.com"
     finally:
         server.shutdown()
         store.close()

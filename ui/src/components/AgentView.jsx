@@ -21,7 +21,8 @@ import {
 } from 'lucide-react'
 
 const DEFAULT_RESPONDER_CAPABILITIES = {
-  freeze_process: true,
+  // Unreported capability is unknown/false, never assumed ready.
+  freeze_process: false,
   kill_process: false,
   freeze_cgroup: false,
   block_flow: false,
@@ -54,20 +55,20 @@ function Agent0ContainmentMessengerModal({ agent, onClose, api }) {
     {
       id: 'init',
       sender: 'agent',
-      text: `Hello. I am ${agent.name || 'AGY Autonomous Control Agent'} (Passport #${agent.tokenId || 10774} on ${agent.chainName || 'Base Sepolia'}). My runtime is confined by Shield eBPF socket probes and verified against DID ${agent.did || 'did:integrity:b1a72980e8e45e97c7b92982a89b1963e470b45fa955c9bd245f046e1e32e39a'}. How can I assist your containment audit?`,
+      text: `Local console greeting (not an agent message). Selected agent: ${agent.name || 'unknown'}${agent.tokenId ? ` (Passport #${agent.tokenId} on ${agent.chainName || 'unknown chain'})` : ''}${agent.did ? `, DID ${agent.did}` : ', DID unknown'}. Confinement and verification status are shown from reported telemetry only.`,
       timestamp: new Date().toLocaleTimeString(),
       parts: [
         {
           kind: 'data',
           data: {
-            actor_wallet: agent.actor_wallet || '0x388D0180725E0F757C6Ef01ef0474E718faA3776',
-            passport_token: `#${agent.tokenId || 10774}`,
-            chain: agent.chainName || 'Base Sepolia (84532)',
-            status: agent.status || 'claimed',
-            tier: agent.tier || 2,
-            wallet_confined: true,
-            ebpf_hardware_sensor: 'attached',
-            delegation_executed: true,
+            actor_wallet: agent.actor_wallet || null,
+            passport_token: agent.tokenId ? `#${agent.tokenId}` : null,
+            chain: agent.chainName || null,
+            status: agent.status || 'unknown',
+            tier: agent.tier ?? null,
+            wallet_confined: agent.wallet_confined ?? null,
+            ebpf_hardware_sensor: agent.ebpf_sensor || 'unknown',
+            delegation_executed: agent.delegation_executed ?? null,
           },
         },
       ],
@@ -105,7 +106,7 @@ function Agent0ContainmentMessengerModal({ agent, onClose, api }) {
         contextId: isNewConv ? null : contextId,
         newConversation: isNewConv,
         agentDid: agent.did || '',
-        tokenId: agent.tokenId || 10774,
+        tokenId: agent.tokenId ?? null,
         chainId: agent.chainId || 84532,
       })
 
@@ -155,7 +156,7 @@ function Agent0ContainmentMessengerModal({ agent, onClose, api }) {
     const transcript = {
       agent: {
         name: agent.name,
-        tokenId: agent.tokenId || 10774,
+        tokenId: agent.tokenId ?? null,
         chainId: agent.chainId || 84532,
         did: agent.did,
         actor_wallet: agent.actor_wallet,
@@ -168,7 +169,7 @@ function Agent0ContainmentMessengerModal({ agent, onClose, api }) {
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `agent0-containment-${agent.tokenId || '10774'}-${Date.now()}.json`
+    a.download = `agent0-containment-${agent.tokenId || 'unknown'}-${Date.now()}.json`
     a.click()
     URL.revokeObjectURL(url)
   }
@@ -212,7 +213,7 @@ function Agent0ContainmentMessengerModal({ agent, onClose, api }) {
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>{agent.name || 'AGY Autonomous Control Agent'}</h3>
                 <span className="live-status-pill" style={{ background: 'rgba(56, 189, 248, 0.15)', color: '#38bdf8', borderColor: 'rgba(56, 189, 248, 0.3)' }}>
-                  #{agent.tokenId || 10774} · {agent.chainName || 'Base Sepolia'}
+                  {agent.tokenId ? `#${agent.tokenId}` : 'token unknown'} · {agent.chainName || 'chain unknown'}
                 </span>
                 <span className="live-status-pill good" style={{ fontSize: 11 }}>
                   <ShieldCheck size={12} /> Confined
@@ -671,7 +672,7 @@ function AgentDetailDrawer({
 
   const agent0Data = {
     name: selected.device_id || 'AGY Autonomous Control Agent',
-    tokenId: selected.agent0_token_id || 10774,
+    tokenId: selected.agent0_token_id ?? null,
     chainId: 84532,
     chainName: 'Base Sepolia',
     did: selected.did || 'did:integrity:b1a72980e8e45e97c7b92982a89b1963e470b45fa955c9bd245f046e1e32e39a',
@@ -752,7 +753,7 @@ function AgentDetailDrawer({
                     <small>Public Passport (ERC-8004)</small>
                     <div style={{ marginTop: 4 }}>
                       <code style={{ fontSize: 13, fontWeight: 700, color: '#38bdf8' }}>
-                        {selected.agent0_token_id ? `Base Sepolia #${selected.agent0_token_id}` : 'Base Sepolia #10774 (Claimed / Verified)'}
+                        {selected.agent0_token_id ? `Base Sepolia #${selected.agent0_token_id}` : 'Agent0 token not reported'}
                       </code>
                     </div>
                   </div>
@@ -1021,7 +1022,7 @@ export function AgentView({ data, refresh, api }) {
   const [showPairModal, setShowPairModal] = useState(false)
   const [a2aAgent, setA2AAgent] = useState(null)
   const [remediation, setRemediation] = useState({ action: 'retry', message: '' })
-  const [guardrails, setGuardrails] = useState({ toolCalls: true, modelRouting: true, retrieval: true, outputChecks: true, postAction: true })
+  const [guardrails, setGuardrails] = useState({ toolCalls: false, modelRouting: false, retrieval: false, outputChecks: false, postAction: false })
   const [guardrailMessage, setGuardrailMessage] = useState('')
   const [registrationMessage, setRegistrationMessage] = useState('')
   const [agentTelemetry, setAgentTelemetry] = useState(null)

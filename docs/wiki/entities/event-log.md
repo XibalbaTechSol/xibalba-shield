@@ -17,6 +17,7 @@ source_files:
 - [Optional HMAC hash-chain tamper evidence](#optional-hmac-hash-chain-tamper-evidence)
 - [What this detects, and what it honestly does not](#what-this-detects-and-what-it-honestly-does-not)
 - [Related pages](#related-pages)
+- [Architecture correction (2026-12-13)](#architecture-correction-2026-12-13)
 
 ## Overview
 
@@ -55,12 +56,12 @@ When constructed with `integrity_key_path`, every appended row gets an `_integri
 Each entry's hash chains to the previous entry's hash, and the whole chain is HMAC-signed with a
 key read from `integrity_key_path`. `verify()` re-walks the file, recomputing each hash and HMAC
 and checking `previous_hash` continuity, returning `{"ok": False, ...}` with the specific line and
-reason on the first mismatch, edit, or truncation-continuity break. `shield --log-integrity-key
+reason on the first mismatch or edit. `shield run --log-integrity-key
 ... run` enables writing this; `shield verify-log --integrity-key ...` runs the check.
 
 ## What this detects, and what it honestly does not
 
-This detects edits, truncation-continuity breaks, and verification against the wrong key. It
+This detects edits and verification against the wrong key. It does **not** detect tail truncation: deleting trailing rows verifies cleanly, and a missing log verifies ok with zero checked. It
 does **not** stop root from deleting the log file, killing the Shield process before it can
 write, or stealing the HMAC key — all of that remains honestly documented as an open limitation,
 not papered over as "tamper-proof." See
@@ -72,3 +73,9 @@ and isn't sufficient for as an audit artifact.
 - [Event Router](../concepts/event-router.md) — the sole writer, via `append()`
 - [Compliance Evidence Trail](../queries/compliance-evidence-trail.md) — what local log evidence
   is and isn't sufficient for
+
+## Architecture correction (2026-12-13)
+
+The log has no rotation, no fsync, and no explicit file mode; each chained append
+rescans the file for the last hash. Any embedding code holding an `EventLog` can
+append, though CLI wiring writes via the router.

@@ -460,7 +460,7 @@ def test_sentry_api_end_to_end(tmp_path):
         base_url = f"http://{host}:{port}"
 
         # 1. GET /api/sentry/status
-        req = Request(f"{base_url}/api/sentry/status")
+        req = Request(f"{base_url}/api/sentry/status", headers={"Authorization": f"Bearer {admin_token}"})
         with urlopen(req) as resp:
             data = json.loads(resp.read().decode("utf-8"))
             assert data["ok"] is True
@@ -483,7 +483,7 @@ def test_sentry_api_end_to_end(tmp_path):
         req = Request(
             f"{base_url}/api/sentry/ingress/taint",
             data=json.dumps(ingress_payload).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
+            headers={"Content-Type": "application/json", "Authorization": f"Bearer {admin_token}"},
             method="POST",
         )
         with urlopen(req) as resp:
@@ -504,7 +504,7 @@ def test_sentry_api_end_to_end(tmp_path):
         req = Request(
             f"{base_url}/api/sentry/canary/check",
             data=json.dumps(check_payload).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
+            headers={"Content-Type": "application/json", "Authorization": f"Bearer {admin_token}"},
             method="POST",
         )
         with urlopen(req) as resp:
@@ -525,7 +525,7 @@ def test_sentry_api_end_to_end(tmp_path):
         req = Request(
             f"{base_url}/api/sentry/authorize-action",
             data=json.dumps(auth_payload).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
+            headers={"Content-Type": "application/json", "Authorization": f"Bearer {admin_token}"},
             method="POST",
         )
         with urlopen(req) as resp:
@@ -545,7 +545,7 @@ def test_sentry_api_end_to_end(tmp_path):
         req = Request(
             f"{base_url}/api/sentry/verify-ticket",
             data=json.dumps(verify_payload).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
+            headers={"Content-Type": "application/json", "Authorization": f"Bearer {admin_token}"},
             method="POST",
         )
         with urlopen(req) as resp:
@@ -558,7 +558,7 @@ def test_sentry_api_end_to_end(tmp_path):
         req_replay = Request(
             f"{base_url}/api/sentry/verify-ticket",
             data=json.dumps(verify_payload).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
+            headers={"Content-Type": "application/json", "Authorization": f"Bearer {admin_token}"},
             method="POST",
         )
         with pytest.raises(HTTPError) as exc_info:
@@ -566,7 +566,7 @@ def test_sentry_api_end_to_end(tmp_path):
         assert exc_info.value.code == 409
 
         # 6. GET /api/sentry/siem/ocsf (queries audit stream)
-        req = Request(f"{base_url}/api/sentry/siem/ocsf?tenant_id=tenant-sentry-test&profile=ocsf")
+        req = Request(f"{base_url}/api/sentry/siem/ocsf?tenant_id=tenant-sentry-test&profile=ocsf", headers={"Authorization": f"Bearer {admin_token}"})
         with urlopen(req) as resp:
             data = json.loads(resp.read().decode("utf-8"))
             assert data["ok"] is True
@@ -574,7 +574,7 @@ def test_sentry_api_end_to_end(tmp_path):
             assert data["events"][0]["class_uid"] == 6003
 
         # 7. GET /api/sentry/siem/ocsf with format=jsonl
-        req = Request(f"{base_url}/api/sentry/siem/ocsf?tenant_id=tenant-sentry-test&format=jsonl")
+        req = Request(f"{base_url}/api/sentry/siem/ocsf?tenant_id=tenant-sentry-test&format=jsonl", headers={"Authorization": f"Bearer {admin_token}"})
         with urlopen(req) as resp:
             lines = resp.read().decode("utf-8").strip().splitlines()
             assert len(lines) >= 3

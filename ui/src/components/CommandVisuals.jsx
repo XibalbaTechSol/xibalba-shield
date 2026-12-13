@@ -13,9 +13,15 @@ import {
   Lock,
   GitCommit
 } from 'lucide-react';
+import { DEMO_MODE } from '../demoMode';
+
+function UnavailableVisual({ title }) {
+  return (<div className="bg-[#0c121d] border border-[#1e293b] p-4" data-source="unavailable"><div className="text-xs font-mono font-bold uppercase tracking-wider text-white">{title}</div><p className="text-[11px] font-mono text-[#94a3b8] mt-2">Unavailable: no live source is connected for this metric. Enable VITE_SHIELD_DEMO_MODE=1 for the labeled demo fixture.</p></div>);
+}
+
 
 export function AISScoreTrajectory({ liveScore = 0.984 }) {
-  // Generate a realistic 24-point telemetry curve for the Autonomous Integrity Score (AIS)
+  // Demo-only fixture curve (rendered only in DEMO_MODE, labeled in footer) for the Autonomous Integrity Score (AIS)
   // AIS operates on [0, 1] bounded Control Barrier Function state with target >= 0.85
   const [points, setPoints] = useState([
     { time: '12:00', score: 0.982, status: 'nominal', merkle: '0x8f2a...1e4c' },
@@ -33,6 +39,7 @@ export function AISScoreTrajectory({ liveScore = 0.984 }) {
   ]);
 
   const [hoveredPoint, setHoveredPoint] = useState(null);
+  if (!DEMO_MODE) return <UnavailableVisual title="AIS score trajectory" />;
 
   // SVG viewBox geometry
   const width = 640;
@@ -261,7 +268,7 @@ export function AISScoreTrajectory({ liveScore = 0.984 }) {
           </span>
         </div>
         <div className="text-right">
-          <span className="text-slate-500">Oracle Sync: </span>
+          <span className="text-slate-500">DEMO fixture · Oracle Sync: </span>
           <span className="text-white font-semibold">1,248 Blocks Verified</span>
         </div>
       </div>
@@ -270,6 +277,7 @@ export function AISScoreTrajectory({ liveScore = 0.984 }) {
 }
 
 export function ClosedLoopControlHUD() {
+  if (!DEMO_MODE) return <UnavailableVisual title="Closed-loop control" />;
   // Vector plant state y = Cx + v and real-time barrier safety metrics
   const states = [
     { label: 'BARRIER STATE h(x)', value: '+0.134', status: 'SAFE', desc: 'Boundary margin > 0.00' },
@@ -299,6 +307,7 @@ export function ClosedLoopControlHUD() {
 }
 
 export function ThreatSpectrumDistribution() {
+  if (!DEMO_MODE) return <UnavailableVisual title="Containment spectrum" />;
   // Breakdown of automated containment actions & policy execution distribution
   const spectrum = [
     { name: 'SIGSTOP Freeze', count: 18, color: '#f43f5e', percent: 45 },
@@ -319,7 +328,7 @@ export function ThreatSpectrumDistribution() {
               Containment Spectrum by Vector
             </div>
             <div className="text-[10px] font-mono text-[#94a3b8]">
-              Automated Micro-Interventions (Last 24h)
+              DEMO fixture · Automated Micro-Interventions (simulated)
             </div>
           </div>
         </div>
@@ -357,6 +366,7 @@ export function ThreatSpectrumDistribution() {
 }
 
 export function SystemKernelLatencyRadar() {
+  if (!DEMO_MODE) return <UnavailableVisual title="Kernel latency pipeline" />;
   // Decision latency breakdown from eBPF probe -> OPA Engine -> nftables/cgroup commit
   const latencies = [
     { step: 'eBPF Hook Intercept', time: '0.42 μs', p99: '0.85 μs', bar: 20 },
@@ -377,7 +387,7 @@ export function SystemKernelLatencyRadar() {
               Kernel Containment Latency Pipeline
             </div>
             <div className="text-[10px] font-mono text-[#94a3b8]">
-              Sub-Millisecond Edge Enforcement (Mean: 4.2 μs)
+              DEMO fixture · simulated latencies (Mean: 4.2 μs)
             </div>
           </div>
         </div>

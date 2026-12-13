@@ -1,38 +1,53 @@
 ---
-title: Kernel Procfs Network Sensor & Real Containment
-category: concepts
-tags: [procfs, network, eBPF, nftables, containment, security]
-status: active
-last_updated: 2026-11-20
+title: Procfs Network Sensor
+created: 2026-12-13
+updated: 2026-12-13
+type: concept
+tags: [sensors]
+confidence: high
+source_files:
+  - shield/sensors/network.py
+  - shield/agent_core/network_blocker.py
+  - shield/local_api.py
 ---
 
-# Kernel Procfs Network Sensor & Real Containment
+# Procfs Network Sensor
 
-Xibalba Shield incorporates a zero-mock network telemetry and containment subsystem centered on real Linux kernel interfaces (`ProcNetTcpSensor` / `RealLinuxNetworkSensor`).
+> **Architecture correction (2026-12-13):** this sensor was previously described as
+> zero-mock, router-integrated, with iptables rules and SIGKILL escalation. None of
+> that matches the code.
 
 ## Table of contents
 
-- [Telemetry Ingestion via /proc/net/tcp](#telemetry-ingestion-via-proc-net-tcp)
-- [Threat Detection Heuristics](#threat-detection-heuristics)
-- [Real Containment Execution](#real-containment-execution)
+- [What it is](#what-it-is)
+- [Limitations, verified in code](#limitations-verified-in-code)
+- [Direct containment helper](#direct-containment-helper)
 
-## Telemetry Ingestion via `/proc/net/tcp`
+## What it is
 
-Rather than relying on mocked synthetic fixtures, Shield reads active socket tables directly from the host operating system:
-- **IPv4 and IPv6 Tables**: Parsed from `/proc/net/tcp` and `/proc/net/tcp6`.
-- **Address & Port Decoding**: Hex-encoded socket representations (`0100007F:1F90` -> `127.0.0.1:8080`) are decoded into high-fidelity `NetworkFlow` records.
-- **Socket Inode Resolution**: The socket inode is matched across `/proc/[pid]/fd/*` symlinks (`socket:[<inode>]`) to resolve the exact originating Process ID (PID) without requiring elevated root capabilities.
+`ProcNetTcpSensor` (alias `RealLinuxNetworkSensor`, `shield/sensors/network.py`) parses
+`/proc/net/tcp{,6}`, decodes hex addresses, resolves socket inodes to PIDs via
+`/proc/<pid>/fd`, and assigns severity by suspicious destination port. Direction is
+heuristic.
 
-## Threat Detection Heuristics
+## Limitations, verified in code
 
-Shield monitors active flows against high-risk indicators:
-- **Suspicious Outbound C2 Ports**: `SUSPICIOUS_OUTBOUND_PORTS` (`4444`, `1337`, `6667`, `31337`, `8088`, etc.).
-- **Unregistered Outbound Sockets**: Outbound connections to unauthorized IP ranges initiated by background worker or agent processes.
-- **Domain & Flow Correlation**: Discovered flows are cross-referenced against OPA network policy packs.
+- It is **not** a `shield run` sensor choice and is not routed through `EventRouter`
+  by CLI wiring. In-tree uses are listening-port snapshots in the local cockpit and
+  library embedding.
+- `poll()` re-emits the same sockets every interval with no deduplication.
+- If `/proc/net/tcp` is absent it silently falls back to a mock sensor; if no flows are
+  found it fabricates a loopback flow. It is therefore not zero-mock.
+- No OPA/network-policy correlation, domain correlation, or unregistered-socket logic
+  exists in the sensor.
 
-## Real Containment Execution
+## Direct containment helper
 
-When an adversarial or unauthorized flow is identified, `execute_containment_action()` executes deterministic containment:
-1. **Flow Blocking (`block_flow`)**: Utilizes `NftFlowBlocker` to inject nftables / iptables drop rules matching `(src_ip, dst_ip, dst_port, protocol)`.
-2. **Process Termination (`kill_process`)**: Issues `os.kill(pid, signal.SIGTERM)` (with graceful escalation to `SIGKILL` if unacknowledged) directly against the offending process.
-3. **Audit Ledger & Memory Anchoring**: Records the outcome with SHA-256 containment hash and flushes execution telemetry to Super-Cortex memory and the Integrity Exporter.
+`execute_containment_action()` can append an nftables rule (destination IP/protocol/port
+only, into a pre-created `inet xibalba_shield output` chain; no source match, dedupe,
+expiry, or removal) or send SIGTERM. It does not escalate to SIGKILL, writes no
+containment hash, and bypasses the [Action Broker](action-broker.md) protected-process
+guard and readiness gates. Prefer the broker path; this helper is legacy surface.
+
+The production sensor path is eBPF — see [Sensor Model](sensor-model.md) and
+[Enforcement Pipeline](../architecture/enforcement-pipeline.md).

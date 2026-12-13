@@ -16,6 +16,8 @@ import {
   Layers,
   ExternalLink
 } from 'lucide-react';
+import { DEMO_MODE, demoSeed } from '../demoMode';
+import { DemoBanner } from './DemoBanner';
 
 const INITIAL_FROZEN_PROCESSES = [
   {
@@ -73,8 +75,8 @@ export default function ResponseCenterView({
   searchQuery: controlledSearch,
   onSearchChange,
 }) {
-  const [frozenProcesses, setFrozenProcesses] = useState(INITIAL_FROZEN_PROCESSES);
-  const [hitlTasks, setHitlTasks] = useState(INITIAL_HITL_TASKS);
+  const [frozenProcesses, setFrozenProcesses] = useState(() => demoSeed(INITIAL_FROZEN_PROCESSES, []));
+  const [hitlTasks, setHitlTasks] = useState(() => demoSeed(INITIAL_HITL_TASKS, []));
   const [selectedTask, setSelectedTask] = useState(null);
   const [internalTab, setInternalTab] = useState('frozen'); // 'frozen' | 'hitl' | 'killswitch'
   const [internalSearch, setInternalSearch] = useState('');
@@ -106,6 +108,7 @@ export default function ResponseCenterView({
 
   return (
     <div className="response-center-view space-y-6">
+      <DemoBanner what="frozen processes and HITL queue" />
       {/* Header Banner */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-5 bg-[var(--surface-primary,#1b1f23)] border border-[var(--border,#262b30)]">
         <div>
@@ -165,7 +168,7 @@ export default function ResponseCenterView({
             <CheckCircle2 className="w-4 h-4 text-emerald-400" />
           </div>
           <div className="text-2xl font-bold font-mono text-emerald-400">
-            18.4s
+            {DEMO_MODE ? '18.4s (demo)' : '—'}
           </div>
           <div className="text-[10px] text-emerald-400/80 mt-1">
             Automated circuit breaking

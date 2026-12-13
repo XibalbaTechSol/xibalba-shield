@@ -2,7 +2,7 @@
 title: Enforcement Pipeline
 acronyms: [OPA, DID, BCC]
 created: 2026-08-12
-updated: 2026-09-08
+updated: 2026-12-13
 type: architecture
 tags: [enforcement, containment]
 confidence: high
@@ -25,21 +25,21 @@ source_files:
 This is the single place that ties [Event Router](../concepts/event-router.md),
 [Policy Engine](../concepts/policy-engine.md), [Action Broker](../concepts/action-broker.md), and
 [Integrity Exporter](../concepts/integrity-exporter.md) together end to end — one normalized
-event, in, to one logged, exported `PolicyDecision`, out. Confidence on this page is `medium`
-rather than `high` because it inherits [Policy Engine](../concepts/policy-engine.md)'s own
-`high` confidence: the Tier-1 box delegates to a local OPA sidecar using one explicitly
-selected packaged profile. Loading every profile together is unsupported because their
-default rules conflict.
+event, in, to one logged, exported `PolicyDecision`, out. Tier 1 evaluates a signed
+policy pack installed into a local OPA at engine construction (see
+[Policy Engine](../concepts/policy-engine.md) for pack resolution). The gate-daemon
+tool-call path is separate and bypasses this pipeline entirely — see
+[Guardrail Hooks](../concepts/guardrail-hooks.md).
 
 ```mermaid
 flowchart TD
-    Sensor["Sensor<br/>(dev / eBPF / Windows·macOS stub)"] --> Router["EventRouter.handle()"]
+    Sensor["Sensor<br/>(dev / Linux eBPF / privileged helper;<br/>Windows partial, macOS stub)"] --> Router["EventRouter.handle()"]
     Router --> Tier1["Tier 1: Policy Engine<br/>(delegates to local OPA sidecar)"]
     Tier1 -->|"action = escalate<br/>AND slm_backend configured"| Tier2["Tier 2: SLM backend<br/>(off by default)"]
     Tier2 --> Decision["PolicyDecision"]
     Tier1 -->|"action != escalate<br/>OR no slm_backend"| Decision
 
-    Decision -->|"action = contain"| Broker["Action Broker<br/>SIGSTOP / cgroup freeze<br/>(before any network call)"]
+    Decision -->|"action = contain"| Broker["Action Broker<br/>process freeze by default;<br/>kill/cgroup/network readiness-gated"]
     Decision -->|"AgentEvent only"| Hooks["Guardrail hooks<br/>(only if an agent runtime supplied them —<br/>empty for shield run)"]
 
     Broker --> Export
@@ -58,25 +58,33 @@ flowchart TD
 
 1. **Sensor.** A `Sensor` implementation ([Sensor Model](../concepts/sensor-model.md)) yields a
    `NormalizedEvent` — synthetic from `DevModeSensor`, or a real Linux eBPF observation for
-   process-exec/file-write/TCP-connect, verified on Ubuntu 24.04 LTS (`docs/SUPPORTED_MATRIX.md`).
+   process-exec/file-write/TCP-connect (loader docstring: live-verified on kernel
+   7.0.0-30-generic; not a broad distro matrix), or via the privileged-helper socket.
 2. **`EventRouter.handle()`.** Coordinates everything below; owns no policy logic itself.
 3. **Tier 1 — Policy Engine.** Always runs first. Delegates the actual match to a local OPA
-   sidecar; produces a `PolicyDecision` unconditionally, including default-allow/no-match
-   outcomes, and fails closed (`deny`, `severity="high"`) if OPA is unreachable.
+   sidecar; no-match behavior comes from the pack manifest per event class. No pack or
+   OPA failure fails closed to `deny` (severity is the event's own, not forced high).
+   A deterministic local risk gate can then harden allow/log_only to escalate/contain.
 4. **Tier 2 — SLM backend (optional).** Only re-evaluates events Tier 1 already flagged
    `escalate`, and only if `shield run --slm-backend simulated|local` was passed (`none` is the
    default — this step is a no-op by default). See
    [SLM Cascade Tiers](../concepts/slm-cascade-tiers.md).
-5. **Action Broker, if `contain`.** Runs unconditionally before any network call — freeze via
-   `SIGSTOP`/cgroup v2, `SIGKILL` only from an explicit timeout escalation, never as the primary
-   response.
-6. **Guardrail hooks, `AgentEvent` only, if supplied.** Empty by default for `shield run` — see
+5. **Decision normalization.** Any unresolved `escalate` is rewritten to `contain`;
+   observe mode rewrites deny/contain to `log_only` (would-action kept in evidence).
+   A plain `deny` has no OS effect.
+6. **Action Broker, if `contain`.** Freezes the event PID if present (agent events have
+   none and record a failed outcome). Only process freeze is effective by default;
+   kill/cgroup/network responders require explicit enablement plus readiness proofs.
+   Containment is before export/logging, but OPA (and optional Tier-2) already ran.
+7. **Tier-3 / Jev (optional).** Tier-3 adjudication dispatches asynchronously
+   post-containment (shadow by default); Jev shadow analysis never mutates the decision.
+8. **Guardrail hooks, `AgentEvent` only, if supplied.** Empty by default for `shield run` — see
    [Guardrail Hooks](../concepts/guardrail-hooks.md) for why that's intentional.
-7. **Export — two independent, best-effort paths**, merged into one `ExportStatus`: an OTel span
+9. **Export — two independent, best-effort paths**, merged into one `ExportStatus`: an OTel span
    that always fires, and — when configured — the Integrity Exporter's real signed BCC
    commitment and raw telemetry submission.
-8. **Event Log.** The finished decision, including its `ExportStatus`, is appended to a local
-   JSONL file, optionally HMAC hash-chained.
+10. **Event Log and sinks.** The decision is appended to local JSONL (optional HMAC
+   chain), then decision sink, Cortex memory, and Hermes publisher run best-effort.
 
 ## Related pages
 

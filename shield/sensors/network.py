@@ -4,8 +4,9 @@ This module provides real Linux procfs network socket telemetry (ProcNetTcpSenso
 reading /proc/net/tcp and /proc/net/tcp6 with PID resolution and malicious flow detection,
 plus real containment actions (NftFlowBlocker and process termination).
 
-Mock implementations (MockTcpConnectSensor, MockDnsObservationSensor) are retained
-as optional fallback providers for synthetic simulations and cross-platform testing.
+Mock implementations (MockTcpConnectSensor, MockDnsObservationSensor) exist only for
+explicit synthetic simulations and cross-platform testing; they are never used as a
+silent fallback, and every event they emit is labeled source="simulated", synthetic=True.
 Both sensors structurally satisfy `shield.sensors.base.Sensor` and yield real normalized
 event shapes.
 """
@@ -168,8 +169,8 @@ class ProcNetTcpSensor:
     def poll(self, timeout_ms: int = 1000) -> list[NetworkFlow]:
         """Poll real /proc/net/tcp active sockets and return normalized NetworkFlow events."""
         if not self.tcp_path.exists():
-            # Non-Linux fallback
-            return MockTcpConnectSensor(self.device_id, interval_sec=self.interval_sec).poll(timeout_ms)
+            # No procfs telemetry on this host: honest empty, never mock flows.
+            return []
 
         self._refresh_socket_pid_cache()
         raw_sockets = self._read_sockets_from_file(self.tcp_path)
@@ -212,24 +213,6 @@ class ProcNetTcpSensor:
             )
             flows.append(flow)
 
-        if not flows:
-            # Always return at least loopback or synthetic if no flows
-            flows.append(
-                NetworkFlow(
-                    device_id=self.device_id,
-                    process=ProcessInfo(pid=os.getpid(), name="xibalba-shield"),
-                    flow=NetworkFlowInfo(
-                        src_ip="127.0.0.1",
-                        src_port=4174,
-                        dst_ip="127.0.0.1",
-                        dst_port=6767,
-                        protocol="tcp",
-                        direction="outbound",
-                    ),
-                    activity=Activity(type="connect", severity="low", outcome="success"),
-                    dns=DnsInfo(),
-                )
-            )
         return flows
 
     def events(self) -> Iterator[NormalizedEvent]:
@@ -343,6 +326,8 @@ class MockTcpConnectSensor:
             ),
             activity=Activity(type="connect", severity="low", outcome="success"),
             dns=DnsInfo(),
+            source="simulated",
+            synthetic=True,
         )
 
     def events(self) -> Iterator[NormalizedEvent]:
@@ -384,6 +369,8 @@ class MockDnsObservationSensor:
             ),
             activity=Activity(type="dns_query", severity="low", outcome="success"),
             dns=DnsInfo(query_name=query, resolved_ips=[resolved_ip]),
+            source="simulated",
+            synthetic=True,
         )
 
     def events(self) -> Iterator[NormalizedEvent]:

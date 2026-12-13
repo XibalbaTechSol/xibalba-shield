@@ -607,7 +607,8 @@ def test_api_response_intent_lifecycle_and_invariants(api_server):
     # 8. EDR connectors listing and test probe
     status, conn_res = api_req(f"{base_url}/api/shield/edr/connectors?tenant_id=tenant-a")
     assert status == 200
-    assert any(c["kind"] == "simulated" for c in conn_res["connectors"])
+    # Production: simulated connector is not auto-added as ready/connected.
+    assert not any(c["kind"] == "simulated" for c in conn_res["connectors"])
 
     status, test_res = api_req(
         f"{base_url}/api/shield/edr/connectors/test",
@@ -616,4 +617,7 @@ def test_api_response_intent_lifecycle_and_invariants(api_server):
     )
     assert status == 200
     assert test_res["ok"] is True
+    assert test_res["status"] == "simulated"
+    assert test_res["source"] == "simulated" and test_res["synthetic"] is True
+    assert test_res["latency_ms"] is None
 

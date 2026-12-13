@@ -348,6 +348,8 @@ class PolicyEngine:
                 event_ref=EventRef(klass=event.klass, event_id=event_id),
                 rule=RuleRef(rule_id=rule_id, name=name, version=version),
                 policy=PolicyRef(version=policy_version, hash=policy_hash),
+                source=getattr(event, "source", "observed"),
+                synthetic=bool(getattr(event, "synthetic", False)),
                 decision=Decision(
                     action=action,
                     reason=reason,

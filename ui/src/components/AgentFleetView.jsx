@@ -21,6 +21,8 @@ import {
   Laptop,
   Activity
 } from 'lucide-react';
+import { DEMO_MODE, demoSeed } from '../demoMode';
+import { DemoBanner } from './DemoBanner';
 
 const INITIAL_AGENTS = [
   {
@@ -121,8 +123,8 @@ export default function AgentFleetView({
   searchQuery: controlledSearch,
   onSearchChange,
 }) {
-  const [agents, setAgents] = useState(INITIAL_AGENTS);
-  const [protectedPaths, setProtectedPaths] = useState(INITIAL_PROTECTED_PATHS);
+  const [agents, setAgents] = useState(() => demoSeed(INITIAL_AGENTS, []));
+  const [protectedPaths, setProtectedPaths] = useState(() => demoSeed(INITIAL_PROTECTED_PATHS, []));
   const [internalTab, setInternalTab] = useState('roster'); // 'roster' | 'vault' | 'erc8004'
   const [internalSearch, setInternalSearch] = useState('');
   const [pairingOpen, setPairingOpen] = useState(false);
@@ -164,6 +166,7 @@ export default function AgentFleetView({
 
   return (
     <div className="agent-fleet-view space-y-6">
+      <DemoBanner what="agent roster and protected paths" />
       {/* Header Banner */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-5 bg-[var(--surface-primary,#1b1f23)] border border-[var(--border,#262b30)]">
         <div>

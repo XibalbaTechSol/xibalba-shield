@@ -47,6 +47,7 @@ from .a2a import (
 from .canonical import canonical_bytes
 from .inventory import _posture as read_host_posture
 from .sensors.network import ProcNetTcpSensor, SUSPICIOUS_OUTBOUND_PORTS
+from .telemetry import demo_mode_enabled
 
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 VALID_EGRESS_PROFILES = frozenset({"llm_apis_only", "air_gapped", "standard"})
@@ -177,8 +178,8 @@ def fetch_gcloud_oracle_agents(*, timeout_seconds: float = 2.0) -> list[dict[str
                 return agents
     except Exception:
         pass
-    with _ORACLE_CACHE_LOCK:
-        return list(_ORACLE_AGENTS_CACHE)
+    # Never serve a stale cache as if it were live oracle telemetry.
+    return []
 
 
 SUPER_CORTEX_URL = os.environ.get(
@@ -243,8 +244,8 @@ def check_gcloud_xns_available(handle: str, *, timeout_seconds: float = 2.0) -> 
             if resp.status == 200:
                 return json.loads(resp.read().decode("utf-8"))
     except Exception as exc:
-        return {"handle": clean, "available": False, "error": str(exc)}
-    return {"handle": clean, "available": False, "error": "unknown"}
+        return {"handle": clean, "available": None, "source": "unavailable", "error": str(exc)}
+    return {"handle": clean, "available": None, "source": "unavailable", "error": "unknown"}
 
 
 def claim_gcloud_xns(agent_id: str, handle: str, *, timeout_seconds: float = 3.0) -> dict[str, Any]:
@@ -416,6 +417,7 @@ def sample_host_resources() -> dict[str, float | int]:
             )
 
         return {
+            "source": "host",
             "cpu_pct": cpu_pct,
             "cpu_cores": cores,
             "cpu_ghz": cpu_ghz,
@@ -445,8 +447,16 @@ def sample_host_resources() -> dict[str, float | int]:
             "shield_rss_mb": shield_rss_mb,
         }
     except Exception:
+        # psutil unavailable: only load/TCP/thermal readings below are observed;
+        # the zeroed fields are unavailable, not measured zeros.
         cpu_pct = round(min(100.0, (load_1m / max(1, cores)) * 100.0), 1)
         return {
+            "source": "unavailable",
+            "unavailable_fields": ["cpu_pct", "cpu_ghz", "ram_pct", "ram_used_gb", "ram_total_gb",
+                                   "swap_pct", "swap_used_gb", "swap_total_gb", "net_rx_kbps",
+                                   "net_tx_kbps", "net_rx_total_mb", "net_tx_total_mb",
+                                   "disk_read_kbps", "disk_write_kbps", "ctxt_kps", "intr_kps",
+                                   "shield_rss_mb"],
             "cpu_pct": cpu_pct,
             "cpu_cores": cores,
             "cpu_ghz": 0.0,
@@ -553,6 +563,7 @@ class LocalCockpitState:
         tier3_kill_switch_path: Path | None = None,
         remote_command_kill_switch_path: Path | None = None,
         process_state_reader: Callable[[int], str] = read_os_process_state,
+        demo_mode: bool | None = None,
     ) -> None:
         self.device_id = device_id
         self.device_keypair = device_keypair
@@ -568,6 +579,8 @@ class LocalCockpitState:
             Path(remote_command_kill_switch_path) if remote_command_kill_switch_path else None
         )
         self.process_state_reader = process_state_reader
+        self.demo_mode = demo_mode_enabled() if demo_mode is None else bool(demo_mode)
+        self.pending_enrollment: dict[str, Any] | None = None
 
         self._lock = threading.Lock()
         self._frozen_records: dict[int, dict[str, Any]] = {}
@@ -584,23 +597,13 @@ class LocalCockpitState:
         self._secret_redactions: list[dict[str, Any]] = []
         self._air_gapped: bool = False
         self._recorded_ports: list[dict[str, Any]] = []
+        # One honest "now" bucket. Pre-filling 12 buckets would fabricate a
+        # history (zero activity / replicated resource samples) never observed.
         self._activity_buckets: list[dict[str, Any]] = [
-            {
-                "label": f"-{(11 - i) * 5}m" if i < 11 else "now",
-                "allowed": 0,
-                "blocked": 0,
-                "network_flows": 0,
-                "redactions": 0,
-            }
-            for i in range(12)
+            {"label": "now", "allowed": 0, "blocked": 0, "network_flows": 0, "redactions": 0}
         ]
-        initial_res = sample_host_resources()
         self._resource_buckets: list[dict[str, Any]] = [
-            {
-                **initial_res,
-                "label": f"-{(11 - i) * 5}s" if i < 11 else "now",
-            }
-            for i in range(12)
+            {**sample_host_resources(), "label": "now"}
         ]
 
     def record_resource_sample(
@@ -640,6 +643,7 @@ class LocalCockpitState:
             with self._lock:
                 buckets = [dict(b) for b in self._resource_buckets]
         return {
+            "source": current.get("source", "host"),
             "current": current,
             "buckets": buckets,
         }
@@ -678,6 +682,7 @@ class LocalCockpitState:
         with self._lock:
             buckets = [dict(b) for b in self._activity_buckets]
         return {
+            "source": "local_counters",
             "buckets": buckets,
             "totals": {
                 "allowed": sum(b["allowed"] for b in buckets),
@@ -789,6 +794,8 @@ class LocalCockpitState:
             "status": "active" if registered else "shadow_unregistered",
             "egress_profile": egress_profile,
             "last_seen": time.time(),
+            "source": "local_registration",
+            "synthetic": False,
         }
         with self._lock:
             if aid in self._quarantined_agents:
@@ -811,6 +818,8 @@ class LocalCockpitState:
                     "status": "quarantined" if aid in self._quarantined_agents else "shadow_unregistered",
                     "egress_profile": egress_profile,
                     "last_seen": time.time(),
+                    "source": "operator_asserted",
+                    "synthetic": False,
                 }
                 self._agents[aid] = entry
             else:
@@ -848,38 +857,37 @@ class LocalCockpitState:
                 pids = proc_pids.get(aid, [])
                 live_pid = pids[0] if pids else 0
                 is_running = len(pids) > 0
-                if aid not in self._agents:
-                    self._agents[aid] = {
-                        "agent_id": aid,
-                        "handle": harness["handle"],
-                        "name": harness["name"],
-                        "runtime": harness["runtime"],
-                        "role": harness["role"],
-                        "tier": harness["tier"],
-                        "worktree": harness["worktree"],
-                        "erc8004_token": harness["erc8004_token"],
-                        "pid": live_pid,
-                        "all_pids": pids,
-                        "registered": True,
-                        "status": "quarantined" if aid in self._quarantined_agents else ("active" if is_running else "standby"),
-                        "egress_profile": harness["egress_profile"],
-                        "last_seen": time.time() if is_running else (time.time() - 3600),
-                    }
-                else:
-                    self._agents[aid]["pid"] = live_pid
-                    self._agents[aid]["all_pids"] = pids
-                    self._agents[aid]["handle"] = harness["handle"]
-                    self._agents[aid]["name"] = harness["name"]
-                    self._agents[aid]["role"] = harness["role"]
-                    self._agents[aid]["tier"] = harness["tier"]
-                    self._agents[aid]["worktree"] = harness["worktree"]
-                    self._agents[aid]["erc8004_token"] = harness["erc8004_token"]
-                    if is_running:
-                        self._agents[aid]["last_seen"] = time.time()
-                    if aid in self._quarantined_agents:
-                        self._agents[aid]["status"] = "quarantined"
-                    elif is_running:
-                        self._agents[aid]["status"] = "active"
+                if not is_running and not self.demo_mode:
+                    # A catalog entry with no observed process is not an agent
+                    # on this host. Only explicit demo mode may surface it, and
+                    # then only as labeled demo data (below).
+                    if aid in self._agents and self._agents[aid].get("source") in {"proc_scan", "demo"}:
+                        del self._agents[aid]
+                    continue
+                entry = self._agents.get(aid, {})
+                entry.update({
+                    "agent_id": aid,
+                    "handle": harness["handle"],
+                    "name": harness["name"],
+                    "runtime": harness["runtime"],
+                    "role": harness["role"],
+                    # Catalog assertions, not verified identity: the DID/tier/
+                    # token come from KNOWN_AGENT_HARNESSES, matched only by a
+                    # cmdline substring. Identity is verified only via oracle.
+                    "tier": harness["tier"],
+                    "worktree": harness["worktree"],
+                    "erc8004_token": harness["erc8004_token"],
+                    "identity_verified": False,
+                    "pid": live_pid,
+                    "all_pids": pids,
+                    "registered": is_running,
+                    "status": "quarantined" if aid in self._quarantined_agents else ("active" if is_running else "standby"),
+                    "egress_profile": entry.get("egress_profile", harness["egress_profile"]),
+                    "last_seen": time.time() if is_running else entry.get("last_seen"),
+                    "source": "proc_scan" if is_running else "demo",
+                    "synthetic": not is_running,
+                })
+                self._agents[aid] = entry
 
     def list_agents(self) -> list[dict[str, Any]]:
         self.scan_host_agents()
@@ -895,37 +903,40 @@ class LocalCockpitState:
             out: list[dict[str, Any]] = []
             for aid, item in self._agents.items():
                 row = dict(item)
+                row.setdefault("source", "local_registration")
+                row.setdefault("synthetic", False)
                 if aid in self._quarantined_agents:
                     row["status"] = "quarantined"
                 elif row["status"] == "quarantined":
                     row["status"] = "active" if row.get("registered", True) else "shadow_unregistered"
 
-                # Enrich with live Oracle data if present
+                # Oracle verification only when the oracle actually returned
+                # this agent; a did:integrity: prefix proves nothing.
                 if aid in oracle_by_id:
                     oa = oracle_by_id[aid]
                     row["oracle_verified"] = True
-                    row["verification_tier"] = oa.get("verification_tier", 1)
+                    row["identity_verified"] = True
+                    row["verification_tier"] = oa.get("verification_tier")
                     if oa.get("handle") and not row.get("handle"):
                         row["handle"] = oa.get("handle")
                 else:
-                    row["oracle_verified"] = aid.startswith("did:integrity:")
+                    row["oracle_verified"] = False
+                    row["verification_tier"] = None
 
                 if not row.get("handle"):
                     row["handle"] = aid[:16]
 
-                # Enrich with Super-Cortex scope and memories
+                # Super-Cortex scope only when a real scope matched; no
+                # fabricated "shared" scope / zero-memory attribution.
                 h_clean = row["handle"].lstrip("@").lower()
-                matched_scope = None
+                row["cortex_scope"] = None
+                row["cortex_memories"] = None
                 for sc, cnt in scope_counts.items():
                     sc_lower = str(sc).lower()
                     if h_clean in sc_lower or (h_clean == "xibalba.integrity" and "hermes" in sc_lower):
-                        matched_scope = sc
                         row["cortex_scope"] = sc
                         row["cortex_memories"] = cnt
                         break
-                if not matched_scope:
-                    row["cortex_scope"] = "shared"
-                    row["cortex_memories"] = scope_counts.get("shared", 0)
 
                 out.append(row)
             return out
@@ -968,7 +979,14 @@ class LocalCockpitState:
     def vault_snapshot(self) -> dict[str, Any]:
         with self._lock:
             return {
-                "protected_paths": [dict(v) for v in self._protected_paths.values()],
+                # "locked" is the operator-desired state from the default
+                # catalog; no filesystem enforcement is probed here.
+                "source": "local_catalog",
+                "enforcement_verified": False,
+                "protected_paths": [
+                    {**v, "source": "local_catalog", "enforcement_verified": False}
+                    for v in self._protected_paths.values()
+                ],
                 "total_redactions": len(self._secret_redactions),
                 "recent_redactions": list(self._secret_redactions[:25]),
             }
@@ -980,13 +998,17 @@ class LocalCockpitState:
 
     def posture_snapshot(self) -> dict[str, Any]:
         hw = read_host_posture()
+        # No self-integrity probe runs here, so nothing is claimed verified;
+        # "unknown" is the honest state until a real check reports.
         return {
+            "source": "host_posture",
             "hardware": hw,
             "self_integrity": {
-                "mcp_firewall": "active",
-                "policy_signature": "verified",
-                "receipt_chain": "chained",
-                "did_key_permissions": "0600_local_only",
+                "mcp_firewall": "unknown",
+                "policy_signature": "unknown",
+                "receipt_chain": "unknown",
+                "did_key_permissions": "unknown",
+                "source": "unavailable",
             },
             "privacy_boundary": {
                 "air_gapped": self._air_gapped,
@@ -995,10 +1017,13 @@ class LocalCockpitState:
                     "Raw agent prompts & tool input payloads",
                     "Local file contents & scrubbed secrets",
                 ],
-                "synced_to_cloud": [] if self._air_gapped else [
+                # Only claim cloud sync categories when an A2A client is
+                # actually configured and the device is not air-gapped.
+                "synced_to_cloud": [
                     "Signed A2A envelopes (SHA-256 digests & verdicts only)",
                     "Device posture metadata & checkpointed usage counts",
-                ],
+                ] if (self.a2a_client is not None and not self._air_gapped) else [],
+                "cloud_sync_configured": self.a2a_client is not None,
             },
         }
 
@@ -1319,6 +1344,8 @@ class LocalCockpitState:
             except Exception:
                 outbox_pending = 0
         return {
+            "source": "local_state",
+            "demo_mode": self.demo_mode,
             "scope": "single_device_local",
             "device_id": self.device_id,
             "device_did": self.device_did,
@@ -1365,7 +1392,7 @@ def _get_shield_logo_base64() -> str:
     return _CACHED_LOGO_B64
 
 
-def _render_cockpit_html(token: str, cloud_url: str) -> bytes:
+def _render_cockpit_html(token: str, cloud_url: str, *, demo_mode: bool | None = None) -> bytes:
     safe_token = html.escape(token, quote=True)
     safe_cloud = html.escape(cloud_url, quote=True)
     logo_b64 = _get_shield_logo_base64()
@@ -1861,8 +1888,13 @@ def _render_cockpit_html(token: str, cloud_url: str) -> bytes:
         msg.style.display = 'block';
         msg.style.background = 'rgba(16,185,129,0.15)';
         msg.style.color = '#34d399';
-        msg.textContent = 'Enrolled successfully to tenant: ' + (res.tenant_id || 'tenant-corp');
+        msg.textContent = (res.source === 'demo' ? 'DEMO enrollment (simulated) for tenant: ' : 'Enrolled to tenant: ') + (res.tenant_id || 'unknown');
         setTimeout(() => {{ closeEnrollModal(); refreshAll(); }}, 1200);
+      }} else if (res.status === 'pending_verification') {{
+        msg.style.display = 'block';
+        msg.style.background = 'rgba(245,158,11,0.15)';
+        msg.style.color = '#fbbf24';
+        msg.textContent = 'Enrollment recorded locally but NOT verified with the cloud gateway (pending_verification).';
       }} else {{
         msg.style.display = 'block';
         msg.style.background = 'rgba(239,68,68,0.15)';
@@ -2002,6 +2034,31 @@ def _render_cockpit_html(token: str, cloud_url: str) -> bytes:
   </div>
 </body>
 </html>"""
+    if demo_mode_enabled() if demo_mode is None else demo_mode:
+        doc = doc.replace(
+            "<h2>Topological Knowledge Graph",
+            "<h2>DEMO \u2014 illustrative topology, not live telemetry \u00b7 Topological Knowledge Graph",
+            1,
+        )
+    else:
+        # The knowledge-graph card is a static illustration (hard-coded nodes,
+        # a fabricated shadow-agent PID, fixed counts). Outside explicit demo
+        # mode it must not be presented as observed topology.
+        start = doc.find('<div class="card" style="grid-column: 1 / -1;">')
+        end = doc.find("</section>", start)
+        if start != -1 and end != -1:
+            empty = (
+                '<div class="card" style="grid-column: 1 / -1;">'
+                '<div class="card-header"><h2>Topological Knowledge Graph</h2>'
+                '<span class="badge">UNAVAILABLE</span></div>'
+                '<div class="muted">No live topology source is connected to this '
+                'cockpit. Enable SHIELD_DEMO_MODE=1 for the labeled illustrative graph.</div></div>\n  '
+            )
+            doc = doc[:start] + empty + doc[end:]
+        kg_start = doc.find("const KG_NODES =")
+        kg_end = doc.find("async function refreshAll()", kg_start)
+        if kg_start != -1 and kg_end != -1:
+            doc = doc[:kg_start] + "const KG_NODES = {}; function selectKgNode(id) {}\n    " + doc[kg_end:]
     return doc.encode("utf-8")
 
 
@@ -2104,7 +2161,7 @@ def create_local_cockpit_server(
                         index_html = bootstrap + index_html
                     raw = index_html.encode("utf-8")
                 else:
-                    raw = _render_cockpit_html(token, state.cloud_console_url)
+                    raw = _render_cockpit_html(token, state.cloud_console_url, demo_mode=state.demo_mode)
                 self.send_response(HTTPStatus.OK)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(raw)))
@@ -2152,7 +2209,8 @@ def create_local_cockpit_server(
                     "device_did": state.device_did,
                     "quarantined": state._quarantined,
                     "enforcement_mode": state.enforcement_mode,
-                    "version": "0.1.0",
+                    "version": None,
+                    "source": "local_state",
                 })
                 return
 
@@ -2397,11 +2455,12 @@ def create_local_cockpit_server(
                         status=HTTPStatus.BAD_REQUEST,
                     )
                     return
-                # Decode pairing payload if token provided
+                # Decode pairing payload if token provided. NOTE: this only
+                # base64-decodes unverified claims; it does not contact the
+                # gateway, verify a signature, or complete enrollment.
                 decoded_claims: dict[str, Any] = {}
                 if token_raw:
                     try:
-                        import base64
                         decoded_bytes = base64.b64decode(token_raw)
                         decoded_claims = json.loads(decoded_bytes.decode("utf-8"))
                     except Exception as exc:
@@ -2413,29 +2472,46 @@ def create_local_cockpit_server(
                     tenant_id = str(decoded_claims.get("tenant_id") or tenant_id)
                     gateway_url = str(decoded_claims.get("gateway_url") or gateway_url)
 
-                if hasattr(state, "tenant_id"):
-                    state.tenant_id = tenant_id
-                if hasattr(state, "cloud_gateway_url"):
-                    state.cloud_gateway_url = gateway_url
-
-                self._send_json(
-                    {
+                state.pending_enrollment = {
+                    "tenant_id": tenant_id,
+                    "gateway_url": gateway_url,
+                    "claims": decoded_claims,
+                    "recorded_at": time.time(),
+                }
+                if state.demo_mode:
+                    self._send_json({
                         "ok": True,
                         "enrolled": True,
+                        "status": "demo_enrolled",
+                        "source": "demo",
+                        "synthetic": True,
                         "tenant_id": tenant_id,
                         "gateway_url": gateway_url,
                         "device_id": state.device_id,
                         "device_did": state.device_did,
                         "claims": decoded_claims,
-                    }
-                )
+                    })
+                    return
+                self._send_json({
+                    "ok": True,
+                    "enrolled": False,
+                    "status": "pending_verification",
+                    "source": "local_unverified",
+                    "synthetic": False,
+                    "detail": "Enrollment claims recorded locally; no cloud gateway was contacted and no signature was verified.",
+                    "tenant_id": tenant_id,
+                    "gateway_url": gateway_url,
+                    "device_id": state.device_id,
+                    "device_did": state.device_did,
+                    "claims": decoded_claims,
+                })
                 return
 
             if path == "/local/cloud/sync":
-                # Returns synchronization receipt for cloud gateway
-                sync_receipt = {
-                    "ok": True,
-                    "synced": True,
+                # No cloud gateway call is made here. Report the local
+                # snapshot honestly instead of a fabricated sync receipt;
+                # only explicit demo mode may claim a (labeled) sync.
+                snapshot = {
                     "device_id": state.device_id,
                     "device_did": state.device_did,
                     "enforcement_mode": state.enforcement_mode,
@@ -2444,7 +2520,19 @@ def create_local_cockpit_server(
                     "flow_count": len(state.list_agent_network_flows()),
                     "timestamp": time.time(),
                 }
-                self._send_json(sync_receipt)
+                if state.demo_mode:
+                    self._send_json({"ok": True, "synced": True, "status": "demo_synced",
+                                     "source": "demo", "synthetic": True, **snapshot})
+                else:
+                    self._send_json({
+                        "ok": True,
+                        "synced": False,
+                        "status": "not_synced",
+                        "source": "local_snapshot",
+                        "synthetic": False,
+                        "detail": "No cloud gateway sync was performed; counts are a local snapshot only.",
+                        **snapshot,
+                    })
                 return
 
             self._send_json({"error": "not found"}, status=HTTPStatus.NOT_FOUND)

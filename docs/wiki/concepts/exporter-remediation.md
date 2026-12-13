@@ -25,6 +25,7 @@ endpoint-remediation framework.
 - [Lifecycle and authentication](#lifecycle-and-authentication)
 - [Supported actions](#supported-actions)
 - [Failure and evidence boundary](#failure-and-evidence-boundary)
+- [Architecture correction (2026-12-13)](#architecture-correction-2026-12-13)
 
 ## Lifecycle and authentication
 
@@ -69,3 +70,9 @@ detail when the completion call succeeds. A network failure can prevent that rep
 so a request may remain `running`; lease/requeue recovery for abandoned claims is
 not implemented. Unit/API tests prove lifecycle and dispatch behavior locally, not
 production delivery, multi-replica coordination, or privileged host remediation.
+
+## Architecture correction (2026-12-13)
+
+Device credential may be a signed assertion, not only a bearer token. Creating a
+remediation request does not verify the device exists. Atomicity relies on the
+single-connection SQLite lock and holds only single-instance.

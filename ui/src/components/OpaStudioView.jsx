@@ -15,6 +15,8 @@ import {
   Layers,
   Sparkles
 } from 'lucide-react';
+import { DEMO_MODE, demoSeed } from '../demoMode';
+import { DemoBanner } from './DemoBanner';
 
 const REGO_TEMPLATES = [
   {
@@ -145,11 +147,11 @@ export default function OpaStudioView({
   const [testResult, setTestResult] = useState(null);
   const [isDeploying, setIsDeploying] = useState(false);
   const [deploySuccess, setDeploySuccess] = useState(false);
-  const [history, setHistory] = useState([
+  const [history, setHistory] = useState(() => demoSeed([
     { version: 'v3.2.1', timestamp: '2026-12-10 05:40 UTC', author: 'did:integrity:b1a729', hash: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855', active: true },
     { version: 'v3.2.0', timestamp: '2026-12-09 21:15 UTC', author: 'did:integrity:68fed1', hash: '5f4dcc3b5aa765d61d8327deb882cf99', active: false },
     { version: 'v3.1.9', timestamp: '2026-12-08 14:02 UTC', author: 'did:integrity:f07438', hash: '7c3dcb82e4f0a991b1a72980e8e45e97', active: false }
-  ]);
+  ], []));
 
   const handleSelectTemplate = (tmplId) => {
     setSelectedTemplate(tmplId);
@@ -160,6 +162,7 @@ export default function OpaStudioView({
   };
 
   const handleSimulate = () => {
+    const started = performance.now();
     try {
       const parsed = JSON.parse(testInput);
       // Client-side quick simulation heuristic
@@ -180,20 +183,29 @@ export default function OpaStudioView({
       setTestResult({
         decision,
         reasons,
-        evaluationTimeMs: 0.84,
+        // Measured client-side heuristic time; this is NOT an OPA evaluation.
+        evaluationTimeMs: Math.max(0, performance.now() - started).toFixed(2),
+        source: 'simulated',
+        synthetic: true,
         timestamp: new Date().toISOString()
       });
     } catch (err) {
       setTestResult({
         decision: 'ERROR',
         reasons: [`Invalid JSON input: ${err.message}`],
-        evaluationTimeMs: 0,
+        evaluationTimeMs: Math.max(0, performance.now() - started).toFixed(2),
+        source: 'simulated',
+        synthetic: true,
         timestamp: new Date().toISOString()
       });
     }
   };
 
   const handleDeployFleet = () => {
+    if (!DEMO_MODE) {
+      setTestResult({ decision: 'UNAVAILABLE', reasons: ['Fleet deploy is not wired to a control plane in this view; nothing was deployed. Enable VITE_SHIELD_DEMO_MODE=1 for the labeled demo deploy.'], evaluationTimeMs: '0.00', source: 'unavailable', synthetic: false, timestamp: new Date().toISOString() });
+      return;
+    }
     setIsDeploying(true);
     setTimeout(() => {
       setIsDeploying(false);
@@ -204,7 +216,7 @@ export default function OpaStudioView({
           version: newVersion,
           timestamp: 'Just now',
           author: 'did:integrity:b1a729',
-          hash: Math.random().toString(16).substring(2, 18),
+          hash: `demo-${Math.random().toString(16).substring(2, 18)}`,
           active: true
         },
         ...prev.map(h => ({ ...h, active: false }))
@@ -215,6 +227,7 @@ export default function OpaStudioView({
 
   return (
     <div className="opa-studio-view space-y-6">
+      <DemoBanner what="policy history and fleet deploy" />
       {/* Header Banner */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-5 bg-[var(--surface-primary,#1b1f23)] border border-[var(--border,#262b30)]">
         <div>
@@ -224,11 +237,11 @@ export default function OpaStudioView({
               OPA / Rego Sentinel Studio
             </h2>
             <span className="px-2 py-0.5 text-xs font-mono bg-[var(--surface-secondary,#262b30)] text-[var(--accent-400,#8cb2d9)] border border-[var(--border,#3b434c)]">
-              WASM / OPAL ENGINE
+              CLIENT HEURISTIC · NOT OPA
             </span>
           </div>
           <p className="text-xs text-[var(--text-secondary,#8b949e)] mt-1">
-            Declarative agent safety policies compiled to WebAssembly and synchronized to edge runtimes with sub-millisecond evaluation.
+            Policy templates with a client-side simulation heuristic. Simulation is labeled source: simulated and is not an OPA evaluation; fleet deploy requires demo mode in this view.
           </p>
         </div>
 
@@ -250,12 +263,12 @@ export default function OpaStudioView({
             ) : deploySuccess ? (
               <>
                 <CheckCircle2 className="w-3.5 h-3.5" />
-                Deployed to Fleet!
+                Demo Deploy Simulated
               </>
             ) : (
               <>
                 <UploadCloud className="w-3.5 h-3.5" />
-                Deploy to Fleet (1-Click)
+                {DEMO_MODE ? 'Demo Deploy (Simulated)' : 'Deploy Unavailable'}
               </>
             )}
           </button>
@@ -388,8 +401,8 @@ export default function OpaStudioView({
                   </div>
                 )}
                 <div className="text-[11px] font-mono text-[var(--text-secondary,#8b949e)] flex justify-between border-t border-[var(--border,#262b30)] pt-2">
-                  <span>Latency: <strong className="text-[var(--text-primary,#e6edf3)]">{testResult.evaluationTimeMs}ms</strong></span>
-                  <span>Runtime: <strong className="text-[var(--accent-400,#8cb2d9)]">in-proc WASM</strong></span>
+                  <span>Simulated heuristic time: <strong className="text-[var(--text-primary,#e6edf3)]">{testResult.evaluationTimeMs}ms</strong></span>
+                  <span>Runtime: <strong className="text-[var(--accent-400,#8cb2d9)]">client heuristic (source: simulated)</strong></span>
                 </div>
               </div>
             )}
@@ -407,6 +420,7 @@ export default function OpaStudioView({
               </span>
             </div>
             <div className="divide-y divide-[var(--border,#262b30)] border border-[var(--border,#262b30)]">
+              {history.length === 0 && <div className="p-3.5 text-xs font-mono text-[var(--text-secondary,#8b949e)]">No policy version history reported.</div>}
               {history.map((item) => (
                 <div key={item.version} className="p-3.5 bg-[var(--surface-secondary,#14171a)] flex items-center justify-between text-xs font-mono hover:bg-[var(--surface-secondary,#1b1f23)] transition-colors">
                   <div className="space-y-1">
@@ -427,7 +441,7 @@ export default function OpaStudioView({
                   </div>
                   {!item.active && (
                     <button
-                      onClick={() => alert(`Rolled back to ${item.version}`)}
+                      onClick={() => alert(DEMO_MODE ? `DEMO rollback simulated to ${item.version}; nothing was changed on any fleet.` : 'Rollback unavailable: no control-plane deploy is wired in this view.')}
                       className="px-3 py-1.5 text-xs bg-[var(--surface-secondary,#262b30)] text-[var(--text-secondary,#8b949e)] border border-[var(--border,#3b434c)] hover:text-white hover:border-[var(--accent-500,#749dc4)] uppercase font-semibold transition-colors"
                     >
                       Rollback

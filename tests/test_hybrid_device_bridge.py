@@ -107,7 +107,10 @@ def test_device_enrollment_and_sync() -> None:
             assert resp.status == 200
             data = json.loads(resp.read().decode("utf-8"))
             assert data["ok"] is True
-            assert data["enrolled"] is True
+            # No gateway is contacted: enrollment is pending, never fabricated.
+            assert data["enrolled"] is False
+            assert data["status"] == "pending_verification"
+            assert data["source"] == "local_unverified"
             assert data["tenant_id"] == "tenant-corp-99"
             assert data["gateway_url"] == "https://gateway.example.com"
             assert data["device_id"] == "dev-test-enroll"
@@ -127,7 +130,8 @@ def test_device_enrollment_and_sync() -> None:
             assert resp.status == 200
             data = json.loads(resp.read().decode("utf-8"))
             assert data["ok"] is True
-            assert data["synced"] is True
+            assert data["synced"] is False
+            assert data["source"] == "local_snapshot"
             assert data["device_id"] == "dev-test-enroll"
             assert data["enforcement_mode"] == "enforce"
     finally:

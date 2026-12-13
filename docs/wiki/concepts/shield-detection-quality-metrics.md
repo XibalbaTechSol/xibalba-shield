@@ -23,6 +23,7 @@ source_files:
 - [Synthetic and pilot labels](#synthetic-and-pilot-labels)
 - [What's still open](#what-s-still-open)
 - [Related pages](#related-pages)
+- [Architecture correction (2026-12-13)](#architecture-correction-2026-12-13)
 
 ## Overview
 
@@ -115,3 +116,9 @@ exercise. Synthetic ADR can prove wiring; it cannot prove production detection p
 - [Integrity Exporter](integrity-exporter.md) - how decisions become signed BCC commitments
 - [Event Log](../entities/event-log.md) - local decision records and export status
 - [Compliance Evidence Trail](../queries/compliance-evidence-trail.md) - audit posture and gaps
+
+## Architecture correction (2026-12-13)
+
+These metrics are computed in the backend store/API and burn-in tooling, not in the
+exporter; formulas here are design definitions. Label provenance remains the open
+gap. See [Backend Control Plane](backend-control-plane.md).

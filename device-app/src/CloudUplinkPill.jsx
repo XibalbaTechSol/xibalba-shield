@@ -4,18 +4,20 @@ import { Radio, ExternalLink, RefreshCw, Key, CheckCircle2, Shield } from 'lucid
 export function CloudUplinkPill({ deviceInfo, bridge, onSync, onOpenEnroll }) {
   const [syncing, setSyncing] = useState(false)
   const [syncSuccess, setSyncSuccess] = useState(false)
+  const [syncNote, setSyncNote] = useState('')
 
-  const tenantId = deviceInfo?.tenant_id || 'local-sovereign'
+  const tenantId = deviceInfo?.tenant_id || 'not enrolled'
   const cloudUrl = (deviceInfo?.backend_url || 'https://xibalba-shield.onrender.com').replace(/\/+$/, '')
-  const isBoundToTenant = tenantId && tenantId !== 'local-sovereign'
+  const isBoundToTenant = Boolean(deviceInfo?.tenant_id)
 
   const handleSync = async () => {
     if (!bridge?.syncCloudGateway || syncing) return
     setSyncing(true)
     setSyncSuccess(false)
     try {
-      await bridge.syncCloudGateway()
-      setSyncSuccess(true)
+      const res = await bridge.syncCloudGateway()
+      setSyncSuccess(Boolean(res?.synced))
+      setSyncNote(res?.synced ? (res.source === 'demo' ? 'Demo sync (simulated)' : 'Synced with Gateway') : 'Not synced: local snapshot only')
       if (onSync) onSync()
       setTimeout(() => setSyncSuccess(false), 3000)
     } catch {
@@ -43,10 +45,10 @@ export function CloudUplinkPill({ deviceInfo, bridge, onSync, onOpenEnroll }) {
           <span>Transport:</span>
           <span className="text-cyan">device-dials-out A2A</span>
         </div>
-        {syncSuccess && (
+        {(syncSuccess || syncNote) && (
           <div className="uplink-sync-msg text-emerald mono flex items-center gap-1">
             <CheckCircle2 size={11} />
-            <span>Synced with Gateway</span>
+            <span>{syncNote || 'Synced with Gateway'}</span>
           </div>
         )}
       </div>

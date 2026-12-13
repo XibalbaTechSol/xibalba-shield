@@ -425,20 +425,9 @@ export function Dashboard({ connection, logout, onUnauthorized }) {
     const tabs = currentSubTabConfig.tabs || []
     return tabs.map((tab) => {
       let count
-      if (view === 'agents') {
-        if (tab.id === 'roster') count = data.agents?.length || 5
-        if (tab.id === 'vault') count = 4
-      } else if (view === 'network') {
-        if (tab.id === 'flows') count = 4
-        if (tab.id === 'ports') count = data.devices?.length ? data.devices.length * 4 : 8
-        if (tab.id === 'blocklist') count = 2
-      } else if (view === 'response') {
-        if (tab.id === 'frozen') count = 2
-        if (tab.id === 'hitl') count = 2
-      } else if (view === 'scanning') {
-        if (tab.id === 'findings') count = 5
-        if (tab.id === 'scanners') count = 6
-      }
+      // Counts only from reported data; unknown stays undefined (no badge),
+      // never an invented fleet size.
+      if (view === 'agents' && tab.id === 'roster') count = data.agents?.length || undefined
       return { ...tab, count }
     })
   }, [view, currentSubTabConfig, data])
@@ -679,7 +668,7 @@ export function Dashboard({ connection, logout, onUnauthorized }) {
           <div className="api-alert" role="alert">
             <TriangleAlert aria-hidden="true" />
             <span>
-              <b>Control plane unavailable</b>: {status.message}. {realOnly ? 'Authenticated telemetry mode is enabled; synthetic fallback data is hidden.' : 'Showing clearly labeled preview data where available.'}
+              <b>Control plane unavailable</b>: {status.message}. {realOnly ? 'Authenticated telemetry mode is enabled; synthetic fallback data is hidden.' : 'Preview mode: unavailable telemetry is shown as empty/unknown unless demo mode is explicitly enabled.'}
             </span>
             <button type="button" onClick={refresh}>Retry</button>
           </div>

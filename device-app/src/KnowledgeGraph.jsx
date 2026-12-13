@@ -5,6 +5,7 @@ import {
   Zap,
   ExternalLink,
 } from 'lucide-react'
+import { DEMO_MODE, demoSeed } from './demoMode'
 
 const INITIAL_NODES = [
   // Agents
@@ -72,8 +73,8 @@ const INITIAL_EDGES = [
 ]
 
 export function KnowledgeGraph({ cloudConsoleUrl = 'https://xibalba-shield.onrender.com' }) {
-  const [nodes] = useState(INITIAL_NODES)
-  const [edges] = useState(INITIAL_EDGES)
+  const [nodes] = useState(() => demoSeed(INITIAL_NODES, []))
+  const [edges] = useState(() => demoSeed(INITIAL_EDGES, []))
   const [selectedNode, setSelectedNode] = useState(null)
   const [blastRadiusMode, setBlastRadiusMode] = useState(false)
   const [filterType, setFilterType] = useState('ALL')
@@ -168,6 +169,7 @@ export function KnowledgeGraph({ cloudConsoleUrl = 'https://xibalba-shield.onren
 
   return (
     <div className="kg-view-container">
+      {DEMO_MODE ? <p role="note"><b>DEMO MODE</b>: simulated topology fixture (source: demo), not observed telemetry.</p> : nodes.length === 0 ? <p role="note">Topology unavailable: no live graph source is connected. Enable VITE_SHIELD_DEMO_MODE=1 for the labeled demo graph.</p> : null}
       {/* Control Bar */}
       <div className="kg-toolbar">
         <div className="kg-search-wrap">

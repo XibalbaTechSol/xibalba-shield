@@ -2,7 +2,7 @@
 
 ## [2026-11-21] feat | Auth0 OIDC unification, Google SSO fix, and 2-column UI visual audit
 
-- Unified OAuth authentication across Xibalba Shield with Auth0 OIDC tenant (`dev-2acdt0dlqgi0pqcu.us.auth0.com`, Client ID `Yj3RdbTXctEWUQPYc2gLvQ7OTQkL5t6u`).
+- Unified OAuth authentication across Xibalba Shield with Auth0 OIDC tenant (`[redacted]`, Client ID `[redacted]`).
 - Added `shield/backend/auth0_auth.py` providing RS256 JWKS token verification, claim extraction, and session creation via `/api/shield/auth/auth0/session`.
 - Fixed Google Social SSO by routing directly through Auth0's verified Google Social connection (`connection=google-oauth2`), resolving unapproved client ID redirect errors.
 - Redesigned Sign In and Create Account interfaces (`ui/src/components/SignIn.jsx`) into a responsive 2-column card architecture with 0-scroll button reachability and polished dark aerospace styling.
@@ -585,3 +585,67 @@
 - See `docs/handoffs/2026-12-10-shield-slm-tier3-live-handoff.md` for evidence paths, hashes, and
   the parallel cockpit lane's unmerged state.
 
+
+## [2026-12-13] docs(wiki) | Wiki audit: billing page, readiness/HIPAA qualifiers, stale-content fixes
+
+- Added `concepts/billing-and-metering.md`: per-device plans + included gated decisions +
+  overage, Stripe sandbox-proven 2026-11-13/14, live billing deferred, §9 prices
+  (Pro $12 / Team $20 suggested) explicitly not decided, shadow measurement from 2026-11-14.
+- Qualified production/HIPAA claims in `architecture/ecosystem-role.md`,
+  `concepts/policy-studio-opa.md`, `concepts/ui-auth-and-pairing.md`, and `index.md`
+  against `SPECIFICATION.md` and `docs/PRODUCTION_READINESS_PLAN.md` (not yet
+  production-ready; not a HIPAA product by itself).
+- Fixed stale content: Tier 3 is implemented/live-exercised (not `[PLANNED]`) in
+  `WIKI_INDEX.md`/`index.md`; `slm_training/` is removed at HEAD and now documented as
+  historical in `concepts/slm-cascade-tiers.md`; guardrail-hooks Stripe webhook is the
+  current `tenant_plans` writer, not future tense.
+- Fixed dead/missing references: advisory-inference cross-repo link, missing
+  `source_files` entries, ui-auth frontmatter, index completeness (billing + ui-auth).
+- Naming: public product name is Personal Care Agency OS; `nurse-rachel-wi-medicaid`
+  remains only as the literal policy-pack identifier.
+
+## [2026-12-13] docs(wiki) | Deep architecture audit against code at 5befb2e
+
+- Rewrote pages describing removed architecture: A2A (no ERC-8004 roster/handshake),
+  UI auth & pairing (four auth paths, custom pairing, not RFC 8628), device app
+  (operator snapshot removed; Tauri vs cockpit transports), procfs sensor (not
+  router-wired, mock fallback), Policy Studio (disconnected from signed packs).
+- Corrected enforcement pipeline, policy engine, action broker, event router, sensor
+  model, guardrail hooks, event log, exporter, ecosystem role, enterprise,
+  compliance trail, billing, device context, detection metrics, commissioning,
+  exporter remediation against code (defaults, readiness gates, spool, Defender
+  removal, truncation limits).
+- Added pages for previously uncovered subsystems: backend control plane, CLI &
+  deployment, EDR response governance, Hermes/network, local cockpit & MCP proxy,
+  Personal Care Agency OS vertical, Sentry.
+- Index/catalog updated to 30 pages; TOCs regenerated.
+
+## [2026-12-13] docs | Correction pass: READMEs, superseded claims, security fixes, archive review
+
+- Append-only note: earlier entries in this log are historical records. Where they
+  describe the claims below, those claims are **superseded** by the corrected wiki
+  pages and READMEs; do not quote the old entries as current architecture.
+- Superseded claims: zero-probability state spaces / geometric-boundary guarantees;
+  EDR response governance over multiple named vendors (current code: CrowdStrike
+  connector only, not yet exercised against a live Falcon tenant, plus a labeled
+  simulated provider); standards-based device-authorization-grant commissioning
+  (current code: Shield's custom pairing flow); on-chain token-roster / identity-mesh
+  claims (current code: A2A signed-envelope protocol, no token registry; console
+  passport views are presentation data); and production / production-ready claims
+  (current status: pilot, not production-ready). Public product name is
+  **Personal Care Agency OS**; internal pack/module identifiers are unchanged.
+  Pricing remains suggested, not decided; live Stripe billing remains deferred.
+- Security fixes landed (generic summary, no values): hard-coded default accounts
+  and one-click operator login removed; route authorization moved to default-deny;
+  pairing redemption hardened; Personal Care Agency OS vault payloads encrypted at
+  rest; telemetry/demo data made honest (simulated data opt-in and labeled, no
+  fabricated telemetry presented as measured).
+- Live-exercise records (Tier-3 provider exercise 2026-12-10, eBPF kernel
+  verification, Stripe sandbox 2026-11-13/14, shadow measurement from 2026-11-14)
+  are kept as dated records and labeled operator-verified / not code-verifiable
+  where they are not already.
+- Archive review: wiki pages carrying architecture-correction banners were checked;
+  each was rewritten to the current architecture rather than merely bannered, so
+  they stay in `docs/wiki/`. `docs/archive/README.md` indexes the archive and
+  records this decision. Auth0 dev-tenant host/client-ID identifiers in this log
+  were replaced with `[redacted]` in this pass.

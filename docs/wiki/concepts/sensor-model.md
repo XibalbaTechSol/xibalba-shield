@@ -26,6 +26,7 @@ source_files:
 - [Privileged split-helper runtime](#privileged-split-helper-runtime)
 - [Windows/macOS — honest interface-boundary stubs](#windows-macos-honest-interface-boundary-stubs)
 - [Related pages](#related-pages)
+- [Architecture correction (2026-12-13)](#architecture-correction-2026-12-13)
 
 ## Overview
 
@@ -63,6 +64,11 @@ mistaking its output for real telemetry would be exactly the kind of silent-mock
 project's ground rules forbid.
 
 ## Linux eBPF sensors — verified on the recorded Ubuntu target
+
+_Dated kernel-verification records: operator-verified as root on the recorded
+target(s), not code-verifiable from the repo alone and not re-checked on every
+change. Kernel support beyond the recorded target needs its own root-run
+evidence (see `docs/SUPPORTED_MATRIX.md`)._
 
 `shield/sensors/linux_sensor.py` and `shield/sensors/ebpf/` are real Linux kprobe/kretprobe
 implementations, not stubs:
@@ -115,3 +121,14 @@ they produce no events at all. Neither claims to be more than an outline; both a
 
 - [Event Router](event-router.md) — the consumer of every sensor's event stream
 - [Policy Engine](policy-engine.md) — where sensor events get evaluated
+
+## Architecture correction (2026-12-13)
+
+Windows is no longer a pure stub: `WindowsNativeSensor` has real Toolhelp32 snapshot/
+diff code, but `events()` only drains a queue (no polling loop) and there is no ETW or
+WFP implementation despite health flags claiming otherwise. macOS remains an outline
+stub yielding nothing. `LinuxNativeSensor` is also a stub — the real Linux path is the
+eBPF loader (execve/openat/tcp_v4_connect, IPv4 only, root/CAP_BPF required) or the
+privileged-helper socket client. The procfs sensor, mock TCP/DNS sensors, and
+`cross_platform`/`platform` helpers are covered in
+[Procfs Network Sensor](procfs-network-sensor.md); DNS eBPF observation is not built.

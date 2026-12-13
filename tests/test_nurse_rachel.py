@@ -254,14 +254,19 @@ def test_render_shield_backend_nurse_rachel_endpoints(tmp_path: Path):
     from shield.backend.store import ShieldStore
 
     store = ShieldStore(tmp_path / "shield_render.sqlite3")
-    handler = make_handler(store=store, admin_token="test-admin-token")
+    admin_token = "test-admin-token"
+    handler = make_handler(store=store, admin_token=admin_token)
     server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
     port = server.server_address[1]
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
         # 1. GET /api/shield/nurse-rachel/policy-pack
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/shield/nurse-rachel/policy-pack") as resp:
+        pack_req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/api/shield/nurse-rachel/policy-pack",
+            headers={"Authorization": f"Bearer {admin_token}"},
+        )
+        with urllib.request.urlopen(pack_req) as resp:
             pack_data = json.loads(resp.read().decode("utf-8"))
         assert pack_data["name"] == "nurse-rachel-wi-medicaid"
         assert pack_data["pack_hash"].startswith("sha256:")
@@ -282,7 +287,7 @@ def test_render_shield_backend_nurse_rachel_endpoints(tmp_path: Path):
                     "r_task": 1.0,
                 }
             ).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
+            headers={"Content-Type": "application/json", "Authorization": f"Bearer {admin_token}"},
             method="POST",
         )
         with urllib.request.urlopen(req_ok) as resp:
@@ -302,7 +307,7 @@ def test_render_shield_backend_nurse_rachel_endpoints(tmp_path: Path):
                     "r_task": 1.0,
                 }
             ).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
+            headers={"Content-Type": "application/json", "Authorization": f"Bearer {admin_token}"},
             method="POST",
         )
         with urllib.request.urlopen(req_deny) as resp:

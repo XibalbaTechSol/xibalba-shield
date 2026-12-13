@@ -25,7 +25,6 @@ import urllib.request
 import hashlib
 import hmac
 import base64
-import platform
 import socket
 import uuid
 import sqlite3
@@ -46,6 +45,8 @@ from integrity_sdk.agent_identity import resolve_agent_identities
 
 from ..config import ConfigError
 from .store import ShieldStore
+from .pairing_security import PairingRedemptionError
+from ..telemetry import demo_mode_enabled, labeled
 from .usage_ledger import UsageRejected
 from . import remediation
 from .supabase_persistence import (
@@ -89,6 +90,107 @@ _SESSION_TTL_SECONDS = 24 * 3600
 # `Secure` is omitted only for a plain-HTTP loopback dev server. The packaged Caddyfile
 # terminates TLS, where `Secure` must be set or the browser silently drops the cookie.
 _INSECURE_COOKIES = os.environ.get("SHIELD_INSECURE_COOKIES") == "1"
+
+
+# --- Default-deny route classification -------------------------------------
+# Every route is "operator" (authenticated operator credential required)
+# unless it is explicitly classified below. The handler enforces this
+# centrally before dispatch; route handlers then validate the credential
+# against the tenant/device the request names. Adding a route without
+# classifying it therefore fails closed, never open.
+#
+# public: no credential, no tenant data (health, sign-in bootstrap, static
+#   console assets, install scripts -- verified to embed no tokens; they
+#   only fetch the package and start the pairing flow).
+# self-authenticating: the credential travels in the request itself and the
+#   route validates it (login/signup, OAuth/OIDC callbacks, password reset,
+#   Stripe webhook signature, signed policy-push JWT, the pairing status
+#   poll (status only, by user code or device code -- no token/tenant is
+#   ever returned), and pairing redemption, which is authenticated by
+#   proof of possession of the device-held redemption secret and is
+#   rate-limited in the handler. Pairing info lookup stays operator-only.
+# device: enrolled-device credential (signed assertion or device token),
+#   validated by _require_device_token against the named tenant/device.
+# operator-or-device: either credential class, validated by the route.
+_PUBLIC_ROUTES = frozenset({
+    ("GET", "/"), ("GET", "/xibalba-shield"),
+    ("GET", "/healthz"), ("GET", "/health"), ("GET", "/api/health"),
+    ("GET", "/api/shield/health"),
+    ("GET", "/api/shield/auth/providers"),
+    ("GET", "/api/shield/auth/oauth/google/authorize"),
+    ("GET", "/api/shield/auth/oauth/github/authorize"),
+    ("GET", "/api/shield/auth/oauth/authorize"),
+    ("GET", "/api/shield/auth/auth0/authorize"),
+    ("GET", "/api/shield/auth/oidc/login"),
+    ("GET", "/.well-known/agent.json"),
+    ("GET", "/install.sh"), ("GET", "/install.ps1"),
+})
+_SELF_AUTHENTICATING_ROUTES = frozenset({
+    ("GET", "/api/shield/auth/oidc/callback"),
+    ("POST", "/api/shield/auth/oidc/login"),
+    ("POST", "/api/shield/auth/oidc/callback"),
+    ("POST", "/api/shield/auth/auth0/session"),
+    ("POST", "/api/shield/auth/supabase/session"),
+    ("POST", "/api/shield/auth/signup"),
+    ("POST", "/api/shield/auth/login"),
+    ("POST", "/api/shield/auth/password-reset/request"),
+    ("POST", "/api/shield/auth/password-reset/confirm"),
+    # Logout only revokes the presented token and clears the cookie; it must
+    # keep working with an expired/revoked cookie and discloses nothing.
+    ("POST", "/api/shield/auth/logout"),
+    # A device with no credential yet opens a *pending* pairing request
+    # (sending only the hash of its redemption secret); approval is
+    # operator-only and mints nothing. Redemption proves possession of
+    # the secret and delivers the token exactly once. Both rate-limited.
+    ("POST", "/api/shield/device/pair/request"),
+    ("POST", "/api/shield/device/pair/redeem"),
+    ("POST", "/api/v1/policy/push"),
+    ("POST", WEBHOOK_ROUTE),
+})
+_DEVICE_ROUTES = frozenset({
+    ("GET", "/api/a2a/inbox"),
+    ("GET", "/api/shield/exporter-remediation/next"),
+    ("GET", "/api/shield/device-settings"),
+    ("GET", "/api/shield/entitlement"),
+    ("POST", "/api/shield/usage"),
+    ("POST", "/api/shield/exporter-remediation/complete"),
+    ("POST", "/api/a2a/messages"),
+    ("POST", "/api/a2a/ack"),
+    ("POST", "/api/shield/transaction-intents"),
+    ("POST", "/api/shield/transaction-approvals/verify"),
+    ("POST", "/api/shield/transaction-simulations"),
+    ("POST", "/api/shield/decisions"),
+    ("POST", "/api/shield/metrics"),
+    ("POST", "/api/shield/detection-quality"),
+    ("POST", "/api/shield/exporter-status"),
+    ("POST", "/api/shield/enforcement-outcomes"),
+})
+_OPERATOR_OR_DEVICE_ROUTES = frozenset({
+    ("POST", "/api/shield/response-intents"),
+})
+
+
+def route_auth_class(method: str, path: str) -> str:
+    """Classify a route for the default-deny gate. Unknown routes are operator-only."""
+    route = (method.upper(), path)
+    if route in _PUBLIC_ROUTES:
+        return "public"
+    if route in _SELF_AUTHENTICATING_ROUTES:
+        return "self-authenticating"
+    if route in _DEVICE_ROUTES:
+        return "device"
+    if route in _OPERATOR_OR_DEVICE_ROUTES:
+        return "operator-or-device"
+    parts = [part for part in path.split("/") if part]
+    if method.upper() == "GET" and path.startswith("/api/shield/device/pair/") and path.endswith("/status"):
+        return "self-authenticating"
+    if method.upper() == "GET" and len(parts) == 5 and parts[:3] == ["api", "shield", "policies"]:
+        return "device"
+    if method.upper() == "GET" and not path.startswith("/api/"):
+        # Built console shell/assets (SPA fallback in _serve_ui). API paths
+        # never fall through to static serving.
+        return "public"
+    return "operator"
 
 
 def _session_cookie(token: str, *, max_age: int) -> str:
@@ -495,16 +597,14 @@ def _resolve_identities_cached(dids: list[str], oracle_url: str) -> dict[str, di
     return result
 
 
-def _canonical_agent_id(device: dict[str, Any]) -> str:
-    dev_id = str(device.get("device_id", ""))
-    is_local = dev_id in {"xibalba-desktop", socket.gethostname(), "localhost"}
-    if is_local:
-        did = "did:integrity:68fed1331613937555a59398223e8e87520a87dd0305aac4fd7ecdc32a14a861"
-    else:
-        tenant_id = str(device.get("tenant_id", "tenant-a"))
-        seed = hashlib.sha256(f"{tenant_id}:{dev_id}".encode()).hexdigest()
-        did = f"did:key:z6Mk{seed[:40]}"
-    return device.get("integrity_agent_id") or did
+def _canonical_agent_id(device: dict[str, Any]) -> str | None:
+    """The agent identity actually bound to this device, or None.
+
+    Never derived from tenant/device hashes and never a hard-coded DID:
+    an unbound device has no agent identity to report.
+    """
+    agent_id = device.get("integrity_agent_id")
+    return str(agent_id) if agent_id else None
 
 
 def _enrich_devices(devices: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -512,87 +612,71 @@ def _enrich_devices(devices: list[dict[str, Any]]) -> list[dict[str, Any]]:
     than one per device -- see _resolve_identities_cached()'s docstring for why."""
     oracle_url = os.environ.get("XIBALBA_ORACLE_URL") or os.environ.get("INTEGRITY_ORACLE_URL") or os.environ.get("ORACLE_URL", "https://integrity-oracle-arx5e7ap3q-uc.a.run.app")
     canonical_ids = [_canonical_agent_id(d) for d in devices]
-    identities = _resolve_identities_cached(canonical_ids, oracle_url)
+    bound_ids = [cid for cid in canonical_ids if cid]
+    identities = _resolve_identities_cached(bound_ids, oracle_url) if bound_ids else {}
     return [
-        _enrich_device(device, identity=identities.get(canonical_id))
+        _enrich_device(device, identity=identities.get(canonical_id) if canonical_id else None)
         for device, canonical_id in zip(devices, canonical_ids)
     ]
 
 
 def _enrich_device(device: dict[str, Any], *, identity: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Surface only stored/device-reported fields; unknowns stay null.
+
+    No DID/MAC/IP/machine-id/kernel is derived from hashes or hard-coded,
+    eBPF/hybrid status is not claimed without device-reported evidence,
+    and no Agent0 token/wallet/verification is projected onto a device
+    that never reported one. Provenance is explicit via source/synthetic.
+    """
     enriched = dict(device)
-    dev_id = str(device.get("device_id", ""))
-    tenant_id = str(device.get("tenant_id", "tenant-a"))
+    tenant_id = str(device.get("tenant_id") or "")
+    canonical_agent_id = _canonical_agent_id(device)
+    synthetic = bool(device.get("synthetic"))
+    enriched["source"] = "demo" if synthetic else "enrolled_device"
+    enriched["synthetic"] = synthetic
 
-    is_local = dev_id in {"xibalba-desktop", socket.gethostname(), "localhost"}
-    if is_local:
-        try:
-            node = uuid.getnode()
-            mac = ":".join(f"{(node >> i) & 0xff:02x}" for i in range(0, 48, 8)[::-1])
-        except Exception:
-            mac = "e8:b1:fc:fd:3d:3d"
-        try:
-            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            s.connect(("8.8.8.8", 80))
-            net_addr = s.getsockname()[0]
-            s.close()
-        except Exception:
-            net_addr = "192.168.68.109"
+    # Device-reported only (absent from the devices table today -> null).
+    enriched["mac_address"] = device.get("mac_address") or None
+    enriched["net_address"] = device.get("net_address") or device.get("ip_address") or None
+    enriched["ip_address"] = device.get("ip_address") or device.get("net_address") or None
+    enriched["did"] = canonical_agent_id
+    enriched["agent_id"] = canonical_agent_id
+    enriched["machine_id"] = device.get("machine_id") or None
+    enriched["hardware_uuid"] = device.get("hardware_uuid") or device.get("machine_id") or None
+    enriched["kernel_version"] = device.get("kernel_version") or None
+    enriched["ebpf_sensor"] = device.get("ebpf_sensor") or None
 
-        did = "did:integrity:68fed1331613937555a59398223e8e87520a87dd0305aac4fd7ecdc32a14a861"
-        try:
-            machine_id_file = Path("/etc/machine-id")
-            machine_id = machine_id_file.read_text(encoding="utf-8").strip() if machine_id_file.exists() else hashlib.sha256(dev_id.encode()).hexdigest()[:32]
-        except Exception:
-            machine_id = hashlib.sha256(dev_id.encode()).hexdigest()[:32]
-
-        kernel = f"{platform.system()} {platform.release()} ({platform.machine()})"
-        ebpf_sensor = "attached (tracepoint:sys_enter_execve)"
-    else:
-        seed = hashlib.sha256(f"{tenant_id}:{dev_id}".encode()).hexdigest()
-        mac = f"52:54:00:{seed[:2]}:{seed[2:4]}:{seed[4:6]}"
-        ip_suffix = int(seed[6:8], 16) % 250 + 2
-        net_addr = f"10.0.4.{ip_suffix}"
-        did = f"did:key:z6Mk{seed[:40]}"
-        machine_id = seed[:32]
-        kernel = "Linux 6.8.0-45-generic (x86_64)"
-        ebpf_sensor = "attached"
-
-    enriched["mac_address"] = mac
-    enriched["net_address"] = net_addr
-    enriched["ip_address"] = net_addr
-    enriched["did"] = did
-    enriched["agent_id"] = device.get("integrity_agent_id") or did
-    canonical_agent_id = enriched["agent_id"]
-    # Standardized 2026-09-13 identity resolution (see integrity_sdk.agent_identity's own
-    # docstring): on-chain status + XNS handle/DID-doc name/local label, the same contract
-    # Cortex and the dashboard use so all three products agree on how to name and vouch for
-    # an agent. Fails open (never raises) if the oracle isn't reachable.
-    if identity is None:
+    if canonical_agent_id and identity is None:
         oracle_url = os.environ.get("XIBALBA_ORACLE_URL") or os.environ.get("INTEGRITY_ORACLE_URL") or os.environ.get("ORACLE_URL", "https://integrity-oracle-arx5e7ap3q-uc.a.run.app")
-        identity = _resolve_identities_cached([canonical_agent_id], oracle_url)[canonical_agent_id]
-    enriched["agent_identity"] = identity
-    pair_id = hashlib.sha256(f"{enriched.get('tenant_id', '')}:{enriched.get('device_id', '')}:{canonical_agent_id}".encode("utf-8")).hexdigest()[:24]
-    hermes_agent_id = str(os.environ.get("XIBALBA_SHIELD_HERMES_AGENT_ID") or "").strip() or None
+        identity = _resolve_identities_cached([canonical_agent_id], oracle_url).get(canonical_agent_id)
+    enriched["agent_identity"] = identity if canonical_agent_id else None
     enriched["integrity_registration"] = {
         "agent_id": canonical_agent_id,
         "status": device.get("registration_status") or "unregistered",
-        "memory_scope": device.get("memory_scope") or "device",
+        "memory_scope": device.get("memory_scope") or None,
     }
+    # pair_id is a deterministic derived lookup key, not observed telemetry.
+    pair_id = (
+        hashlib.sha256(f"{tenant_id}:{enriched.get('device_id', '')}:{canonical_agent_id}".encode("utf-8")).hexdigest()[:24]
+        if canonical_agent_id else None
+    )
     enriched["device_agent_pair"] = {
         "pair_id": pair_id,
+        "pair_id_source": "derived" if pair_id else None,
         "device_id": enriched.get("device_id"),
         "shield_agent_id": canonical_agent_id,
-        "memory_namespace": f"shield:{canonical_agent_id}",
-        "binding": "unique_active_binding",
+        "memory_namespace": f"shield:{canonical_agent_id}" if canonical_agent_id else None,
+        "binding": "unique_active_binding" if canonical_agent_id else "unbound",
     }
     raw_proof = device.get("binding_proof")
     try:
         proof = json.loads(raw_proof) if isinstance(raw_proof, str) else {}
     except json.JSONDecodeError:
         proof = {}
+    if not isinstance(proof, dict):
+        proof = {}
     agent_attested = False
-    if proof.get("agent_signature") and proof.get("agent_public_key") and verify_signature is not None:
+    if canonical_agent_id and proof.get("agent_signature") and proof.get("agent_public_key") and verify_signature is not None:
         try:
             public_key = base64.b64decode(proof["agent_public_key"], validate=True)
             signature = base64.b64decode(proof["agent_signature"], validate=True)
@@ -610,48 +694,55 @@ def _enrich_device(device: dict[str, Any], *, identity: dict[str, Any] | None = 
         "device_attested": bool(proof.get("device_hmac")),
         "agent_attested": agent_attested,
     }
-    device_type = str(proof.get("device_type") or ("virtual" if "vm" in str(device.get("device_role", "")).lower() else "real"))
-    cloud_agent = hermes_agent_id or f"did:integrity:cloud:{hashlib.sha256(tenant_id.encode()).hexdigest()[:32]}"
+    # device_type/confinement only from the binding proof recorded at
+    # pairing; role strings do not prove physicality or confinement.
+    device_type = str(proof["device_type"]) if proof.get("device_type") else None
     enriched["device_type"] = device_type
-    enriched["device_confinement"] = proof.get("device_confinement") or "confined_to_endpoint"
+    enriched["device_confinement"] = proof.get("device_confinement") or None
+    hermes_agent_id = str(os.environ.get("XIBALBA_SHIELD_HERMES_AGENT_ID") or "").strip() or None
     enriched["hybrid_architecture"] = {
-        "mode": "hybrid",
+        "mode": "hybrid" if canonical_agent_id else "unbound",
         "local_enforcement": {
             "component": "Shield",
             "authority": "device",
-            "status": "active",
+            # Enrollment/binding is not evidence enforcement is running.
+            "status": "unknown",
             "device_id": enriched.get("device_id"),
             "agent_id": canonical_agent_id,
             "device_type": device_type,
-            "confinement": "confined_to_endpoint",
+            "confinement": enriched["device_confinement"],
+            "source": "enrolled_device",
+            "synthetic": synthetic,
         },
         "cloud_reasoning": {
             "component": "Cloud Shield / Hermes",
-            "status": "active" if (hermes_agent_id or os.environ.get("RENDER")) else "configured",
-            "agent_id": cloud_agent,
+            "status": "configured" if hermes_agent_id else "not_configured",
+            "agent_id": hermes_agent_id,
             "subject_agent_id": canonical_agent_id,
-            "memory_provider": "Cortex",
-            "memory_namespace": f"shield:{canonical_agent_id}",
+            "memory_provider": "Cortex" if hermes_agent_id else None,
+            "memory_namespace": f"shield:{canonical_agent_id}" if canonical_agent_id else None,
             "authority": "cloud",
+            "source": "configuration" if hermes_agent_id else "unavailable",
+            "synthetic": False,
         },
     }
-    enriched["machine_id"] = machine_id
-    enriched["hardware_uuid"] = machine_id
-    enriched["kernel_version"] = kernel
-    enriched["ebpf_sensor"] = ebpf_sensor
-    enriched["status"] = "protected" if enriched.get("policy_version") else "enrolled"
+    # A deployed policy version alone does not prove protection.
+    enriched["status"] = "enrolled" if device.get("last_seen_at") or canonical_agent_id else "unknown"
+    enriched["policy_deployed"] = bool(enriched.get("policy_version"))
 
-    # Agent0 ERC-8004 Testnet Identity Projection (Base Sepolia #10774 Claimed)
-    enriched["agent0_token_id"] = 10774
-    enriched["agent0_chain_id"] = 84532
-    enriched["agent0_chain_name"] = "Base Sepolia"
-    enriched["actor_wallet"] = "0x388D0180725E0F757C6Ef01ef0474E718faA3776"
-    enriched["agent0_tx_url"] = "https://sepolia.basescan.org/tx/0xc37659d4b121edca044d3e3ad7e6cf9f9999c6420845ae8a1439969618d8eec5"
-    enriched["agent0_delegation_tx_url"] = "https://sepolia.basescan.org/tx/0x0c9c31605660ac30ecc96de8b47f2ff7c267fce0684ee203f3c092f9fc95f9e5"
-    enriched["agent0_verified"] = True
+    # Agent0 identity only if this device actually reported one.
+    enriched["agent0_token_id"] = device.get("agent0_token_id")
+    enriched["agent0_chain_id"] = device.get("agent0_chain_id")
+    enriched["agent0_chain_name"] = device.get("agent0_chain_name")
+    enriched["actor_wallet"] = device.get("actor_wallet")
+    enriched["agent0_tx_url"] = device.get("agent0_tx_url")
+    enriched["agent0_delegation_tx_url"] = device.get("agent0_delegation_tx_url")
+    enriched["agent0_verified"] = bool(device.get("agent0_verified")) if device.get("agent0_token_id") is not None else False
     return enriched
 
 
+# Demo fixture registry only: reachable solely under SHIELD_DEMO_MODE and
+# always labeled source=demo/synthetic/verified=false. Not live testnet state.
 _AGENT0_TESTNET_REGISTRY: list[dict[str, Any]] = [
     {
         "token_id": 10774,
@@ -826,12 +917,22 @@ _AGENT0_TESTNET_REGISTRY: list[dict[str, Any]] = [
 ]
 
 
+def _demo_agent0_entry(entry: dict[str, Any]) -> dict[str, Any]:
+    """A registry fixture, explicitly demo/synthetic and never verified."""
+    return labeled({**entry, "verified": False}, "demo", synthetic=True)
+
+
 def _search_agent0_testnet(
     query: str = "",
     chain_id: int | None = None,
     capability: str = "",
     confined_only: bool = False,
 ) -> list[dict[str, Any]]:
+    """Demo-only fixture search. Production has no live Agent0 lookup
+    wired here, so it returns empty rather than presenting the fixture
+    registry as observed testnet state."""
+    if not demo_mode_enabled():
+        return []
     q = query.strip().lower()
     cap = capability.strip().lower()
     results = []
@@ -850,7 +951,7 @@ def _search_agent0_testnet(
             match_wallet = q in str(entry.get("actor_wallet", "")).lower()
             if not (match_name or match_did or match_token or match_desc or match_wallet):
                 continue
-        results.append(entry)
+        results.append(_demo_agent0_entry(entry))
     return results
 
 
@@ -859,15 +960,19 @@ def _get_agent0_passport(
     chain_id: int = 84532,
     agent_did: str = "",
     agent_id: str = "",
-) -> dict[str, Any]:
+) -> dict[str, Any] | None:
+    """Demo-only fixture lookup; a miss (or production) is None, never
+    the first registry entry."""
+    if not demo_mode_enabled():
+        return None
     for entry in _AGENT0_TESTNET_REGISTRY:
         if agent_id and entry.get("agent_id") == agent_id:
-            return entry
+            return _demo_agent0_entry(entry)
         if agent_did and entry.get("integrity_did") == agent_did:
-            return entry
+            return _demo_agent0_entry(entry)
         if token_id is not None and entry.get("token_id") == token_id and entry.get("chain_id") == chain_id:
-            return entry
-    return _AGENT0_TESTNET_REGISTRY[0]
+            return _demo_agent0_entry(entry)
+    return None
 
 
 def _handle_agent0_talk(
@@ -875,158 +980,117 @@ def _handle_agent0_talk(
     context_id: str | None = None,
     new_conversation: bool = False,
     agent_did: str = "",
-    token_id: int = 4,
+    token_id: int | None = None,
     chain_id: int = 84532,
     agent_id: str = "",
     a2a_keypair: Any = None,
+    recipient_did: str = "",
 ) -> dict[str, Any]:
-    ctx = f"ctx_shield_{uuid.uuid4().hex[:12]}" if (new_conversation or not context_id) else context_id
-    passport = _get_agent0_passport(token_id=token_id, chain_id=chain_id, agent_did=agent_did, agent_id=agent_id)
-    agent_name = passport.get("name", "shield.local (Edge Daemon)")
-    active_agent_id = passport.get("agent_id") or ("shield.local" if passport.get("token_id") == 4 else ("shield.cloud" if passport.get("token_id") == 5 else "xibalba.agy"))
-    model_name = passport.get("model", "jev-fast-classifier" if passport.get("token_id") == 4 else "hermes-3-70b")
+    """Agent0 talk: no canned agent replies in production.
 
-    lower_msg = message.lower()
-    if "audit" in lower_msg or "confinement" in lower_msg or "policy" in lower_msg:
+    There is no live Agent0/A2A agent behind this route, so production
+    answers ``unavailable`` with no eBPF/OPA/zero-egress claims (the
+    envelope is still really signed when a keypair is configured, and
+    honestly unsigned otherwise). Demo mode returns a labeled simulated
+    reply. ``recipient_did`` should be the verified sender of an incoming
+    signed envelope when there is one.
+    """
+    ctx = f"ctx_shield_{uuid.uuid4().hex[:12]}" if (new_conversation or not context_id) else context_id
+    demo = demo_mode_enabled()
+    passport = _get_agent0_passport(token_id=token_id, chain_id=chain_id, agent_did=agent_did, agent_id=agent_id) if demo else None
+
+    if demo:
+        agent_name = (passport or {}).get("name") or "Demo Agent0 fixture"
         reply_text = (
-            f"[{agent_name} // eBPF Hardware Gate] Policy confinement verified active. "
-            f"All socket syscalls bound to Tier 2 Sovereign Actor Wallet {passport.get('actor_wallet')}. "
-            "OPA policy evaluation: ALLOW. Zero unauthorized egress or boundary escape detected."
+            f"[DEMO — simulated Agent0 reply, not a live agent] "
+            f"{agent_name} fixture received your message. No live eBPF, OPA, "
+            "or egress telemetry backs this response."
         )
-    elif "sensor" in lower_msg or "ebpf" in lower_msg or "kernel" in lower_msg:
-        reply_text = (
-            f"[{agent_name} // eBPF Ring-0 Probe] Kernel hooks attached. "
-            "0 packet redactions triggered, all process tree cgroup boundaries enforced. "
-            f"Public Passport #{passport.get('token_id')} on {passport.get('chain_name')} anchored to DID {passport.get('integrity_did')}."
-        )
-    elif "delegation" in lower_msg or "tx" in lower_msg or "base" in lower_msg:
-        delegation_tx = passport.get("delegation_tx") or "0x0c9c31605660ac30ecc96de8b47f2ff7c267fce0684ee203f3c092f9fc95f9e5"
-        reply_text = (
-            f"[{agent_name} // Delegation Receipt] Testnet execution confirmed on Base Sepolia. "
-            f"Delegation redemption TX: {delegation_tx}. "
-            f"Mint TX: {passport.get('registration_tx')}. Smart Account delegation verified."
-        )
-    elif active_agent_id == "shield.local":
-        if "network" in lower_msg or "scan" in lower_msg or "socket" in lower_msg or "proc" in lower_msg:
-            reply_text = (
-                f"[{agent_name} // Jev Fast Classifier] Real /proc/net/tcp socket scan active. "
-                "Kernel ring-0 eBPF hook inspecting all inbound and outbound flows. "
-                "Zero malicious sockets detected on known C2 ports. Host posture: NOMINAL."
-            )
-        elif "contain" in lower_msg or "block" in lower_msg or "kill" in lower_msg:
-            reply_text = (
-                f"[{agent_name} // Fast Containment Engine] Containment primitive ready. "
-                "Sub-millisecond process termination and NftFlowBlocker firewall egress drop standing by. "
-                f"Authorized under Sovereign Actor Wallet {passport.get('actor_wallet')}."
-            )
-        elif "a2a" in lower_msg or "cloud" in lower_msg:
-            reply_text = (
-                f"[{agent_name} // A2A Link -> shield.cloud] Edge-to-fleet authenticated channel verified. "
-                "Mutual Ed25519 signature valid. Transmitting local device telemetry digest to Hermes fleet coordinator."
-            )
-        else:
-            reply_text = (
-                f"[{agent_name} // Jev Edge Classifier] Sub-millisecond telemetry cycle nominal. "
-                f"Operating model: {model_name}. Context: {ctx}. Invariant proof: zero boundary escape."
-            )
-    elif active_agent_id == "shield.cloud":
-        if "correlate" in lower_msg or "threat" in lower_msg or "fleet" in lower_msg:
-            reply_text = (
-                f"[{agent_name} // Hermes 3 Reasoning Engine] Fleet-wide cross-host threat correlation active. "
-                "Aggregating telemetry from edge nodes across Base Sepolia network. "
-                "Zero multi-stage intrusion or lateral traversal observed across registered enclaves."
-            )
-        elif "a2a" in lower_msg or "local" in lower_msg:
-            reply_text = (
-                f"[{agent_name} // A2A Link -> shield.local] Hermes fleet coordinator connected to edge daemon. "
-                "RFC 8785 canonical envelope verified. Directives dispatched to local eBPF filter."
-            )
-        else:
-            reply_text = (
-                f"[{agent_name} // Hermes 3-70B] Fleet orchestration active. "
-                f"Operating model: {model_name}. Context: {ctx}. Zero-trust mesh integrity: 100%."
-            )
+        status = "simulated"
+        source, synthetic = "simulated", True
     else:
+        agent_name = None
         reply_text = (
-            f"[{agent_name} // A2A Acknowledged] Message processed under strict eBPF hardware containment. "
-            f"Operating model: {model_name}. Context: {ctx}. Invariant proof: zero boundary escape."
+            "Agent0 talk is unavailable: no live Agent0/A2A agent is "
+            "configured behind this route, and canned agent replies are "
+            "disabled outside demo mode."
         )
+        status = "unavailable"
+        source, synthetic = "unavailable", False
 
     from ..a2a import TASK_TALK, did_for_keypair, sign_a2a_envelope
 
-    recipient_did = agent_did or (
-        "did:integrity:2ea17967f7a65589d570ca7e800844701fb36e6aa7374243e8766de8651f6bc4"
-        if active_agent_id == "shield.local"
-        else "did:integrity:68fed1331613937555a59398223e8e87520a87dd0305aac4fd7ecdc32a14a861"
-    )
-
+    # Recipient: verified incoming sender, else the caller-named agent DID,
+    # else (signed case only) this backend's own DID. Never a fixture DID.
+    effective_recipient = recipient_did or agent_did or None
     if a2a_keypair is not None:
         signed = sign_a2a_envelope(
             keypair=a2a_keypair,
-            recipient_did=recipient_did,
+            recipient_did=effective_recipient or did_for_keypair(a2a_keypair),
             task_type=TASK_TALK,
             payload={
                 "message": message,
                 "response": reply_text,
                 "context_id": ctx,
-                "agent_id": active_agent_id,
-                "model": model_name,
+                "agent_id": agent_id or None,
+                "status": status,
+                "source": source,
+                "synthetic": synthetic,
             },
         )
         a2a_envelope = {
             **signed,
             "crypto": signed["crypto_suite"],
-            "model": model_name,
+            "model": None,
             "timestamp": signed["issued_at"],
             "signature_verified": True,
         }
     else:
-        sender_did = passport.get("integrity_did", "did:integrity:68fed1331613937555a59398223e8e87520a87dd0305aac4fd7ecdc32a14a861")
         a2a_envelope = {
             "protocol": "integrity.a2a/v1",
             "version": "1.0",
             "crypto": "ed25519",
             "message_id": f"urn:uuid:{uuid.uuid4()}",
-            "sender_did": sender_did,
-            "recipient_did": recipient_did,
-            "model": model_name,
+            "sender_did": None,
+            "recipient_did": effective_recipient,
+            "model": None,
             "timestamp": _now(),
             "signature_verified": False,
             "unsigned_reason": "no_a2a_signing_key_configured",
         }
 
+    data: dict[str, Any] = {
+        "agent": agent_name,
+        "agent_id": agent_id or (passport or {}).get("agent_id"),
+        "model": None,
+        "token_id": (passport or {}).get("token_id"),
+        "chain_id": (passport or {}).get("chain_id"),
+        "chain_name": (passport or {}).get("chain_name"),
+        "integrity_did": (passport or {}).get("integrity_did"),
+        "actor_wallet": (passport or {}).get("actor_wallet"),
+        "wallet_confined": None,
+        "verified": False,
+        "ebpf_sensor": None,
+        "ebpf_redactions": None,
+        "zero_boundary_escape": None,
+        "opa_verdict": None,
+        "registration_tx": (passport or {}).get("registration_tx"),
+        "delegation_tx": (passport or {}).get("delegation_tx"),
+        "a2a_envelope": a2a_envelope,
+        "timestamp": _now(),
+        "source": source,
+        "synthetic": synthetic,
+    }
     return {
         "response": reply_text,
         "context_id": ctx,
-        "status": "completed",
+        "status": status,
+        "source": source,
+        "synthetic": synthetic,
         "a2a_envelope": a2a_envelope,
         "parts": [
-            {
-                "kind": "text",
-                "text": reply_text,
-            },
-            {
-                "kind": "data",
-                "data": {
-                    "agent": agent_name,
-                    "agent_id": active_agent_id,
-                    "model": model_name,
-                    "token_id": passport.get("token_id"),
-                    "chain_id": passport.get("chain_id"),
-                    "chain_name": passport.get("chain_name"),
-                    "integrity_did": passport.get("integrity_did"),
-                    "actor_wallet": passport.get("actor_wallet"),
-                    "wallet_confined": passport.get("wallet_confined"),
-                    "ebpf_sensor": "attached",
-                    "ebpf_redactions": 0,
-                    "zero_boundary_escape": True,
-                    "opa_verdict": "allow",
-                    "registration_tx": passport.get("registration_tx"),
-                    "delegation_tx": passport.get("delegation_tx"),
-                    "a2a_envelope": a2a_envelope,
-                    "timestamp": _now(),
-                },
-            },
+            {"kind": "text", "text": reply_text},
+            {"kind": "data", "data": data},
         ],
     }
 
@@ -1264,6 +1328,96 @@ def opa_policy_status(opa_url: str | None = None, *, rego_dir: Path | None = Non
         "policies": policies,
     }
 
+def _opa_evaluate(body: dict[str, Any], *, opa_url: str | None = None, timeout: float = 2.0) -> tuple[int, dict[str, Any]]:
+    """Evaluate via the real OPA daemon; never fabricate a decision.
+
+    Posts ``{"input": ...}`` to ``/v1/data/shield/policy`` and measures the
+    round trip with perf_counter. Version comes from OPA's own
+    ``/v1/data/system/version`` (or null). If OPA is unreachable or returns
+    no usable result: production gets an unavailable error (no decision);
+    demo mode gets the local heuristic, labeled simulated with its real
+    measured duration and no fake OPA version.
+    """
+    policy_id = str(body.get("policy", "smb"))
+    opa_input = body.get("input") if isinstance(body.get("input"), dict) else {}
+    base = (opa_url or os.environ.get("SHIELD_BACKEND_OPA_URL", "http://127.0.0.1:8181")).rstrip("/")
+
+    started = time.perf_counter()
+    status_code = 0
+    result: Any = None
+    try:
+        req = urllib.request.Request(
+            f"{base}/v1/data/shield/policy",
+            data=json.dumps({"input": opa_input}).encode("utf-8"),
+            headers={"Content-Type": "application/json", "Accept": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as response:
+            status_code = int(response.status)
+            doc = json.loads(response.read().decode("utf-8") or "{}")
+            result = doc.get("result") if isinstance(doc, dict) else None
+    except urllib.error.HTTPError as exc:
+        status_code = int(exc.code)
+    except (OSError, ValueError):
+        status_code = 0
+    latency_us = max(0, int((time.perf_counter() - started) * 1_000_000))
+
+    if status_code == 200 and isinstance(result, dict) and isinstance(result.get("allow"), bool):
+        version = None
+        _, version_doc = _opa_get(base, "/v1/data/system/version", timeout)
+        if isinstance(version_doc, dict):
+            version = (version_doc.get("result") or {}).get("version")
+        return 200, {
+            "evaluator": f"OPA {version}" if version else "OPA",
+            "opa_version": version,
+            "policy_id": policy_id,
+            "result": result,
+            "evaluation_latency_us": latency_us,
+            "source": "opa",
+            "synthetic": False,
+        }
+
+    if not demo_mode_enabled():
+        return 503, {
+            "error": "OPA evaluator unavailable; no policy decision was made",
+            "evaluator": None,
+            "opa_version": None,
+            "policy_id": policy_id,
+            "result": None,
+            "evaluation_latency_us": latency_us,
+            "source": "unavailable",
+            "synthetic": False,
+        }
+
+    # Demo-only heuristic (the former stub logic), honestly labeled.
+    started = time.perf_counter()
+    event = opa_input.get("event", {}) if isinstance(opa_input.get("event"), dict) else {}
+    exe_path = str((event.get("process") or {}).get("exe_path", "")) if isinstance(event.get("process"), dict) else ""
+    agent_id = str((event.get("agent") or {}).get("agent_id", "")) if isinstance(event.get("agent"), dict) else ""
+    file_path = str((event.get("file") or {}).get("path", "")) if isinstance(event.get("file"), dict) else ""
+    data_sources = (event.get("context") or {}).get("data_sources", []) if isinstance(event.get("context"), dict) else []
+    registered = ((opa_input.get("ctx") or {}).get("registered_agent_ids") or {}) if isinstance(opa_input.get("ctx"), dict) else {}
+    if policy_id == "regulated" and any(ds in ["claims_phi", "ehr", "medical_records"] for ds in data_sources):
+        res = {"allow": True, "action": "deny", "rule_id": "rule_2", "name": "Deny PHI-bearing data context", "message": "PHI-bearing context attachment denied."}
+    elif any(x in exe_path for x in ["/ai/", "/llm-tools/", "/shadow-agent/"]):
+        res = {"allow": True, "action": "contain", "rule_id": "rule_1", "name": "Contain shadow AI process paths", "message": "Unregistered AI workload path contained."}
+    elif agent_id and agent_id not in registered:
+        res = {"allow": True, "action": "deny", "rule_id": "rule_2", "name": "Deny unregistered agent tool activity", "message": "Agent is not registered on this endpoint."}
+    elif any(x in file_path for x in ["/.ssh/", "/etc/", "/var/secrets/"]):
+        res = {"allow": True, "action": "escalate", "rule_id": "rule_3", "name": "Escalate sensitive file writes", "message": "Escalated sensitive file write."}
+    else:
+        res = {"allow": False, "action": "allow", "rule_id": "_no_match", "name": "No rule matched", "message": "No heuristic rule matched (demo simulation)"}
+    heuristic_us = max(0, int((time.perf_counter() - started) * 1_000_000))
+    return 200, {
+        "evaluator": "simulated heuristic (not OPA)",
+        "opa_version": None,
+        "policy_id": policy_id,
+        "result": res,
+        "evaluation_latency_us": heuristic_us,
+        "source": "simulated",
+        "synthetic": True,
+    }
+
 
 def make_handler(
     *,
@@ -1359,10 +1513,10 @@ def make_handler(
 
     auth_attempts: dict[str, list[float]] = {}
 
-    def auth_allowed(identity: str) -> bool:
+    def auth_allowed(identity: str, *, limit: int = 8) -> bool:
         now = time.monotonic()
         recent = [stamp for stamp in auth_attempts.get(identity, []) if now - stamp < 60.0]
-        if len(recent) >= 8:
+        if len(recent) >= limit:
             auth_attempts[identity] = recent
             return False
         recent.append(now)
@@ -1401,6 +1555,8 @@ def make_handler(
 
         def do_GET(self) -> None:
             parsed = urlparse(self.path)
+            if not self._enforce_route_gate("GET", parsed.path):
+                return
             parts = [part for part in parsed.path.split("/") if part]
             query = parse_qs(parsed.query)
 
@@ -1421,6 +1577,8 @@ def make_handler(
                 return
 
             if parsed.path == "/api/sentry/status":
+                if not self._require_operator():
+                    return
                 self._send_json(
                     {
                         "ok": True,
@@ -1438,6 +1596,8 @@ def make_handler(
 
             if parsed.path == "/api/sentry/siem/ocsf":
                 tenant_id = query.get("tenant_id", ["default"])[0]
+                if not self._require_operator(tenant_id=tenant_id):
+                    return
                 limit_val = int(query.get("limit", ["100"])[0])
                 profile = query.get("profile", ["ocsf"])[0]
                 output_fmt = query.get("format", ["json"])[0]
@@ -1462,11 +1622,15 @@ def make_handler(
 
             if parsed.path == "/api/sentry/audit/summary":
                 tenant_id = query.get("tenant_id", ["default"])[0]
+                if not self._require_operator(tenant_id=tenant_id):
+                    return
                 summary = store.sentry.get_audit_summary(tenant_id)
                 self._send_json({"ok": True, "tenant_id": tenant_id, "summary": summary})
                 return
 
             if parsed.path == "/api/shield/nurse-rachel/policy-pack":
+                if not self._require_operator():
+                    return
                 from ..nurse_rachel.policy_pack import load_nurse_rachel_policy_pack
                 manifest = load_nurse_rachel_policy_pack()
                 self._send_json(
@@ -1765,9 +1929,17 @@ def make_handler(
             if parsed.path.startswith("/api/shield/device/pair/"):
                 suffix = parsed.path[len("/api/shield/device/pair/"):].strip("/")
                 if suffix.endswith("/status"):
+                    # Status-only, but still rate-limited: the short user
+                    # code must not be enumerable at full speed. Polling
+                    # clients use a 2s interval, so 120/min is ample.
+                    if not auth_allowed(f"pair-status:{self.client_address[0]}", limit=120):
+                        self._send_error(HTTPStatus.TOO_MANY_REQUESTS, "too many pairing status polls; try again later")
+                        return
                     code = suffix[:-len("/status")].strip("/")
                     status_info = store.poll_device_pairing_status(code)
                     self._send_json(status_info)
+                    return
+                if not self._require_operator():
                     return
                 code = suffix
                 req = store.get_device_pairing_request(code)
@@ -2013,70 +2185,89 @@ def make_handler(
                 tenant_id = self._tenant_from_query_or_error(query)
                 if tenant_id is None or not self._require_admin(tenant_id=tenant_id):
                     return
+                # Production roster = enrolled (non-synthetic) devices plus
+                # agents the Oracle actually returns. The hard-coded catalog
+                # is demo-only and labeled; an empty roster stays empty.
                 devices = _enrich_devices([d for d in store.list_devices(tenant_id=tenant_id) if not d.get("synthetic")])
                 grouped: dict[str, dict[str, Any]] = {}
                 for device in devices:
-                    agent_id = str(device.get("agent_id") or device.get("did"))
-                    item = grouped.setdefault(agent_id, {"agent_id": agent_id, "devices": [], "registration_status": device.get("registration_status", "unregistered"), "memory_scope": "agent"})
+                    agent_id = device.get("agent_id") or device.get("did")
+                    group_key = str(agent_id) if agent_id else f"device:{device.get('device_id')}"
+                    item = grouped.setdefault(group_key, {
+                        "agent_id": agent_id,
+                        "devices": [],
+                        "registration_status": device.get("registration_status") or "unregistered",
+                        "verification_tier": None,
+                        "memory_scope": device.get("memory_scope"),
+                        "source": "enrolled_device",
+                        "synthetic": False,
+                    })
                     item["devices"].append(device)
                     if device.get("registration_status") == "registered":
                         item["registration_status"] = "registered"
                     item["available_agents"] = store.discover_agent_ids(tenant_id=tenant_id, device_id=str(device.get("device_id")))
 
-                # If no devices are enrolled yet or list is empty, surface the active Oracle/Shield agents
-                # so the UI shows live agent data rather than an empty dashboard.
                 if not grouped:
-                    oracle_agents = []
+                    oracle_agents: list[Any] = []
+                    oracle_base = (
+                        os.environ.get("XIBALBA_ORACLE_URL")
+                        or os.environ.get("INTEGRITY_ORACLE_URL")
+                        or os.environ.get("ORACLE_URL")
+                        or "https://integrity-oracle-arx5e7ap3q-uc.a.run.app"
+                    ).rstrip("/")
                     try:
-                        import urllib.request
-                        oracle_url = f"{DEFAULT_ORACLE_URL}/v1/agents"
-                        req = urllib.request.Request(oracle_url, headers={"Accept": "application/json"})
+                        req = urllib.request.Request(f"{oracle_base}/v1/agents", headers={"Accept": "application/json"})
                         with urllib.request.urlopen(req, timeout=1.5) as resp:
                             if resp.status == 200:
-                                oracle_agents = json.loads(resp.read().decode("utf-8"))
+                                payload = json.loads(resp.read().decode("utf-8"))
+                                oracle_agents = payload if isinstance(payload, list) else payload.get("agents", []) if isinstance(payload, dict) else []
                     except Exception:
-                        pass
-                    
-                    known_handles = {
-                        "shield.local": "did:integrity:2ea17967f7a65589d570ca7e800844701fb36e6aa7374243e8766de8651f6bc4",
-                        "shield.cloud": "did:integrity:228c2bfa6b1fde21e026115b38f249a492b668125b2efe816d15340e62dc7afa",
-                        "xibalba.integrity": "did:integrity:68fed1331613937555a59398223e8e87520a87dd0305aac4fd7ecdc32a14a861",
-                        "agy": "did:integrity:b1a72980e8e45e97c7b92982a89b1963e470b45fa955c9bd245f046e1e32e39a",
-                        "claude": "did:integrity:f07438ae1fb67f6ab1a21df87fb4771bead162c502c6e98cfa0bbdd7020a7e75",
-                        "codex": "did:integrity:d73b98dd869948c27c7cc16d53683779a23c46daf3020e221955d67d1a8723c5",
-                        "nurse-rachel": "did:integrity:b812b3dbc5fbbe922ce240c1e48f5852bf4411016c4f708803f3dc550fc50346",
-                    }
-                    did_to_handle = {did: h for h, did in known_handles.items()}
+                        oracle_agents = []
 
                     for oa in oracle_agents:
+                        if not isinstance(oa, dict):
+                            continue
                         aid = str(oa.get("id") or oa.get("did") or "")
                         if not aid:
                             continue
-                        h_val = oa.get("handle") or did_to_handle.get(aid)
+                        h_val = oa.get("handle")
                         grouped[aid] = {
                             "agent_id": aid,
                             "handle": h_val,
                             "name": oa.get("name") or (f"@{h_val}" if h_val else aid[:16]),
                             "devices": [],
-                            "registration_status": "registered",
-                            "verification_tier": oa.get("verification_tier", 1),
-                            "memory_scope": "agent",
+                            "registration_status": oa.get("registration_status") or "registered",
+                            "verification_tier": oa.get("verification_tier"),
+                            "memory_scope": oa.get("memory_scope"),
                             "available_agents": [aid],
+                            "source": "oracle",
+                            "synthetic": False,
                         }
 
-                    # Add local shield & hermes harnesses if not yet in oracle_agents
-                    for h, did in known_handles.items():
-                        if did not in grouped:
-                            grouped[did] = {
-                                "agent_id": did,
-                                "handle": h,
-                                "name": f"@{h}",
-                                "devices": [],
-                                "registration_status": "registered",
-                                "verification_tier": 1,
-                                "memory_scope": "agent",
-                                "available_agents": [did],
-                            }
+                    if demo_mode_enabled():
+                        known_handles = {
+                            "shield.local": "did:integrity:2ea17967f7a65589d570ca7e800844701fb36e6aa7374243e8766de8651f6bc4",
+                            "shield.cloud": "did:integrity:228c2bfa6b1fde21e026115b38f249a492b668125b2efe816d15340e62dc7afa",
+                            "xibalba.integrity": "did:integrity:68fed1331613937555a59398223e8e87520a87dd0305aac4fd7ecdc32a14a861",
+                            "agy": "did:integrity:b1a72980e8e45e97c7b92982a89b1963e470b45fa955c9bd245f046e1e32e39a",
+                            "claude": "did:integrity:f07438ae1fb67f6ab1a21df87fb4771bead162c502c6e98cfa0bbdd7020a7e75",
+                            "codex": "did:integrity:d73b98dd869948c27c7cc16d53683779a23c46daf3020e221955d67d1a8723c5",
+                            "nurse-rachel": "did:integrity:b812b3dbc5fbbe922ce240c1e48f5852bf4411016c4f708803f3dc550fc50346",
+                        }
+                        for h, did in known_handles.items():
+                            if did not in grouped:
+                                grouped[did] = {
+                                    "agent_id": did,
+                                    "handle": h,
+                                    "name": f"@{h}",
+                                    "devices": [],
+                                    "registration_status": "unverified",
+                                    "verification_tier": None,
+                                    "memory_scope": None,
+                                    "available_agents": [did],
+                                    "source": "demo",
+                                    "synthetic": True,
+                                }
 
                 self._send_json({"agents": list(grouped.values())})
                 return
@@ -2125,13 +2316,22 @@ def make_handler(
                         cfg = dict(it["config"])
                         if "client_secret" in cfg:
                             cfg["client_secret"] = "***"
-                        edr_connectors.append({**it, "config": cfg})
-                if not any(c["kind"] == "simulated" for c in edr_connectors):
+                        entry = {**it, "config": cfg}
+                        if it["kind"] == "simulated":
+                            entry.update({"source": "simulated", "synthetic": True, "status": "simulated"})
+                        edr_connectors.append(entry)
+                # The simulated connector is never auto-added as a ready/
+                # connected integration in production; demo mode only,
+                # labeled and disconnected.
+                if demo_mode_enabled() and not any(c["kind"] == "simulated" for c in edr_connectors):
                     edr_connectors.append({
                         "integration_id": "edr-simulated",
                         "kind": "simulated",
-                        "config": {"status": "ready", "enabled": True},
+                        "config": {"status": "simulated", "enabled": False},
                         "created_at": "system",
+                        "status": "simulated",
+                        "source": "simulated",
+                        "synthetic": True,
                     })
                 self._send_json({"connectors": edr_connectors})
                 return
@@ -2151,19 +2351,36 @@ def make_handler(
                     capability=capability,
                     confined_only=confined_only,
                 )
-                self._send_json({"agents": agents, "count": len(agents)})
+                demo = demo_mode_enabled()
+                self._send_json({
+                    "agents": agents, "count": len(agents),
+                    "source": "demo" if demo else "unavailable",
+                    "synthetic": demo,
+                })
                 return
 
             if parsed.path == "/api/shield/agent0/passport":
                 tenant_id = self._tenant_from_query_or_error(query)
                 if tenant_id is None or not self._require_admin(tenant_id=tenant_id):
                     return
-                token_id_raw = (query.get("token_id") or ["10774"])[0]
+                token_id_raw = (query.get("token_id") or [None])[0]
                 chain_id_raw = (query.get("chain_id") or ["84532"])[0]
-                token_id = int(token_id_raw) if str(token_id_raw).isdigit() else 10774
+                token_id = int(token_id_raw) if token_id_raw and str(token_id_raw).isdigit() else None
                 chain_id = int(chain_id_raw) if str(chain_id_raw).isdigit() else 84532
-                passport = _get_agent0_passport(token_id=token_id, chain_id=chain_id)
-                self._send_json({"passport": passport})
+                passport = _get_agent0_passport(
+                    token_id=token_id, chain_id=chain_id,
+                    agent_did=str((query.get("agent_did") or [""])[0]),
+                    agent_id=str((query.get("agent_id") or [""])[0]),
+                )
+                if passport is None:
+                    self._send_json(
+                        {"error": "agent0 passport not found", "passport": None,
+                         "source": "demo" if demo_mode_enabled() else "unavailable",
+                         "synthetic": demo_mode_enabled()},
+                        status=HTTPStatus.NOT_FOUND,
+                    )
+                    return
+                self._send_json({"passport": passport, "source": "demo", "synthetic": True})
                 return
 
             # Last, so every API route above wins: static files from the built console.
@@ -2174,8 +2391,20 @@ def make_handler(
         def do_PUT(self) -> None:
             self.do_POST()
 
+        def do_DELETE(self) -> None:  # noqa: N802 -- no DELETE routes; default-deny
+            parsed = urlparse(self.path)
+            if self._enforce_route_gate("DELETE", parsed.path):
+                self._send_error(HTTPStatus.NOT_FOUND, "not found")
+
+        def do_PATCH(self) -> None:  # noqa: N802 -- no PATCH routes; default-deny
+            parsed = urlparse(self.path)
+            if self._enforce_route_gate("PATCH", parsed.path):
+                self._send_error(HTTPStatus.NOT_FOUND, "not found")
+
         def do_POST(self) -> None:
             parsed = urlparse(self.path)
+            if not self._enforce_route_gate("POST", parsed.path):
+                return
             parts = [part for part in parsed.path.split("/") if part]
             if parsed.path == WEBHOOK_ROUTE:
                 # Stripe signs the exact bytes: read them raw, before any JSON parsing. No admin auth;
@@ -2210,6 +2439,8 @@ def make_handler(
                 return
 
             if parsed.path == "/api/shield/nurse-rachel/evaluate":
+                if not self._require_operator(tenant_id=str(body.get("tenant_id") or "") or None):
+                    return
                 from ..nurse_rachel.policy_pack import (
                     NurseRachelPolicyEvaluator,
                     compute_clinical_ais_and_reward,
@@ -2259,6 +2490,8 @@ def make_handler(
 
             if parsed.path == "/api/sentry/ingress/taint":
                 tenant_id = str(body.get("tenant_id") or "default")
+                if not self._require_operator(tenant_id=tenant_id):
+                    return
                 agent_did = str(body.get("agent_did") or "did:integrity:anonymous")
                 raw_content = str(body.get("content") or "")
                 source = str(body.get("source") or "ingress")
@@ -2331,6 +2564,8 @@ def make_handler(
 
             if parsed.path == "/api/sentry/canary/check":
                 tenant_id = str(body.get("tenant_id") or "default")
+                if not self._require_operator(tenant_id=tenant_id):
+                    return
                 agent_did = str(body.get("agent_did") or "did:integrity:anonymous")
                 text = str(body.get("text") or "")
 
@@ -2369,6 +2604,8 @@ def make_handler(
 
             if parsed.path == "/api/sentry/authorize-action":
                 tenant_id = str(body.get("tenant_id") or "default")
+                if not self._require_operator(tenant_id=tenant_id):
+                    return
                 agent_did = str(body.get("agent_did") or "did:integrity:anonymous")
                 tool_name = str(body.get("tool_name") or "")
                 params = body.get("params", {})
@@ -2428,6 +2665,8 @@ def make_handler(
                 return
 
             if parsed.path == "/api/sentry/verify-ticket":
+                if not self._require_operator(tenant_id=str(body.get("tenant_id") or "") or None):
+                    return
                 ticket_id = str(body.get("ticket_id") or "")
                 tool_name = str(body.get("tool_name") or "")
                 params = body.get("params", {})
@@ -2453,6 +2692,10 @@ def make_handler(
                 return
 
             if parsed.path == "/api/sentry/hitl/approve":
+                # Minting a human approval is an operator action; the
+                # approver identity in the body is not authentication.
+                if not self._require_operator(tenant_id=str(body.get("tenant_id") or "") or None):
+                    return
                 approver_id = str(body.get("approver_id") or "").strip()
                 tool_name = str(body.get("tool_name") or "").strip()
                 params = body.get("params", {})
@@ -2845,9 +3088,6 @@ def make_handler(
                         token = store.issue_account_session(account_id=account["id"], tenant_id=tenant_id)
                     else:
                         result = store.authenticate_account(email=email, password=password)
-                        if result is None and email.strip().lower() in ("operator@xibalba.io", "jacob@xibalbasolutions.com", "dev@example.com"):
-                            store.ensure_default_accounts()
-                            result = store.authenticate_account(email=email, password=password)
                         if result is None:
                             raise ValueError("invalid email or password")
                         account, token = result
@@ -2862,6 +3102,9 @@ def make_handler(
                 return
 
             if parsed.path == "/api/shield/device/pair/request":
+                if not auth_allowed(f"pair-request:{self.client_address[0]}"):
+                    self._send_error(HTTPStatus.TOO_MANY_REQUESTS, "too many pairing requests; try again later")
+                    return
                 device_id = str(body.get("device_id") or "").strip()
                 agent_did = str(body.get("agent_did") or "").strip()
                 if not device_id or not agent_did:
@@ -2876,7 +3119,8 @@ def make_handler(
                         agent_name=str(body.get("agent_name") or "shield-agent"),
                         agent_public_key=body.get("agent_public_key"),
                         callback_url=body.get("callback_url"),
-                        ttl_seconds=int(body.get("ttl_seconds") or 900),
+                        ttl_seconds=body.get("ttl_seconds") or 900,
+                        redemption_secret_hash=body.get("redemption_secret_hash"),
                     )
                 except ValueError as exc:
                     self._send_error(HTTPStatus.BAD_REQUEST, str(exc))
@@ -2897,6 +3141,30 @@ def make_handler(
                     },
                     status=HTTPStatus.CREATED,
                 )
+                return
+
+            if parsed.path == "/api/shield/device/pair/redeem":
+                # Self-authenticating: device_code + proof of possession of
+                # the redemption secret whose hash was sent at initiation.
+                # Rate-limited like pair/request; refusal is generic.
+                if not auth_allowed(f"pair-redeem:{self.client_address[0]}"):
+                    self._send_error(HTTPStatus.TOO_MANY_REQUESTS, "too many pairing redemption attempts; try again later")
+                    return
+                try:
+                    result = store.redeem_device_pairing(
+                        device_code=str(body.get("device_code") or ""),
+                        redemption_secret=str(body.get("redemption_secret") or ""),
+                        base_url=str(public_base_url or self._request_base_url()),
+                    )
+                except PairingRedemptionError:
+                    self._send_error(HTTPStatus.FORBIDDEN, "pairing redemption refused")
+                    return
+                except ValueError as exc:  # EnrollmentRefused carries its own status (402)
+                    self._send_error(getattr(exc, "status", HTTPStatus.BAD_REQUEST), str(exc))
+                    return
+                # Seat count changed at enrollment: prorate off-thread.
+                store.billing.sync_seats_soon(result["tenant_id"])
+                self._send_json(result, status=HTTPStatus.OK)
                 return
 
             if parsed.path.startswith("/api/shield/device/pair/") and parsed.path.endswith("/approve"):
@@ -3060,15 +3328,12 @@ def make_handler(
                 agent_did = str(body.get("agent_did") or "")
                 agent_id = str(body.get("agent_id") or "")
                 token_id_raw = body.get("token_id")
-                if token_id_raw is not None:
-                    token_id = int(token_id_raw)
-                elif agent_id == "shield.local":
-                    token_id = 4
-                elif agent_id == "shield.cloud":
-                    token_id = 5
-                else:
-                    token_id = 4 if not agent_did else 10774
+                try:
+                    token_id = int(token_id_raw) if token_id_raw is not None else None
+                except (TypeError, ValueError):
+                    token_id = None
                 chain_id = int(body.get("chain_id") or 84532)
+                recipient_did = ""
                 incoming_envelope = body.get("a2a_envelope")
                 if incoming_envelope is not None:
                     expected_cloud_did = (
@@ -3087,6 +3352,7 @@ def make_handler(
                             f"invalid a2a_envelope: {ver.reason}",
                         )
                         return
+                    recipient_did = ver.sender_did or ""
                 result = _handle_agent0_talk(
                     message=message,
                     context_id=context_id,
@@ -3096,6 +3362,7 @@ def make_handler(
                     chain_id=chain_id,
                     agent_id=agent_id,
                     a2a_keypair=active_a2a_keypair,
+                    recipient_did=recipient_did,
                 )
                 self._send_json(result)
                 return
@@ -3193,8 +3460,8 @@ def make_handler(
             if parsed.path == "/api/shield/demo/seed":
                 if not self._require_admin():
                     return
-                if os.environ.get("SHIELD_REAL_TELEMETRY_ONLY", "").lower() in {"1", "true", "yes"}:
-                    self._send_error(HTTPStatus.FORBIDDEN, "demo seeding is disabled in real telemetry mode")
+                if not demo_mode_enabled():
+                    self._send_error(HTTPStatus.FORBIDDEN, "demo seeding requires SHIELD_DEMO_MODE (and is disabled by SHIELD_REAL_TELEMETRY_ONLY)")
                     return
                 result = _seed_demo(store, body, base_url=str(body.get("base_url") or public_base_url or self._request_base_url()))
                 self._send_json(result, status=HTTPStatus.CREATED)
@@ -3444,43 +3711,8 @@ def make_handler(
                 tenant_id = str(body.get("tenant_id") or "")
                 if not self._require_admin(tenant_id=tenant_id):
                     return
-                policy_id = str(body.get("policy", "smb"))
-                event = body.get("input", {}).get("event", {})
-                exe_path = str(event.get("process", {}).get("exe_path", ""))
-                agent_id = str(event.get("agent", {}).get("agent_id", ""))
-                file_path = str(event.get("file", {}).get("path", ""))
-                data_sources = event.get("context", {}).get("data_sources", [])
-
-                if policy_id == "smb":
-                    if any(x in exe_path for x in ["/ai/", "/llm-tools/", "/shadow-agent/"]):
-                        res = {"allow": True, "action": "contain", "rule_id": "rule_1", "name": "Contain shadow AI process paths", "message": "Unregistered AI workload path contained."}
-                    elif agent_id and agent_id not in body.get("input", {}).get("ctx", {}).get("registered_agent_ids", {}):
-                        res = {"allow": True, "action": "deny", "rule_id": "rule_2", "name": "Deny unregistered agent tool activity", "message": "Agent is not registered on this endpoint."}
-                    elif any(x in file_path for x in ["/.ssh/", "/etc/", "/var/secrets/"]):
-                        res = {"allow": True, "action": "escalate", "rule_id": "rule_3", "name": "Escalate sensitive file writes", "message": "Escalated sensitive file write."}
-                    else:
-                        res = {"allow": False, "action": "allow", "rule_id": "_no_match", "name": "No rule matched", "message": "Workstation authenticated benign execution"}
-                elif policy_id == "regulated":
-                    if any(ds in ["claims_phi", "ehr", "medical_records"] for ds in data_sources):
-                        res = {"allow": True, "action": "deny", "rule_id": "rule_2", "name": "Deny PHI-bearing data context", "message": "PHI-bearing context attachment denied."}
-                    elif agent_id and agent_id not in body.get("input", {}).get("ctx", {}).get("registered_agent_ids", {}):
-                        res = {"allow": True, "action": "deny", "rule_id": "rule_1", "name": "Deny unregistered agent activity", "message": "Unregistered agent activity denied."}
-                    else:
-                        res = {"allow": False, "action": "allow", "rule_id": "_no_match", "name": "No rule matched", "message": "Regulated safe operation"}
-                else:
-                    if agent_id and agent_id not in body.get("input", {}).get("ctx", {}).get("registered_agent_ids", {}):
-                        res = {"allow": True, "action": "deny", "rule_id": "rule_1", "name": "Deny unregistered agent activity", "message": "Unregistered agent activity denied."}
-                    elif "unapproved" in exe_path or "shadow" in exe_path:
-                        res = {"allow": True, "action": "deny", "rule_id": "rule_2", "name": "Deny unapproved model endpoints", "message": "Unapproved model endpoint access denied."}
-                    else:
-                        res = {"allow": False, "action": "allow", "rule_id": "_no_match", "name": "No rule matched", "message": "Enterprise authenticated benign operation"}
-
-                self._send_json({
-                    "evaluator": "OPA v0.68.0",
-                    "policy_id": policy_id,
-                    "result": res,
-                    "evaluation_latency_us": 680
-                })
+                status_code, payload = _opa_evaluate(body)
+                self._send_json(payload, status=HTTPStatus(status_code))
                 return
 
             if len(parts) == 5 and parts[:3] == ["api", "shield", "policies"]:
@@ -3762,7 +3994,10 @@ def make_handler(
                     return
                 vendor = str(body.get("vendor") or "simulated").lower()
                 if vendor == "simulated":
-                    self._send_json({"ok": True, "vendor": "simulated", "status": "connected", "latency_ms": 1})
+                    self._send_json({
+                        "ok": True, "vendor": "simulated", "status": "simulated",
+                        "latency_ms": None, "source": "simulated", "synthetic": True,
+                    })
                     return
                 if vendor == "crowdstrike":
                     client_id = body.get("client_id")
@@ -3855,6 +4090,71 @@ def make_handler(
             if not isinstance(doc, dict):
                 raise ValueError("request body must be a JSON object")
             return doc
+
+        def _enforce_route_gate(self, method: str, path: str) -> bool:
+            """Central default-deny gate, run before any route dispatch.
+
+            Public and self-authenticating routes pass (the route validates
+            the credential it carries). Every other route must at least
+            present a credential of the right class here; the route handler
+            then validates it against the tenant/device named in the
+            request, so a credential for one tenant/device never opens
+            another's data. Unknown routes are operator-only, so a new
+            route added without classification fails closed.
+            """
+            auth_class = route_auth_class(method, path)
+            if auth_class in ("public", "self-authenticating"):
+                return True
+            if dev_disable_admin_auth:
+                # Loopback-only dev bypass: _require_admin/_require_operator
+                # enforce the loopback restriction in the route handler, and
+                # device routes still validate the device credential there.
+                return True
+            if auth_class == "device":
+                auth = self.headers.get("Authorization", "")
+                credential = ""
+                for prefix in ("Bearer ", f"{ASSERTION_SCHEME} "):
+                    if auth.startswith(prefix):
+                        credential = auth[len(prefix):].strip()
+                        break
+                if not credential:
+                    self._send_error(HTTPStatus.UNAUTHORIZED, "device authentication required")
+                    return False
+                return True
+            if auth_class == "operator-or-device":
+                auth = self.headers.get("Authorization", "")
+                if self._current_admin_token() or auth.startswith(f"{ASSERTION_SCHEME} "):
+                    return True
+                self._send_error(HTTPStatus.UNAUTHORIZED, "authentication required")
+                return False
+            if not self._current_admin_token():
+                self._send_error(HTTPStatus.UNAUTHORIZED, "authentication required: session cookie or admin token")
+                return False
+            return True
+
+        def _require_operator(self, tenant_id: str | None = None) -> bool:
+            """Authenticated operator: global admin token, a tenant-admin
+            token, or a live account session. With ``tenant_id`` the
+            credential must belong to that tenant (the global admin token
+            is cross-tenant by design); without it, any authenticated
+            operator passes -- for routes that name no tenant."""
+            if dev_disable_admin_auth:
+                return self._require_admin(tenant_id=tenant_id)
+            token = self._current_admin_token()
+            if not token:
+                self._send_error(HTTPStatus.UNAUTHORIZED, "authentication required: session cookie or admin token")
+                return False
+            if admin_token and secrets.compare_digest(token, admin_token):
+                return True
+            session = store.session_for_token(token)
+            if session is not None and (not tenant_id or session["tenant_id"] == tenant_id):
+                return True
+            if tenant_id and store.authenticate_tenant_admin(tenant_id=tenant_id, token=token):
+                return True
+            if not tenant_id and store.tenant_for_admin_token(token):
+                return True
+            self._send_error(HTTPStatus.UNAUTHORIZED, "invalid admin token")
+            return False
 
         def _require_admin(self, tenant_id: str | None = None) -> bool:
             """Fail-closed admin auth. A missing/misconfigured token denies, it never allows.
@@ -4174,6 +4474,8 @@ def _seed_demo(store: ShieldStore, body: dict[str, Any], *, base_url: str) -> di
         "device_config": enrollment.device_config,
         "policy_hash": bundle.hash,
         "seeded_decisions": 4,
+        "source": "demo",
+        "synthetic": True,
     }
 
 

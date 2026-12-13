@@ -17,7 +17,6 @@ source_files:
   - shield/cli.py
   - scripts/generate_jev_silver.py
   - scripts/train_jev_student.py
-  - slm_training/app.py
   - docs/handoffs/2026-12-10-shield-slm-tier3-live-handoff.md
 ---
 
@@ -42,7 +41,9 @@ separate that are easy to conflate: code exists, code is regression-tested, and 
 exercised against a live external provider with the results recorded.
 
 As of 2026-12-10 all three tiers have real code, and Tier 3 has been exercised against a live
-provider. That is **not** the same as "Tier 2 and Tier 3 are enforcement-grade": the measured
+provider (dated record below; **operator-verified, not code-verifiable** — the exercise
+depended on a live external provider and an operator key, so it cannot be re-derived
+from this repo alone). That is **not** the same as "Tier 2 and Tier 3 are enforcement-grade": the measured
 accuracy and latency numbers below are why both remain observation-only by default.
 
 ## Tier 1 — real, wired, deterministic-by-delegation
@@ -57,15 +58,7 @@ selected; loading all profiles together would create conflicting defaults.
 There are two distinct things people might mean by "Tier 2," and conflating them has previously
 overstated integration in this repo's own `docs/archive/2026-08/IMPLEMENTATION_PLAN.md`:
 
-**`slm_training/app.py`** — a real, working, standalone Flask demo. It loads Qwen2.5-0.5B via
-`llama_cpp.Llama`, requires root, imports the eBPF sensor directly
-(`shield.sensors.ebpf.loader.LinuxEbpfSensor`), and performs JSON-schema-constrained
-chain-of-thought inference: the model must output `{"reasoning": "...", "action": "ALLOW" |
-"CONTAIN" | "ESCALATE"}` via a `response_format` schema. When it decides to contain, it does its
-own containment directly — `os.killpg(getpgid(pid), signal.SIGKILL)` — a SIGKILL-only path that
-bypasses [Action Broker](action-broker.md) entirely. Nothing under `shield/` imports
-`llama_cpp`, `qwen`, or `slm_training`; this demo is standalone and disconnected from the
-enforcement path described elsewhere in this wiki.
+**`slm_training/` (removed)** — a standalone Flask demo that previously lived in this repository. It is no longer present at HEAD; references below to its dataset/training scripts are historical. It was never imported by `shield/` and was disconnected from the enforcement path described elsewhere in this wiki.
 
 **`shield/agent_core/slm_backend.py`** — the actual Tier-2 integration point into
 [Event Router](event-router.md). It defines:
@@ -74,8 +67,8 @@ enforcement path described elsewhere in this wiki.
   PolicyDecision`, so a Tier-2 backend is a drop-in escalation path, not a parallel decision
   system.
 - `SimulatedSlmBackend` — **not a real model.** A deterministic keyword-pattern mapper mirroring
-  the labeled malicious/benign command indicators used to generate
-  `slm_training/generate_dataset.py`'s training data. Every decision it returns has `[SIMULATED
+  the labeled malicious/benign command indicators formerly used to generate the removed
+  `slm_training` training data. Every decision it returns has `[SIMULATED
   SLM — deterministic pattern match, not a real model]` prefixed onto its `reason` field, so it
   can never be misread as a real model verdict. Inputs that match neither known-malicious nor
   known-benign patterns remain `escalate`, so unresolved synthetic Tier-2 uncertainty reaches the
@@ -86,15 +79,14 @@ enforcement path described elsewhere in this wiki.
   calibrated confidence threshold (default 0.70): below threshold the decision fails closed to
   `escalate`. Real inference, no autoregressive decoding; requires `llama-cpp-python` and a
   model file, and raises an actionable `RuntimeError` if either is missing.
-- `LocalSlmBackend` — a thin wrapper around real Qwen2.5-0.5B inference. It deliberately does
-  *not* import `slm_training.app` (which has import-time side effects: starts a Flask app,
-  requires root, calls `os._exit(1)` on failure) — it re-implements only the inference call
-  (same system prompt, same JSON-schema `response_format`, same model file) as a library-safe
-  path. `llama-cpp-python` is an optional dependency; construction raises a `RuntimeError` with
+- `LocalSlmBackend` — a thin wrapper around real Qwen2.5-0.5B inference. It is a library-safe inference path (system prompt, JSON-schema `response_format`, model file), independent of the removed `slm_training` demo. `llama-cpp-python` is an optional dependency; construction raises a `RuntimeError` with
   an actionable message if it, or the model file, is missing — never a silent fallback to
   another backend.
 
 ### Measured Tier-2 behaviour (real model, CPU, 2026-12-10)
+
+_Dated measurement record: operator-verified on the recorded machine/model; not
+code-verifiable from the repo alone._
 
 `LogprobClassifierSlmBackend` against the real 491 MB Q4_K_M GGUF with `llama-cpp-python`
 0.3.38, one forward pass per decision, threshold 0.70:
@@ -139,7 +131,7 @@ zero-shot numbers above are the whole of Tier 2's accuracy evidence.
 `EventRouter.handle()` calls the configured `slm_backend.evaluate()` **only** for events Tier 1
 already flagged `escalate` — Tier 2 is never the first evaluator an event sees. A revised
 `contain` decision from Tier 2 still routes through the real `ActionBroker`, never through
-`LocalSlmBackend`'s own logic (it has none) or `slm_training/app.py`'s SIGKILL path.
+`LocalSlmBackend`'s own logic (it has none).
 
 Wired via CLI:
 
@@ -169,6 +161,10 @@ shield run --tier3-backend {none,http,tokenlab} --tier3-mode {shadow,enforce}   
 ```
 
 ### Live provider exercise (2026-12-10)
+
+_Dated live-exercise record: operator-verified, not code-verifiable. Kept as a
+record of what was run on that date, not as a standing guarantee about the
+provider, model, latency, or capacity._
 
 Run against `https://api.tokenlab.amd.com/v1/chat/completions` with a real operator key, read
 in-process and never printed. `GET /v1/models` returned 10 model ids.
@@ -208,16 +204,7 @@ off-the-blocking-path adjudicator, not a scoring surface.
 ## This project cannot build a production Tier-2 model alone
 
 Qwen2.5-0.5B (a community, off-the-shelf small model) is a fill-in, not a purpose-built Xibalba
-model. `slm_training/generate_dataset.py`'s synthetic training set is roughly 950 templated rows
-from 10 malicious and 8 benign command patterns — real, but well short of the "1,000+ examples,
-production-ready" bar `slm_training/README.md` itself names. `slm_training/train.py`'s QLoRA
-fine-tune script is documented as unrunnable on the development machine (needs an NVIDIA GPU);
-there is no evidence a fine-tune has actually been run. Scaling Tier 2 — more diverse synthetic
-data, and the GPU/inference compute to actually train and serve a better model — is an open
-community contribution area, not a solo roadmap item. `docs/archive/2026-08/IMPLEMENTATION_PLAN.md` also flags an
-unresolved inconsistency: its narrative names `Llama-3.2-1B-Instruct-Q4_K_M.gguf` as the target
-model in one place, while `slm_training/app.py` actually loads `qwen2.5-0.5b-instruct-q4_k_m.gguf`
-— not resolved as of this wiki pass, flagged rather than silently picked.
+model. The removed `slm_training` synthetic training set was roughly 950 templated rows from 10 malicious and 8 benign command patterns — real, but well short of a production-ready bar. Its QLoRA fine-tune script required an NVIDIA GPU the development machine does not have; there is no evidence a fine-tune has actually been run. Scaling Tier 2 — more diverse synthetic data, and the GPU/inference compute to actually train and serve a better model — is an open community contribution area, not a solo roadmap item.
 
 ## Related pages
 
