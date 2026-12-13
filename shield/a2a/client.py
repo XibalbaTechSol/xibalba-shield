@@ -36,6 +36,7 @@ from typing import Any, Callable, Collection
 from integrity_sdk.did import Keypair
 
 from ..gate_receipts import GateReceiptWriter
+from ..transport_security import secure_urlopen, validate_outbound_url
 from ..schemas.events import Decision, EscalationResponse
 from .envelope import (
     DEFAULT_A2A_TTL_SECONDS,
@@ -166,7 +167,7 @@ class A2AEdgeClient:
         on_hitl_decision: Callable[[dict[str, Any], dict[str, Any]], None] | None = None,
         on_policy_sync: Callable[[dict[str, Any], dict[str, Any]], None] | None = None,
     ) -> None:
-        self.cloud_base_url = cloud_base_url.rstrip("/")
+        self.cloud_base_url = validate_outbound_url(cloud_base_url, purpose='shield.cloud A2A base URL').rstrip("/")
         self.tenant_id = tenant_id
         self.device_id = device_id
         self.device_token = device_token
@@ -220,7 +221,13 @@ class A2AEdgeClient:
         ttl_seconds: int = DEFAULT_A2A_TTL_SECONDS,
         flush: bool = True,
     ) -> dict[str, Any]:
-        """Sign an outbound task, persist in the durable outbox, and optionally flush."""
+        """Sign an outbound task, persist in the durable outbox, and optionally flush.
+
+        Payload is redacted before signing so no caller can accidentally
+        ship secrets/PII to shield.cloud inside a signed envelope.
+        """
+        from ..hybrid.redaction import redact_payload
+        payload, _report = redact_payload(dict(payload))
         envelope = sign_a2a_envelope(
             keypair=self.device_keypair,
             recipient_did=self.cloud_did,
@@ -251,7 +258,7 @@ class A2AEdgeClient:
                 method="POST",
             )
             try:
-                with urllib.request.urlopen(req, timeout=self.timeout_seconds) as resp:
+                with secure_urlopen(req, timeout=self.timeout_seconds, purpose='shield.cloud A2A') as resp:
                     if 200 <= resp.status < 300:
                         self.outbox.mark_sent(envelope["message_id"])
                         sent += 1
@@ -392,7 +399,7 @@ class A2AEdgeClient:
             method="GET",
         )
         timeout = self.timeout_seconds + max(0.0, float(wait_seconds))
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with secure_urlopen(req, timeout=timeout, purpose='shield.cloud A2A inbox') as resp:
             data = json.loads(resp.read().decode("utf-8"))
 
         messages = data.get("messages") or []
@@ -417,7 +424,7 @@ class A2AEdgeClient:
                 headers=self._auth_headers(),
                 method="POST",
             )
-            with urllib.request.urlopen(ack_req, timeout=self.timeout_seconds):
+            with secure_urlopen(ack_req, timeout=self.timeout_seconds, purpose='shield.cloud A2A ack'):
                 pass
         return outcomes
 

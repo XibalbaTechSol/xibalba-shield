@@ -71,9 +71,10 @@ def _scrub_json_value(value: Any) -> tuple[Any, int]:
         total = 0
         out_dict = {}
         for k, v in value.items():
+            cleaned_key, key_count = _scrub_json_value(k) if isinstance(k, str) else (k, 0)
             cleaned, count = _scrub_json_value(v)
-            out_dict[k] = cleaned
-            total += count
+            out_dict[cleaned_key] = cleaned
+            total += count + key_count
         return out_dict, total
     return value, 0
 
@@ -201,11 +202,15 @@ class MCPProxy:
 
     def handle_server_message(self, message: dict[str, Any]) -> dict[str, Any]:
         """Scrub secrets and PII from a downstream MCP server response."""
-        if not self.scrub_responses or "result" not in message:
+        if not self.scrub_responses:
             return message
-        cleaned_result, count = _scrub_json_value(message["result"])
-        self.redaction_count += count
-        return {**message, "result": cleaned_result}
+        out = dict(message)
+        for field in ("result", "error"):
+            if field in out:
+                cleaned, count = _scrub_json_value(out[field])
+                self.redaction_count += count
+                out[field] = cleaned
+        return out
 
 
 def run_stdio_mcp_proxy(
@@ -249,5 +254,11 @@ def run_stdio_mcp_proxy(
                         client_out.write(json.dumps(resp_obj, sort_keys=True) + "\n")
                         client_out.flush()
                 except ValueError:
-                    client_out.write(resp_line)
+                    # Never forward unparseable downstream output raw: it
+                    # cannot be scrubbed, so fail closed with a JSON-RPC error.
+                    client_out.write(json.dumps({
+                        "jsonrpc": "2.0", "id": to_server.get("id"),
+                        "error": {"code": MCP_BLOCKED_ERROR_CODE,
+                                  "message": "Blocked by Xibalba Shield: unparseable MCP server response"},
+                    }, sort_keys=True) + "\n")
                     client_out.flush()

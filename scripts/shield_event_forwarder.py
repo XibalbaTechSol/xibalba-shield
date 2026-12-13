@@ -12,9 +12,13 @@ import os
 import time
 import urllib.request
 from pathlib import Path
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from shield.hybrid.redaction import redact_payload
+from shield.transport_security import secure_urlopen, validate_outbound_url
 
 DECISIONS_PATH = Path.home() / ".xibalba-shield" / "decisions.jsonl"
-BACKEND_URL = os.environ.get("SHIELD_BACKEND_URL", "http://127.0.0.1:8435").rstrip("/")
+BACKEND_URL = validate_outbound_url(os.environ.get("SHIELD_BACKEND_URL", "http://127.0.0.1:8435"), purpose="event forwarder backend URL").rstrip("/")
 TENANTS = [t.strip() for t in os.environ.get("SHIELD_TENANTS", "tenant-a,dev-tenant").split(",") if t.strip()]
 DEVICE_ID = os.environ.get("SHIELD_DEVICE_ID", "xibalba-desktop")
 DEVICE_TOKEN = os.environ.get("SHIELD_DEVICE_TOKEN", "dev")
@@ -22,6 +26,7 @@ DEVICE_TOKEN = os.environ.get("SHIELD_DEVICE_TOKEN", "dev")
 
 def post_json(endpoint: str, data: dict, tenant_id: str) -> bool:
     url = f"{BACKEND_URL}{endpoint}"
+    data, _report = redact_payload(dict(data))
     payload = json.dumps(data).encode("utf-8")
     req = urllib.request.Request(
         url,
@@ -35,7 +40,7 @@ def post_json(endpoint: str, data: dict, tenant_id: str) -> bool:
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=3) as resp:
+        with secure_urlopen(req, timeout=3, purpose='event forwarder') as resp:
             return resp.status in (200, 201)
     except Exception as exc:
         print(f"Forwarder failed to post {endpoint} for {tenant_id}: {exc}")

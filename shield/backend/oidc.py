@@ -12,6 +12,8 @@ from typing import Any
 from urllib.parse import urlencode
 import urllib.request
 import urllib.error
+
+from ..transport_security import secure_urlopen, validate_outbound_url
 import jwt
 
 
@@ -120,6 +122,8 @@ class OIDCClient:
         self.client_secret = client_secret.strip()
         self.redirect_uri = redirect_uri.strip()
         self.discovery_url = discovery_url.strip()
+        if self.discovery_url:
+            validate_outbound_url(self.discovery_url, purpose="OIDC discovery URL")
         self._config: dict[str, Any] = dict(config) if config else {}
         self._jwks_client: Any | None = jwks_client
 
@@ -129,10 +133,17 @@ class OIDCClient:
                 raise OAuthError("OIDC discovery URL is not configured")
             try:
                 req = urllib.request.Request(self.discovery_url, headers={"User-Agent": "Xibalba-Shield/1.0"})
-                with urllib.request.urlopen(req, timeout=10) as resp:
+                with secure_urlopen(req, timeout=10, purpose='OIDC provider') as resp:
                     self._config = json.loads(resp.read().decode("utf-8"))
             except Exception as exc:
                 raise OAuthError(f"Failed to load OIDC discovery configuration: {exc}") from exc
+        for key in ("authorization_endpoint", "token_endpoint", "userinfo_endpoint", "jwks_uri", "issuer"):
+            value = self._config.get(key)
+            if isinstance(value, str) and value:
+                try:
+                    validate_outbound_url(value, purpose=f"OIDC {key}")
+                except ValueError as exc:
+                    raise OAuthError(str(exc)) from exc
         if self._jwks_client is None and "jwks_uri" in self._config:
             self._jwks_client = jwt.PyJWKClient(self._config["jwks_uri"])
 
@@ -189,7 +200,7 @@ class OIDCClient:
             },
         )
         try:
-            with urllib.request.urlopen(req, timeout=15) as resp:
+            with secure_urlopen(req, timeout=15, purpose='OIDC provider') as resp:
                 return json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
             err_body = exc.read().decode("utf-8", errors="replace")
@@ -229,7 +240,7 @@ class OIDCClient:
             },
         )
         try:
-            with urllib.request.urlopen(req, timeout=15) as resp:
+            with secure_urlopen(req, timeout=15, purpose='OIDC provider') as resp:
                 return json.loads(resp.read().decode("utf-8"))
         except Exception as exc:
             raise OAuthError(f"OIDC userinfo fetch failed: {exc}") from exc
@@ -332,7 +343,7 @@ class GitHubOAuthClient:
             },
         )
         try:
-            with urllib.request.urlopen(req, timeout=15) as resp:
+            with secure_urlopen(req, timeout=15, purpose='OIDC provider') as resp:
                 return json.loads(resp.read().decode("utf-8"))
         except Exception as exc:
             raise OAuthError(f"GitHub token exchange failed: {exc}") from exc
@@ -347,7 +358,7 @@ class GitHubOAuthClient:
             "User-Agent": "Xibalba-Shield/1.0",
         }
         try:
-            with urllib.request.urlopen(urllib.request.Request(self.USER_URL, headers=headers), timeout=15) as resp:
+            with secure_urlopen(urllib.request.Request(self.USER_URL, headers=headers), timeout=15, purpose='OIDC provider') as resp:
                 user = json.loads(resp.read().decode("utf-8"))
         except Exception as exc:
             raise OAuthError(f"GitHub user fetch failed: {exc}") from exc
@@ -356,7 +367,7 @@ class GitHubOAuthClient:
         email_verified = True
         if not email:
             try:
-                with urllib.request.urlopen(urllib.request.Request(self.EMAILS_URL, headers=headers), timeout=15) as resp:
+                with secure_urlopen(urllib.request.Request(self.EMAILS_URL, headers=headers), timeout=15, purpose='OIDC provider') as resp:
                     emails = json.loads(resp.read().decode("utf-8"))
                 primary = next(
                     (e for e in emails if e.get("primary") and e.get("verified")),

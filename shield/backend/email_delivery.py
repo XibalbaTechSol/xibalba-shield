@@ -26,10 +26,13 @@ def send_email(to_email: str, subject: str, body: str) -> None:
     message["Subject"] = subject
     message.set_content(body)
     try:
-        with smtplib.SMTP(host, port, timeout=15) as client:
+        context = ssl.create_default_context()
+        smtp_cls = smtplib.SMTP_SSL if port == 465 else smtplib.SMTP
+        with smtp_cls(host, port, timeout=15, **({"context": context} if port == 465 else {})) as client:
             client.ehlo()
-            client.starttls(context=ssl.create_default_context())
-            client.ehlo()
+            if port != 465:
+                client.starttls(context=context)  # raises if server offers no TLS: fail closed
+                client.ehlo()
             if username:
                 client.login(username, password)
             client.send_message(message)

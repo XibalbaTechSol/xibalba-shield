@@ -1790,6 +1790,15 @@ def main(argv: list[str] | None = None) -> int:
     p_mcp.add_argument("command", nargs=argparse.REMAINDER, help="downstream MCP server command (after --)")
     p_mcp.set_defaults(func=_mcp_proxy)
 
+    from .hybrid.cli import add_classify_arguments, run_classify
+
+    p_classify = sub.add_parser(
+        "classify",
+        help="classify one command/agent action/file with shield.local (advisory only)",
+    )
+    add_classify_arguments(p_classify)
+    p_classify.set_defaults(func=run_classify)
+
     args = parser.parse_args(argv)
     return args.func(args)
 

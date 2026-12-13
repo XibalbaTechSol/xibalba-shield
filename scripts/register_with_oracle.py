@@ -36,13 +36,18 @@ XNS_HANDLE = "xibalba.shield"
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="scripts/register_with_oracle.py")
     parser.add_argument("--agent-id", default=AGENT_ID)
-    parser.add_argument("--oracle-url", default=os.getenv("ORACLE_URL", "http://oracle-backend:8080"))
+    parser.add_argument("--oracle-url", default=os.getenv("ORACLE_URL", "https://integrity-oracle-arx5e7ap3q-uc.a.run.app"))
     parser.add_argument(
         "--handle",
         default=os.getenv("SHIELD_XNS_HANDLE", XNS_HANDLE),
         help="unique Oracle-local XNS handle for this agent",
     )
     args = parser.parse_args(argv)
+    from shield.transport_security import validate_outbound_url
+    try:
+        args.oracle_url = validate_outbound_url(args.oracle_url, purpose="Oracle URL")
+    except ValueError as exc:
+        parser.error(str(exc))
 
     try:
         from integrity_sdk import did as sdk_did

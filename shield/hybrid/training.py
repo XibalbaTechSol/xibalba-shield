@@ -52,9 +52,14 @@ def check_gates(report: dict[str, Any]) -> dict[str, Any]:
     }
     for label, minimum in ACCEPTANCE_GATES["per_label_recall_min"].items():
         checks[f"recall_{label}"] = per.get(label, {}).get("recall", 0) >= minimum
-    unknown_support = per.get("UNKNOWN", {}).get("support", 0)
-    checks["unknown_rate"] = (unknown_support / max(1, report.get("n", 1))
-                              <= ACCEPTANCE_GATES["unknown_rate_max"])
+    # Predicted UNKNOWN rate is the escalation load; per-label "support"
+    # is the true-label count and must not be used as a proxy for it.
+    predicted_unknown = report.get("predicted_unknown_rate")
+    if predicted_unknown is None:
+        predicted_unknown = (sum(row.get("UNKNOWN", 0)
+                                 for row in report.get("confusion", {}).values())
+                             / max(1, report.get("n", 1)))
+    checks["unknown_rate"] = predicted_unknown <= ACCEPTANCE_GATES["unknown_rate_max"]
     return {"gates": ACCEPTANCE_GATES, "checks": checks,
             "passed": all(checks.values())}
 

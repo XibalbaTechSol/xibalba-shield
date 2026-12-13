@@ -464,7 +464,8 @@ class ShieldHermesAnalyst:
             headers={"Authorization": f"Bearer {self.config.cortex_token}", "Content-Type": "application/json", "Accept": "application/json"},
             method="POST",
         )
-        with urllib.request.urlopen(request, timeout=5) as response:
+        from .transport_security import secure_urlopen
+        with secure_urlopen(request, timeout=5, purpose="Cortex memory") as response:
             return json.loads(response.read().decode("utf-8"))
 
     def retry_cortex(self, limit: int = 20) -> None:

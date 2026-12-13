@@ -8,6 +8,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from .transaction_gateway import TransactionIntent
+from .transport_security import secure_urlopen, validate_outbound_url
 
 
 DEFAULT_RPC_URLS = {
@@ -43,8 +44,7 @@ class SimulationResult:
 
 class JsonRpcClient:
     def __init__(self, rpc_url: str, *, timeout: float = 5.0):
-        if not rpc_url.startswith("https://") and not rpc_url.startswith("http://127.0.0.1"):
-            raise ValueError("RPC URL must use HTTPS, except for local test servers")
+        validate_outbound_url(rpc_url, purpose="RPC endpoint")
         self.rpc_url = rpc_url
         self.timeout = timeout
 
@@ -52,7 +52,7 @@ class JsonRpcClient:
         body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode("utf-8")
         request = Request(self.rpc_url, data=body, headers={"Content-Type": "application/json"}, method="POST")
         try:
-            with urlopen(request, timeout=self.timeout) as response:
+            with secure_urlopen(request, timeout=self.timeout, purpose='RPC endpoint') as response:
                 payload = json.loads(response.read().decode("utf-8"))
         except (OSError, HTTPError, URLError, json.JSONDecodeError) as exc:
             raise SimulationError(f"RPC request failed: {exc}") from exc

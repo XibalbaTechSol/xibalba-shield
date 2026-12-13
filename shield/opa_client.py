@@ -54,9 +54,11 @@ async def evaluate(opa_url: str, opa_package_path: str, opa_timeout_seconds: flo
     """
     url = f"{opa_url.rstrip('/')}{opa_package_path}"
     try:
-        async with httpx.AsyncClient(timeout=opa_timeout_seconds) as client:
+        from .transport_security import validate_outbound_url
+        validate_outbound_url(url, purpose="OPA endpoint")
+        async with httpx.AsyncClient(timeout=opa_timeout_seconds, verify=True, follow_redirects=False, trust_env=False) as client:
             resp = await client.post(url, json={"input": opa_input})
-    except httpx.HTTPError as exc:
+    except (httpx.HTTPError, ValueError) as exc:
         # Connection refused, DNS failure, timeout, TLS error, etc. -- OPA is not
         # reachable. Fail closed: this is NOT a policy decision, so never synthesize
         # `allow=False` here and pretend it came from Rego; raise, and the caller
@@ -98,7 +100,9 @@ async def evaluate(opa_url: str, opa_package_path: str, opa_timeout_seconds: flo
 async def is_reachable(opa_url: str) -> bool:
     """Cheap liveness probe for /health -- failures here are not security decisions."""
     try:
-        async with httpx.AsyncClient(timeout=1.5) as client:
+        from .transport_security import validate_outbound_url
+        validate_outbound_url(opa_url, purpose="OPA endpoint")
+        async with httpx.AsyncClient(timeout=1.5, verify=True, follow_redirects=False, trust_env=False) as client:
             resp = await client.get(f"{opa_url.rstrip('/')}/health")
         return resp.status_code == 200
     except httpx.HTTPError:
