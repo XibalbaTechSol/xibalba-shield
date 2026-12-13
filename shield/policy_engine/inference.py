@@ -67,6 +67,8 @@ class HttpInferenceProvider:
     def __init__(self, config: InferenceConfig, *, provider_id: str, openai_compatible: bool = False) -> None:
         if not config.endpoint:
             raise ValueError(f"{config.provider} inference requires inferenceEndpoint")
+        from ..transport_security import validate_outbound_url
+        validate_outbound_url(config.endpoint, purpose="inference endpoint")
         self.config = config
         self.provider_id = provider_id
         self.openai_compatible = openai_compatible
@@ -80,7 +82,8 @@ class HttpInferenceProvider:
         )
 
     def analyze(self, event: DecisionEnvelope) -> JevAnalysis:
-        prompt = self._prompt(event)
+        from ..hybrid.redaction import redact_text
+        prompt = redact_text(self._prompt(event))
         body: dict[str, Any]
         headers = {"Content-Type": "application/json", "Accept": "application/json"}
         api_key = os.environ.get("SHIELD_INFERENCE_API_KEY", "")
@@ -92,7 +95,8 @@ class HttpInferenceProvider:
             body = {"model": self.config.model, "prompt": prompt, "max_tokens": self.config.max_tokens, "temperature": self.config.temperature}
         request = Request(self.config.endpoint, data=json.dumps(body).encode("utf-8"), headers=headers, method="POST")
         try:
-            with urlopen(request, timeout=self.config.timeout_ms / 1000) as response:
+            from ..transport_security import secure_urlopen
+            with secure_urlopen(request, timeout=self.config.timeout_ms / 1000, purpose="inference endpoint") as response:
                 payload = json.loads(response.read().decode("utf-8"))
         except (OSError, URLError, TimeoutError, json.JSONDecodeError) as exc:
             raise RuntimeError(f"{self.provider_id} inference failed: {exc}") from exc

@@ -47,6 +47,8 @@ from ..config import ConfigError
 from .store import ShieldStore
 from .pairing_security import PairingRedemptionError
 from ..telemetry import demo_mode_enabled, labeled
+from ..transport_security import (is_production, redact_secrets_in_text, secure_urlopen,
+                                  validate_outbound_url)
 from .usage_ledger import UsageRejected
 from . import remediation
 from .supabase_persistence import (
@@ -89,7 +91,7 @@ _SESSION_TTL_SECONDS = 24 * 3600
 
 # `Secure` is omitted only for a plain-HTTP loopback dev server. The packaged Caddyfile
 # terminates TLS, where `Secure` must be set or the browser silently drops the cookie.
-_INSECURE_COOKIES = os.environ.get("SHIELD_INSECURE_COOKIES") == "1"
+_INSECURE_COOKIES = os.environ.get("SHIELD_INSECURE_COOKIES") == "1" and not is_production()
 
 
 # --- Default-deny route classification -------------------------------------
@@ -493,9 +495,10 @@ def _read_cortex_agent_memories(*, agent_id: str, device_id: str | None = None, 
     endpoint = str(os.environ.get("XIBALBA_CORTEX_URL", "")).strip().rstrip("/")
     if not endpoint:
         raise RuntimeError("Cortex memory endpoint is not configured")
-    parsed = urlparse(endpoint)
-    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
-        raise RuntimeError("Cortex memory endpoint must be an HTTP(S) URL")
+    try:
+        validate_outbound_url(endpoint, purpose="Cortex memory endpoint")
+    except ValueError as exc:
+        raise RuntimeError(str(exc)) from exc
     query = urlencode({"limit": max(1, min(int(limit), 200)), **({"device_id": device_id} if device_id else {})})
     url = f"{endpoint}/api/agent/{quote(agent_id, safe='')}/memories?{query}"
     headers = {"Accept": "application/json", "User-Agent": "xibalba-shield-control-plane/1"}
@@ -504,7 +507,7 @@ def _read_cortex_agent_memories(*, agent_id: str, device_id: str | None = None, 
         headers["Authorization"] = f"Bearer {token}"
     request = urllib.request.Request(url, headers=headers, method="GET")
     try:
-        with urllib.request.urlopen(request, timeout=5) as response:
+        with secure_urlopen(request, timeout=5, purpose='backend outbound') as response:
             payload = json.loads(response.read().decode("utf-8"))
             if not isinstance(payload, dict):
                 raise RuntimeError("Cortex returned a non-object response")
@@ -535,8 +538,9 @@ def _integration_probe(config: dict[str, Any], *, tenant_id: str, integration_id
     """Send a bounded, non-redirecting delivery probe to a configured integration."""
     endpoint = str(config.get("endpoint_url") or config.get("endpoint") or config.get("url") or config.get("webhook_url") or config.get("hec_url") or "").strip()
     parsed = urlparse(endpoint)
-    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
-        raise ValueError("integration does not have a valid HTTP(S) endpoint")
+    if parsed.scheme != "https" or not parsed.hostname:
+        raise ValueError("integration endpoint must be a public HTTPS URL")
+    validate_outbound_url(endpoint, purpose="integration endpoint")
     try:
         addresses = socket.getaddrinfo(parsed.hostname, parsed.port or (443 if parsed.scheme == "https" else 80), type=socket.SOCK_STREAM)
     except OSError as exc:
@@ -549,10 +553,10 @@ def _integration_probe(config: dict[str, Any], *, tenant_id: str, integration_id
     headers = {"Content-Type": "application/json", "Accept": "application/json", "User-Agent": "xibalba-shield-control-plane/1"}
     configured_headers = config.get("headers")
     if isinstance(configured_headers, dict):
-        headers.update({str(k): str(v) for k, v in configured_headers.items() if str(k).lower() not in {"host", "content-length"}})
+        headers.update({str(k): str(v) for k, v in configured_headers.items() if str(k).lower() not in {"host", "content-length", "cookie", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto"}})
     request = urllib.request.Request(endpoint, data=payload, headers=headers, method="POST")
     try:
-        with urllib.request.urlopen(request, timeout=5) as response:
+        with secure_urlopen(request, timeout=5, purpose='backend outbound') as response:
             status = int(response.status)
     except urllib.error.HTTPError as exc:
         status = int(exc.code)
@@ -1157,7 +1161,7 @@ SHIELD_POLICY_PACKS = (
 def _opa_get(opa_url: str, path: str, timeout: float) -> tuple[int, Any]:
     """GET one OPA endpoint; returns (status, parsed JSON or None). Never raises."""
     try:
-        with urllib.request.urlopen(f"{opa_url}{path}", timeout=timeout) as response:
+        with secure_urlopen(f"{opa_url}{path}", timeout=timeout, purpose='backend outbound') as response:
             body = response.read()
             return response.status, (json.loads(body) if body else None)
     except urllib.error.HTTPError as exc:
@@ -1176,7 +1180,7 @@ def _opa_put(opa_url: str, path: str, content: str, timeout: float) -> tuple[int
             headers={"Content-Type": "text/plain"},
             method="PUT",
         )
-        with urllib.request.urlopen(req, timeout=timeout) as response:
+        with secure_urlopen(req, timeout=timeout, purpose='backend outbound') as response:
             body = response.read()
             try:
                 parsed = json.loads(body.decode("utf-8")) if body else {}
@@ -1352,7 +1356,7 @@ def _opa_evaluate(body: dict[str, Any], *, opa_url: str | None = None, timeout: 
             headers={"Content-Type": "application/json", "Accept": "application/json"},
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=timeout) as response:
+        with secure_urlopen(req, timeout=timeout, purpose='backend outbound') as response:
             status_code = int(response.status)
             doc = json.loads(response.read().decode("utf-8") or "{}")
             result = doc.get("result") if isinstance(doc, dict) else None
@@ -1424,7 +1428,7 @@ def make_handler(
     store: ShieldStore,
     admin_token: str,
     public_base_url: str = "",
-    allowed_origin: str = "*",
+    allowed_origin: str = "",
     dev_disable_admin_auth: bool = False,
     device_assertion_audience: str = "",
     oidc_client: OIDCClient | None = None,
@@ -1436,6 +1440,12 @@ def make_handler(
     a2a_gateway: Any = None,
     auth0_verifier: Auth0Verifier | None = None,
 ):
+    if allowed_origin and allowed_origin != "*":
+        validate_outbound_url(allowed_origin, purpose="CORS allowed origin")
+        allowed_origin = allowed_origin.rstrip("/")
+    if public_base_url:
+        validate_outbound_url(public_base_url, purpose="public base URL")
+        public_base_url = public_base_url.rstrip("/")
     # Resolved once: the containment check below compares against this, and resolving per
     # request would let a symlink swapped in mid-flight change what counts as inside.
     static_root = ui_dir.resolve() if ui_dir is not None else None
@@ -1548,9 +1558,13 @@ def make_handler(
             # dashboard's Guided System Test wizard) never even reaches a real endpoint; the
             # preflight itself gets blocked first.
             self.send_response(HTTPStatus.NO_CONTENT)
-            self.send_header("Access-Control-Allow-Origin", allowed_origin)
-            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+            if allowed_origin:
+                self.send_header("Access-Control-Allow-Origin", allowed_origin)
+                self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+                self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+                if allowed_origin != "*":
+                    self.send_header("Access-Control-Allow-Credentials", "true")
+                self.send_header("Vary", "Origin")
             self.end_headers()
 
         def do_GET(self) -> None:
@@ -2217,7 +2231,7 @@ def make_handler(
                     ).rstrip("/")
                     try:
                         req = urllib.request.Request(f"{oracle_base}/v1/agents", headers={"Accept": "application/json"})
-                        with urllib.request.urlopen(req, timeout=1.5) as resp:
+                        with secure_urlopen(req, timeout=1.5, purpose='backend outbound') as resp:
                             if resp.status == 200:
                                 payload = json.loads(resp.read().decode("utf-8"))
                                 oracle_agents = payload if isinstance(payload, list) else payload.get("agents", []) if isinstance(payload, dict) else []
@@ -3382,7 +3396,7 @@ def make_handler(
                 oracle_url = str(body.get("oracle_url") or os.environ.get("INTEGRITY_ORACLE_URL") or os.environ.get("XIBALBA_ORACLE_URL") or os.environ.get("ORACLE_URL") or "https://integrity-oracle-arx5e7ap3q-uc.a.run.app").rstrip("/")
                 try:
                     request = urllib.request.Request(f"{oracle_url}/v1/agent/{agent_id}", headers={"Accept": "application/json"})
-                    with urllib.request.urlopen(request, timeout=4) as response:
+                    with secure_urlopen(request, timeout=4, purpose='backend outbound') as response:
                         payload = json.loads(response.read().decode("utf-8"))
                     if payload.get("oracle_registered") is True:
                         registration_status = "registered"
@@ -4077,7 +4091,7 @@ def make_handler(
             self._send_error(HTTPStatus.NOT_FOUND, "not found")
 
         def log_message(self, format: str, *args: Any) -> None:
-            sys.stderr.write("shield-backend: " + format % args + "\n")
+            sys.stderr.write("shield-backend: " + redact_secrets_in_text(format % args) + "\n")
 
         def _read_json(self) -> dict[str, Any]:
             length = int(self.headers.get("Content-Length", "0"))
@@ -4244,18 +4258,33 @@ def make_handler(
             return tenant_id
 
         def _request_base_url(self) -> str:
-            scheme = self.headers.get("X-Forwarded-Proto", "http")
-            host = self.headers.get("Host", f"127.0.0.1:{self.server.server_port}")
+            # X-Forwarded-* is attacker-controlled unless a trusted proxy
+            # overwrites it; honoring it unconditionally lets a caller
+            # poison OAuth redirect URIs and device-assertion audiences.
+            if os.environ.get("SHIELD_TRUST_PROXY") == "1":
+                scheme = self.headers.get("X-Forwarded-Proto", "https").split(",")[0].strip().lower()
+                if scheme not in {"http", "https"}:
+                    scheme = "https"
+                host = self.headers.get("X-Forwarded-Host", "").split(",")[0].strip() or self.headers.get("Host", "")
+            else:
+                scheme = "https" if getattr(self.server, "tls_enabled", False) else "http"
+                host = self.headers.get("Host", "")
+            if not host or any(c in host for c in " /\\@"):
+                host = f"127.0.0.1:{self.server.server_port}"
             return f"{scheme}://{host}"
 
         def _send_json(self, payload: dict[str, Any], *, status: HTTPStatus = HTTPStatus.OK, extra_headers: tuple[tuple[str, str], ...] = ()) -> None:
             raw = json.dumps(payload, sort_keys=True).encode("utf-8")
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", str(len(raw)))
-            self.send_header("Access-Control-Allow-Origin", allowed_origin)
-            if allowed_origin != "*":
-                self.send_header("Access-Control-Allow-Credentials", "true")
+            if allowed_origin:
+                self.send_header("Access-Control-Allow-Origin", allowed_origin)
+                if allowed_origin != "*":
+                    self.send_header("Access-Control-Allow-Credentials", "true")
+                self.send_header("Vary", "Origin")
             for name, value in extra_headers:
                 self.send_header(name, value)
             self.end_headers()
@@ -4351,7 +4380,7 @@ def make_handler(
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(raw)))
-            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("X-Content-Type-Options", "nosniff")
             self.end_headers()
             if self.command != "HEAD":
                 self.wfile.write(raw)
@@ -4582,7 +4611,7 @@ def _verify_detection_quality_receipt(sample: dict[str, Any], *, bcc_middleware_
         headers={"Content-Type": "application/json", "Accept": "application/json"},
     )
     try:
-        with urllib.request.urlopen(request, timeout=5) as response:
+        with secure_urlopen(request, timeout=5, purpose='backend outbound') as response:
             result = json.loads(response.read().decode("utf-8"))
     except (OSError, urllib.error.HTTPError, json.JSONDecodeError):
         return False
@@ -4599,7 +4628,7 @@ def _verify_oracle_audit_readback(sample: dict[str, Any], *, oracle_url: str | N
         headers={"Accept": "application/json"},
     )
     try:
-        with urllib.request.urlopen(request, timeout=5) as response:
+        with secure_urlopen(request, timeout=5, purpose='backend outbound') as response:
             rows = json.loads(response.read().decode("utf-8"))
     except (OSError, urllib.error.HTTPError, json.JSONDecodeError):
         return False
@@ -4720,7 +4749,7 @@ def run_server(
     db_path: Path,
     admin_token: str,
     public_base_url: str = "",
-    allowed_origin: str = "*",
+    allowed_origin: str = "",
     tls_cert: Path | None = None,
     tls_key: Path | None = None,
     tls_client_ca: Path | None = None,
@@ -4835,7 +4864,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--admin-token-file", type=Path, default=Path(os.getenv("SHIELD_BACKEND_TOKEN_FILE", str(Path.home() / ".xibalba-shield" / "backend-admin.token"))))
     parser.add_argument("--dev-disable-auth", action="store_true", default=os.getenv("SHIELD_DEV_DISABLE_AUTH", "").strip().lower() in {"1", "true", "yes", "on"}, help="disable admin bearer auth for loopback-only development")
     parser.add_argument("--public-base-url", default=os.getenv("SHIELD_PUBLIC_BASE_URL", ""))
-    parser.add_argument("--allowed-origin", default=os.getenv("SHIELD_BACKEND_ALLOWED_ORIGIN", "*"), help="CORS origin for browser callers (e.g. the dashboard)")
+    parser.add_argument("--allowed-origin", default=os.getenv("SHIELD_BACKEND_ALLOWED_ORIGIN", ""), help="exact CORS origin for browser callers (default: same-origin only; never use * with credentials)")
     parser.add_argument("--tls-cert", type=Path, default=os.getenv("SHIELD_BACKEND_TLS_CERT") or None, help="PEM server certificate; must be paired with --tls-key")
     parser.add_argument("--tls-key", type=Path, default=os.getenv("SHIELD_BACKEND_TLS_KEY") or None, help="PEM private key; must be paired with --tls-cert")
     parser.add_argument("--tls-client-ca", type=Path, default=os.getenv("SHIELD_BACKEND_TLS_CLIENT_CA") or None, help="CA bundle for required mutual TLS client certificates")

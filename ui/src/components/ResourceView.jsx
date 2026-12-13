@@ -582,7 +582,7 @@ export function ResourceView({
 }
 
 function DetectionQualityView({ data, summary, api }) {
-  const [bccUrl, setBccUrl] = useState('http://127.0.0.1:8080')
+  const [bccUrl, setBccUrl] = useState('https://bcc-middleware-arx5e7ap3q-uc.a.run.app')
   const [oracleUrl, setOracleUrl] = useState('')
   const [report, setReport] = useState(null)
   const [message, setMessage] = useState('')

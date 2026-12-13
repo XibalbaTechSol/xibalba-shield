@@ -224,7 +224,7 @@ def test_client_flow_redeems_token_exactly_once(tmp_path: Path, monkeypatch):
     sent: list[tuple[str, dict]] = []
     minted: list[str] = []
 
-    def fake_urlopen(req, timeout=None):
+    def fake_urlopen(req, timeout=None, **_kwargs):
         url = req.full_url
         body = json.loads(req.data.decode()) if req.data else {}
         sent.append((url, body))
@@ -272,8 +272,8 @@ def test_client_flow_redeems_token_exactly_once(tmp_path: Path, monkeypatch):
             raise AssertionError(f"unexpected URL {url}")
         return _FakeResponse(json.dumps(payload).encode())
 
-    monkeypatch.setattr("shield.device_pairing.urllib.request.urlopen", fake_urlopen)
-    flow = DevicePairingFlow(backend_url="http://backend.invalid", shield_home=tmp_path / "home")
+    monkeypatch.setattr("shield.device_pairing.secure_urlopen", fake_urlopen)
+    flow = DevicePairingFlow(backend_url="https://backend.invalid", shield_home=tmp_path / "home")
     config = flow.run_pairing(open_browser=False, use_loopback=False, timeout_seconds=30)
 
     assert config["device_token"] == "minted-once-token"

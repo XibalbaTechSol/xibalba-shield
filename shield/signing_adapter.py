@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.request import Request, urlopen
 
+from .transport_security import secure_urlopen, validate_outbound_url
+
 
 class SigningAdapterError(RuntimeError):
     """Raised when the external signer rejects or cannot process a request."""
@@ -26,8 +28,7 @@ class ExternalWalletSigner:
     """Call an isolated signer service; this class has no key-management capability."""
 
     def __init__(self, endpoint: str, *, timeout: float = 5.0):
-        if not endpoint.startswith("https://") and not endpoint.startswith("http://127.0.0.1"):
-            raise ValueError("signer endpoint must use HTTPS, except for local test servers")
+        validate_outbound_url(endpoint, purpose="signer endpoint")
         self.endpoint = endpoint
         self.timeout = timeout
 
@@ -49,7 +50,7 @@ class ExternalWalletSigner:
             method="POST",
         )
         try:
-            with urlopen(request, timeout=self.timeout) as response:
+            with secure_urlopen(request, timeout=self.timeout, purpose='signer endpoint') as response:
                 payload = json.loads(response.read().decode("utf-8"))
         except Exception as exc:  # boundary: normalize transport/parser errors for callers
             raise SigningAdapterError(f"external signer request failed: {exc}") from exc

@@ -145,10 +145,10 @@ export function resolveBridge() {
   if (window.__SHIELD_LOCAL_API__) {
     return createLoopbackBridge(window.__SHIELD_LOCAL_API__)
   }
-  // Fallback: check query parameter ?token= or localStorage
+  // Fallback: localStorage only. A ?token= query parameter would leak the
+  // cockpit bearer token into history, logs, and referrers; never accept it.
   if (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
-    const urlParams = new URLSearchParams(window.location.search)
-    const token = urlParams.get('token') || localStorage.getItem('shield_cockpit_token') || ''
+    const token = localStorage.getItem('shield_cockpit_token') || ''
     if (token) {
       window.__SHIELD_LOCAL_API__ = { baseUrl: '', token }
       return createLoopbackBridge(window.__SHIELD_LOCAL_API__)

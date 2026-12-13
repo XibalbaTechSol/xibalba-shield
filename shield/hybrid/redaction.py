@@ -22,7 +22,18 @@ _PATTERNS: list[tuple[str, re.Pattern[str], str]] = [
     ("home_path", re.compile(r"(/(?:home|Users)/)[^/\s'\"]+"), r"\1[REDACTED:user]"),
     ("url_credentials", re.compile(r"(https?://)[^/@\s'\"]+@"), r"\1[REDACTED]@"),
     ("long_hex_secret", re.compile(r"\b[0-9a-fA-F]{40,}\b"), "[REDACTED:hex]"),
+    ("url_query_secret", re.compile(r"(?i)([?&](?:token|access_token|refresh_token|api[_-]?key|secret|password|auth|key|code)=)[^&\s'\"]+"), r"\1[REDACTED]"),
+    ("authorization_header", re.compile(r"(?i)\b(authorization|cookie|set-cookie)\s*[:=]\s*[^\r\n]+"), r"\1: [REDACTED]"),
+    ("vendor_token", re.compile(r"\b(?:sk-(?:ant-|proj-)?|ghp_|gho_|github_pat_|xox[baprs]-|whsec_|sk_live_|rk_live_|AIza)[A-Za-z0-9_\-]{12,}\b"), "[REDACTED:vendor_token]"),
 ]
+# Keys whose values are secrets regardless of shape (short passwords, opaque
+# tokens). Matched on the normalized key name.
+_SENSITIVE_KEYS = re.compile(
+    r"(?i)(password|passwd|pwd|secret|token|api[_-]?key|apikey|authorization|cookie|"
+    r"private[_-]?key|credential|client[_-]?secret|redemption[_-]?secret|session[_-]?key)")
+# Integrity identifiers that must survive redaction or correlation/verification
+# breaks; they are hashes/ids, not secrets.
+_PRESERVE_KEYS = re.compile(r"(?i)(_hash|_sha256|sha256|_id$|^id$|did$|fingerprint|nonce|message_id)")
 # Command args that commonly carry secrets: --password X, -p X after mysql etc.
 _ARG_SECRET = re.compile(r"(?i)(--(?:password|passwd|token|secret|api-key|auth)[= ])\S+")
 
@@ -57,8 +68,22 @@ def redact_value(value: Any, report: RedactionReport | None = None) -> Any:
     report = report if report is not None else RedactionReport()
     if isinstance(value, str):
         return redact_text(value, report)
+    if isinstance(value, (bytes, bytearray)):
+        report.add("bytes", 1)
+        return "[REDACTED:bytes]"
     if isinstance(value, dict):
-        return {k: redact_value(v, report) for k, v in value.items()}
+        out: dict[Any, Any] = {}
+        for k, v in value.items():
+            key = redact_text(k, report) if isinstance(k, str) else k
+            if isinstance(k, str) and _SENSITIVE_KEYS.search(k) and not _PRESERVE_KEYS.search(k):
+                if v not in (None, "", "[REDACTED]"):
+                    report.add("sensitive_key", 1)
+                out[key] = "[REDACTED]"
+            elif isinstance(k, str) and _PRESERVE_KEYS.search(k) and isinstance(v, str):
+                out[key] = v
+            else:
+                out[key] = redact_value(v, report)
+        return out
     if isinstance(value, (list, tuple)):
         return [redact_value(v, report) for v in value]
     return value

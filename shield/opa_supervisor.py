@@ -14,6 +14,8 @@ from dataclasses import dataclass
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 
+from shield.transport_security import secure_urlopen
+
 logger = logging.getLogger("shield.opa_supervisor")
 
 
@@ -55,7 +57,7 @@ class OpaSupervisor:
     def _healthy_probe(self) -> bool:
         try:
             request = Request(f"{self.health_url}/health", method="GET")
-            with urlopen(request, timeout=self.request_timeout) as response:
+            with secure_urlopen(request, timeout=self.request_timeout) as response:
                 return 200 <= getattr(response, "status", 200) < 300
         except (OSError, URLError) as exc:
             self._last_error = str(exc)

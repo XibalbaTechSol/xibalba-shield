@@ -20,6 +20,7 @@ from typing import Any
 
 from .loader import ConfigError, DeviceConfig, PolicyBundle, load_policy_bundle
 from .tls import build_client_context
+from ..transport_security import redact_url, secure_urlopen
 
 
 @dataclass(frozen=True)
@@ -50,11 +51,11 @@ def fetch_device_settings(*, device_config: DeviceConfig, timeout_sec: float = 2
     })
     try:
         context = build_client_context(device_config)
-        with urllib.request.urlopen(request, timeout=timeout_sec, **({"context": context} if context else {})) as response:
+        with secure_urlopen(request, timeout=timeout_sec, context=context, purpose='device control plane') as response:
             status = getattr(response, "status", 200)
             payload = json.load(response)
     except (urllib.error.URLError, ValueError, json.JSONDecodeError) as exc:
-        raise ConfigError(f"failed to fetch device settings from {url}: {exc}") from exc
+        raise ConfigError(f"failed to fetch device settings from {redact_url(url)}: {exc}") from exc
     if status < 200 or status >= 300:
         raise ConfigError(f"device settings endpoint returned HTTP {status}")
     if not isinstance(payload, dict) or not isinstance(payload.get("settings"), dict):
@@ -88,17 +89,17 @@ def fetch_tenant_policy(
     request = urllib.request.Request(url, headers=headers)
     try:
         context = build_client_context(device_config)
-        with urllib.request.urlopen(request, timeout=timeout_sec, **({"context": context} if context else {})) as response:
+        with secure_urlopen(request, timeout=timeout_sec, context=context, purpose='device control plane') as response:
             status = getattr(response, "status", 200)
             content_type = response.headers.get("Content-Type", "")
             raw = response.read()
     except urllib.error.URLError as exc:
-        raise ConfigError(f"failed to fetch tenant policy from {url}: {exc}") from exc
+        raise ConfigError(f"failed to fetch tenant policy from {redact_url(url)}: {exc}") from exc
 
     if status < 200 or status >= 300:
-        raise ConfigError(f"tenant policy endpoint {url} returned HTTP {status}")
+        raise ConfigError(f"tenant policy endpoint {redact_url(url)} returned HTTP {status}")
     if "json" not in content_type.lower():
-        raise ConfigError(f"tenant policy endpoint {url} did not return JSON content")
+        raise ConfigError(f"tenant policy endpoint {redact_url(url)} did not return JSON content")
 
     dest = Path(destination)
     dest.parent.mkdir(parents=True, exist_ok=True)

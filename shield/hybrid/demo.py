@@ -2,24 +2,28 @@
 
 Benign (allowed locally), malicious command (blocked + human), and
 compromised file (escalated to shield.cloud over localhost HTTP A2A,
-human approves/denies). Uses the deterministic stand-in models — labeled
-as such; no trained SLM or frontier cloud model is involved.
+human approves/denies). Default classifier is the deterministic
+heuristic stand-in; `--classifier cpu` uses the CPU-trained Lyia model
+(artifacts/hybrid-classifier/cpu-model.json). No frontier cloud model.
 """
 from __future__ import annotations
 
+import argparse
 import json
 
 from ..a2a import verify_a2a_envelope
+from .cpu_classifier import select_classifier
 from .cloud_agent import ShieldCloudAgent, post_envelope
 from .human_loop import HumanLoop
 from .local_agent import ShieldLocalAgent
 from .types import Observation, Recommendation
 
 
-def run_demo() -> list[dict]:
+def run_demo(classifier_backend: str = "heuristic") -> list[dict]:
     cloud = ShieldCloudAgent()
     server, base_url = cloud.serve_in_thread()
-    local = ShieldLocalAgent(cloud_did=cloud.did)
+    local = ShieldLocalAgent(cloud_did=cloud.did,
+                             classifier=select_classifier(classifier_backend))
     cloud.trusted_local_keys = {local.did: local.keypair.public_key_multibase()}
     human = HumanLoop()
     results: list[dict] = []
@@ -65,4 +69,7 @@ def run_demo() -> list[dict]:
 
 
 if __name__ == "__main__":
-    run_demo()
+    parser = argparse.ArgumentParser(description="shield hybrid e2e demo")
+    parser.add_argument("--classifier", default="heuristic",
+                        help="'heuristic' (default), 'cpu', or 'http:<url>'")
+    run_demo(parser.parse_args().classifier)

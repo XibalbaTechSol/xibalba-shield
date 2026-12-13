@@ -13,7 +13,8 @@ class HttpTier3Backend:
     def __init__(self, endpoint: str, *, timeout_seconds: float = 20.0, token: str = "") -> None:
         if not endpoint or timeout_seconds <= 0:
             raise ValueError("endpoint and positive timeout are required")
-        self.endpoint = endpoint
+        from shield.transport_security import validate_outbound_url
+        self.endpoint = validate_outbound_url(endpoint, purpose="Tier 3 endpoint")
         self.timeout_seconds = timeout_seconds
         self.token = token
 
@@ -21,7 +22,7 @@ class HttpTier3Backend:
         try:
             headers = {"Authorization": f"Bearer {self.token}"} if self.token else {}
             response = httpx.post(self.endpoint, json=build_evidence(request), headers=headers,
-                                  timeout=self.timeout_seconds)
+                                  timeout=self.timeout_seconds, verify=True, follow_redirects=False, trust_env=False)
             if response.status_code < 200 or response.status_code >= 300:
                 return EscalationResponse(Decision("contain", tier="tier3"), verdict="uncertain", reason="http_error")
             body = response.json()

@@ -20,6 +20,7 @@ from urllib.request import Request, urlopen
 from integrity_sdk.did import Keypair
 
 from ..a2a import TASK_ESCALATION, build_agent_card, did_for_keypair, sign_a2a_envelope
+from ..transport_security import secure_urlopen, validate_outbound_url
 from .redaction import redact_payload
 from .types import Classification, Escalation, HybridLabel, Observation, sha256_hex
 
@@ -107,8 +108,7 @@ class HttpSlmClassifier:
     """
 
     def __init__(self, endpoint: str, *, model_id: str = "shield.local.slm.http", timeout: float = 2.0):
-        if not endpoint.startswith("https://") and not endpoint.startswith("http://127.0.0.1"):
-            raise ValueError("SLM endpoint must be HTTPS (loopback HTTP allowed for tests)")
+        validate_outbound_url(endpoint, purpose="SLM endpoint")
         self.endpoint, self.model_id, self.timeout = endpoint, model_id, timeout
 
     def classify(self, observation: Observation) -> Classification:
@@ -117,7 +117,7 @@ class HttpSlmClassifier:
                            "path": observation.path, "process": observation.process}).encode()
         try:
             req = Request(self.endpoint, data=body, headers={"Content-Type": "application/json"}, method="POST")
-            with urlopen(req, timeout=self.timeout) as resp:
+            with secure_urlopen(req, timeout=self.timeout, purpose='SLM endpoint') as resp:
                 payload = json.loads(resp.read().decode())
             label = HybridLabel(str(payload["label"]))
             conf = float(payload["confidence"])

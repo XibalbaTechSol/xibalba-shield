@@ -559,7 +559,7 @@ def test_a_paired_device_config_pins_the_entitlement_keys(tmp_path, monkeypatch)
 
     _configure(monkeypatch)
     store = ShieldStore(tmp_path / "s.sqlite3")
-    flow = DevicePairingFlow(backend_url="http://backend.invalid", shield_home=tmp_path / "home")
+    flow = DevicePairingFlow(backend_url="https://backend.invalid", shield_home=tmp_path / "home")
     from shield.backend.pairing_security import hash_redemption_secret
 
     request = store.create_device_pairing_request(

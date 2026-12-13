@@ -240,6 +240,8 @@ class IntegrityExporter:
 
     def _submit_commitment(self, commitment: dict[str, Any], invocation_id: str, event_id: str) -> dict[str, Any]:
         try:
+            from ..transport_security import validate_outbound_url
+            validate_outbound_url(self.bcc_middleware_url, purpose="BCC middleware URL")
             result = bcc.submit_commitment(commitment, self.bcc_middleware_url)
             if isinstance(result, dict):
                 returned_invocation_id = result.get("invocation_id")
@@ -293,13 +295,19 @@ class IntegrityExporter:
         `shield.watchdog.Watchdog.tick()`, independent of new decisions arriving.
         Never raises: an unreachable `bcc_middleware` just leaves rows pending for
         the next tick, same as a single spooled row's own retry failure."""
-        return spool.run_retry_cycle(
-            self._spool_db_path,
-            lambda payload: bcc.submit_commitment(payload, self.bcc_middleware_url),
-        )
+        def _replay(payload: dict[str, Any]) -> Any:
+            from ..transport_security import validate_outbound_url
+            validate_outbound_url(self.bcc_middleware_url, purpose="BCC middleware URL")
+            return bcc.submit_commitment(payload, self.bcc_middleware_url)
+        return spool.run_retry_cycle(self._spool_db_path, _replay)
 
     def export_event(self, event: NormalizedEvent) -> None:
-        self._telemetry_client.log_telemetry({"shield_event": event.to_dict()})
+        if self.oracle_url:
+            from ..transport_security import validate_outbound_url
+            validate_outbound_url(self.oracle_url, purpose="Oracle telemetry URL")
+        from ..hybrid.redaction import redact_payload
+        payload, _report = redact_payload({"shield_event": event.to_dict()})
+        self._telemetry_client.log_telemetry(payload)
 
     def flush(self) -> None:
         self._telemetry_client.flush_telemetry()

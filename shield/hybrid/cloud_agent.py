@@ -20,6 +20,7 @@ from urllib.request import Request, urlopen
 
 from integrity_sdk.did import Keypair
 
+from ..transport_security import secure_urlopen, validate_outbound_url
 from ..a2a import (TASK_ADJUDICATION, NonceReplayStore, build_agent_card,
                    did_for_keypair, sign_a2a_envelope, verify_a2a_envelope)
 from .types import Recommendation, canonical_json, sha256_hex
@@ -69,14 +70,13 @@ class HttpCloudModel:
     """Adapter for a real cloud reasoning model endpoint (HTTPS)."""
 
     def __init__(self, endpoint: str, *, model_id: str = "shield.cloud.model.http", timeout: float = 15.0):
-        if not endpoint.startswith("https://") and not endpoint.startswith("http://127.0.0.1"):
-            raise ValueError("cloud model endpoint must be HTTPS (loopback HTTP allowed for tests)")
+        validate_outbound_url(endpoint, purpose="cloud model endpoint")
         self.endpoint, self.model_id, self.timeout = endpoint, model_id, timeout
 
     def reason(self, evidence: dict[str, Any]) -> Recommendation:
         body = json.dumps({"evidence": evidence}).encode()
         req = Request(self.endpoint, data=body, headers={"Content-Type": "application/json"}, method="POST")
-        with urlopen(req, timeout=self.timeout) as resp:
+        with secure_urlopen(req, timeout=self.timeout, purpose='cloud model endpoint') as resp:
             p = json.loads(resp.read().decode())
         verdict = str(p["verdict"])
         if verdict not in {"allow", "deny", "escalate_to_human"}:
@@ -177,6 +177,9 @@ class ShieldCloudAgent:
     # --- HTTPS A2A server (stdlib; TLS-ready) ------------------------------
     def make_server(self, host: str = "127.0.0.1", port: int = 0,
                     ssl_context: ssl.SSLContext | None = None) -> ThreadingHTTPServer:
+        from ..transport_security import is_loopback_host
+        if ssl_context is None and not is_loopback_host(host):
+            raise ValueError("shield.cloud server requires TLS (ssl_context) for non-loopback binds")
         agent = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -206,6 +209,8 @@ class ShieldCloudAgent:
                     return self._send(404, {"error": "not found"})
                 try:
                     length = int(self.headers.get("Content-Length", "0"))
+                    if length <= 0 or length > 1_000_000:
+                        return self._send(413, {"error": "envelope too large"})
                     envelope = json.loads(self.rfile.read(length).decode())
                 except Exception:
                     return self._send(400, {"error": "invalid JSON"})
@@ -228,13 +233,12 @@ class ShieldCloudAgent:
 
 def post_envelope(base_url: str, envelope: dict[str, Any], *, timeout: float = 10.0) -> tuple[int, dict[str, Any]]:
     """shield.local -> shield.cloud HTTPS A2A POST helper."""
-    if not base_url.startswith("https://") and not base_url.startswith("http://127.0.0.1"):
-        raise ValueError("cloud base URL must be HTTPS (loopback HTTP allowed for tests)")
+    validate_outbound_url(base_url, purpose="shield.cloud base URL")
     req = Request(f"{base_url.rstrip('/')}/api/a2a/messages",
                   data=json.dumps(envelope).encode(),
                   headers={"Content-Type": "application/json"}, method="POST")
     try:
-        with urlopen(req, timeout=timeout) as resp:
+        with secure_urlopen(req, timeout=timeout, purpose='shield.cloud A2A post') as resp:
             return resp.status, json.loads(resp.read().decode())
     except Exception as exc:
         body = getattr(exc, "read", None)
