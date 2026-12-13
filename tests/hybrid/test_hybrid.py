@@ -108,6 +108,17 @@ def test_untrusted_sender_rejected(pair):
     assert status == 401
 
 
+def test_cloud_fail_closed_without_trusted_keys():
+    # Regression (local validation 2026-12-13): an unconfigured cloud accepted
+    # any validly signed envelope. Empty trust map must deny, fail-closed.
+    cloud = ShieldCloudAgent()
+    local = ShieldLocalAgent(cloud_did=cloud.did)
+    verdict = local.evaluate(Observation(kind="command", text="nc -lvnp 4444"))
+    status, body = cloud.handle_envelope(verdict.envelope)
+    assert status == 401
+    assert "fail-closed" in body["reason"]
+
+
 # --- human loop ---------------------------------------------------------------
 def test_human_approve_deny_and_timeout():
     human = HumanLoop(default_timeout_seconds=60)

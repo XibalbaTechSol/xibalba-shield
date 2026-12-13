@@ -220,13 +220,18 @@ class CpuLyiaClassifier:
 
 def select_classifier(backend: str = "cpu",
                       model_path: str | Path | None = None):
-    """Selectable shield.local backend: 'cpu' | 'heuristic' | 'http:<url>'."""
-    from .local_agent import HeuristicSlmClassifier, HttpSlmClassifier
+    """Selectable shield.local backend: 'cpu' | 'heuristic' | 'http:<url>'.
+
+    Learned backends ('cpu', 'http:...') are wrapped in the deterministic
+    signature pre-filter: the CPU model alone misses plain credential-access
+    shapes that the rules catch, so a signature hit overrides its verdict.
+    """
+    from .local_agent import HeuristicSlmClassifier, HttpSlmClassifier, PrefilteredClassifier
     if backend == "cpu":
-        return CpuLyiaClassifier(model_path)
+        return PrefilteredClassifier(CpuLyiaClassifier(model_path))
     if backend == "heuristic":
         return HeuristicSlmClassifier()
     if backend.startswith("http:"):
-        return HttpSlmClassifier(backend[len("http:"):])
+        return PrefilteredClassifier(HttpSlmClassifier(backend[len("http:"):]))
     raise ValueError(f"unknown classifier backend {backend!r} "
                      "(expected 'cpu', 'heuristic', or 'http:<url>')")

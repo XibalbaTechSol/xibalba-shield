@@ -135,6 +135,45 @@ class HttpSlmClassifier:
                                   latency_ms=(time.perf_counter() - start) * 1000)
 
 
+# Signals emitted by the deterministic signature rules above. A hit on any of
+# these short-circuits a learned backend (see PrefilteredClassifier).
+_PREFILTER_SIGNALS = frozenset(signal for *_rule, signal in _RULES)
+
+
+class PrefilteredClassifier:
+    """Signature pre-filter ahead of a learned SLM backend.
+
+    The pipeline contract is pre-filter -> SLM, but the CPU Lyia model alone
+    misses plain credential-access shapes that the signature rules catch
+    (``cat ~/.ssh/id_rsa`` scored BENIGN 0.98 from the CPU model in local
+    validation, vs 0.96 IDENTITY_EXFILTRATION from the pre-filter). A
+    signature hit therefore wins over the backend verdict; every other
+    observation (including file scoring and benign shapes) is judged by the
+    backend itself.
+    """
+
+    def __init__(self, backend: ClassifierBackend, *, prefilter: ClassifierBackend | None = None):
+        self.backend = backend
+        self.prefilter = prefilter or HeuristicSlmClassifier()
+        self.model_id = f"shield.local.prefilter+{backend.model_id}"
+
+    def classify(self, observation: Observation) -> Classification:
+        start = time.perf_counter()
+        pre = self.prefilter.classify(observation)
+        if pre.label is not HybridLabel.BENIGN and _PREFILTER_SIGNALS.intersection(pre.signals):
+            return Classification(
+                label=pre.label, confidence=pre.confidence,
+                rationale=f"{pre.rationale}; pre-filter overrides backend verdict",
+                signals=pre.signals, model_id=self.model_id,
+                latency_ms=(time.perf_counter() - start) * 1000)
+        result = self.backend.classify(observation)
+        return Classification(
+            label=result.label, confidence=result.confidence,
+            rationale=result.rationale, signals=result.signals,
+            model_id=self.model_id,
+            latency_ms=(time.perf_counter() - start) * 1000)
+
+
 @dataclass(frozen=True)
 class EscalationPolicy:
     allow_confidence: float = 0.85     # benign at/above -> allow locally
