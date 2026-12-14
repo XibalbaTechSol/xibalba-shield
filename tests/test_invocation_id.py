@@ -108,10 +108,11 @@ def test_exporter_passes_invocation_id_when_sdk_supports_it(monkeypatch, tmp_pat
     exporter = IntegrityExporter.__new__(IntegrityExporter)
     exporter.agent_id = "did:integrity:test"
     exporter.keypair = object()
-    exporter.bcc_middleware_url = "http://bcc.test"
+    exporter.bcc_middleware_url = "https://bcc.test"
     exporter.chain_id = 84532
     exporter.verifying_contract = "0x" + "1" * 40
     exporter._nonce_store = type("NonceStore", (), {"next": lambda self: 7})()
+    exporter._export_failures = 0
     exporter._spool_db_path = tmp_path / "spool.db"
     invocation_id = "018f3f62-9ca4-7db5-8a7a-6c26c9f9d820"
 
@@ -172,7 +173,7 @@ def test_exporter_rejects_mismatched_bcc_response_invocation_id(monkeypatch, tmp
     exporter = IntegrityExporter.__new__(IntegrityExporter)
     exporter.agent_id = "did:integrity:test"
     exporter.keypair = object()
-    exporter.bcc_middleware_url = "http://bcc.test"
+    exporter.bcc_middleware_url = "https://bcc.test"
     exporter.chain_id = 84532
     exporter.verifying_contract = "0x" + "1" * 40
     exporter._nonce_store = type("NonceStore", (), {"next": lambda self: 8})()

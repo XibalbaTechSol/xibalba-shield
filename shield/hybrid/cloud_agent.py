@@ -140,6 +140,12 @@ class ShieldCloudAgent:
 
     def handle_envelope(self, envelope: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         """Verify, reason, sign recommendation. Returns (http_status, body)."""
+        if not self.trusted_local_keys:
+            # Fail closed: an unconfigured trust map must never degrade to
+            # "accept any validly signed envelope" (verify_a2a_envelope treats
+            # trusted_sender_keys=None as unpinned).
+            return 401, {"error": "cloud trust not configured",
+                         "reason": "no trusted local keys configured; refusing envelope (fail-closed)"}
         result = verify_a2a_envelope(
             envelope, expected_recipient_did=self.did,
             trusted_sender_keys=self.trusted_local_keys or None,

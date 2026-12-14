@@ -12,7 +12,9 @@ import subprocess
 import time
 from dataclasses import dataclass
 from urllib.error import URLError
-from urllib.request import Request, urlopen
+from urllib.request import Request
+
+from shield.transport_security import secure_urlopen
 
 from shield.transport_security import secure_urlopen
 
