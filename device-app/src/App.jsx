@@ -106,8 +106,8 @@ function ActivityGraph({ title, eyebrow, buckets, series, maxOverride = null, un
           const y = padT + plotH * (1 - f)
           return (
             <g key={f}>
-              <line x1={padL} y1={y} x2={width - padR} y2={y} stroke="#1e293b" strokeWidth="1" strokeDasharray={f === 0.5 ? '3,3' : 'none'} />
-              <text x={padL - 8} y={y + 3.5} textAnchor="end" fill="#64748b" fontSize="10" fontFamily="monospace">
+              <line x1={padL} y1={y} x2={width - padR} y2={y} stroke="#262b30" strokeWidth="1" strokeDasharray={f === 0.5 ? '3,3' : 'none'} />
+              <text x={padL - 8} y={y + 3.5} textAnchor="end" fill="#9aa1a8" fontSize="10" fontFamily="monospace">
                 {formatTick(maxVal * f)}
               </text>
             </g>
@@ -142,7 +142,7 @@ function ActivityGraph({ title, eyebrow, buckets, series, maxOverride = null, un
               x={padL + i * stepX}
               y={height - 8}
               textAnchor="middle"
-              fill="#64748b"
+              fill="#9aa1a8"
               fontSize="10"
               fontFamily="monospace"
             >
@@ -404,7 +404,7 @@ export function App() {
             </div>
           </div>
           <div className="plane-pill edge" title="Edge Sentinel Plane: Real-time Host EDR & Kernel Enforcement">
-            <span className="pulse-dot" style={{ background: '#38bdf8' }} />
+            <span className="pulse-dot" style={{ background: '#94bce3' }} />
             <span>EDGE SENTINEL</span>
           </div>
           <div className={`host-status-pill ${isQuarantined ? 'quarantined' : ''}`}>
@@ -575,7 +575,7 @@ export function App() {
               <section className="kpi-ribbon" aria-label="System KPI Telemetry">
                 <div className="kpi-card success">
                   <span className="kpi-label">Security Posture</span>
-                  <span className="kpi-val" style={{ color: '#34d399', fontSize: 18 }}>{overview?.posture?.self_integrity?.did_key_permissions && overview.posture.self_integrity.did_key_permissions !== 'unknown' ? overview.posture.self_integrity.did_key_permissions : 'Unknown'}</span>
+                  <span className="kpi-val" style={{ color: '#b5d9fd', fontSize: 18 }}>{overview?.posture?.self_integrity?.did_key_permissions && overview.posture.self_integrity.did_key_permissions !== 'unknown' ? overview.posture.self_integrity.did_key_permissions : 'Unknown'}</span>
                   <span className="kpi-sub">Key boundary (reported only)</span>
                 </div>
                 <div className="kpi-card">
@@ -590,7 +590,7 @@ export function App() {
                 </div>
                 <div className="kpi-card">
                   <span className="kpi-label">Confinement Latency</span>
-                  <span className="kpi-val" style={{ color: '#38bdf8' }}>—</span>
+                  <span className="kpi-val" style={{ color: '#94bce3' }}>—</span>
                   <span className="kpi-sub">Confinement latency not measured here</span>
                 </div>
                 <div className="kpi-card warning">
@@ -683,7 +683,7 @@ export function App() {
                     unit="%"
                     badgeText={`${overview.resources.current?.cpu_pct ?? 0}%${overview.resources.current?.cpu_cores ? ` · ${overview.resources.current.cpu_cores} Cores` : ''}${overview.resources.current?.cpu_ghz ? ` · ${overview.resources.current.cpu_ghz} GHz` : ''}`}
                     series={[
-                      { key: 'cpu_pct', label: 'CPU %', color: '#38bdf8' },
+                      { key: 'cpu_pct', label: 'CPU %', color: '#94bce3' },
                     ]}
                   />
                   <ActivityGraph
@@ -695,8 +695,8 @@ export function App() {
                     unit="%"
                     badgeText={`RAM ${overview.resources.current?.ram_pct ?? 0}% (${overview.resources.current?.ram_used_gb ?? 0}/${overview.resources.current?.ram_total_gb ?? 0} GB) · Swap ${overview.resources.current?.swap_pct ?? 0}%`}
                     series={[
-                      { key: 'ram_pct', label: 'RAM %', color: '#a78bfa' },
-                      { key: 'swap_pct', label: 'Swap %', color: '#f59e0b' },
+                      { key: 'ram_pct', label: 'RAM %', color: '#749dc4' },
+                      { key: 'swap_pct', label: 'Swap %', color: '#d7aa6c' },
                     ]}
                   />
                 </section>
@@ -906,7 +906,7 @@ export function App() {
                       unit="%"
                       badgeText={`${overview.resources.current?.cpu_pct ?? 0}%${overview.resources.current?.cpu_cores ? ` · ${overview.resources.current.cpu_cores} Cores` : ''}${overview.resources.current?.cpu_ghz ? ` · ${overview.resources.current.cpu_ghz} GHz` : ''}`}
                       series={[
-                        { key: 'cpu_pct', label: 'CPU %', color: '#38bdf8' },
+                        { key: 'cpu_pct', label: 'CPU %', color: '#94bce3' },
                       ]}
                     />
                     <ActivityGraph
@@ -918,8 +918,8 @@ export function App() {
                       unit="%"
                       badgeText={`RAM ${overview.resources.current?.ram_pct ?? 0}% (${overview.resources.current?.ram_used_gb ?? 0}/${overview.resources.current?.ram_total_gb ?? 0} GB) · Swap ${overview.resources.current?.swap_pct ?? 0}%`}
                       series={[
-                        { key: 'ram_pct', label: 'RAM %', color: '#a78bfa' },
-                        { key: 'swap_pct', label: 'Swap %', color: '#f59e0b' },
+                        { key: 'ram_pct', label: 'RAM %', color: '#749dc4' },
+                        { key: 'swap_pct', label: 'Swap %', color: '#d7aa6c' },
                       ]}
                     />
                   </section>
@@ -932,9 +932,9 @@ export function App() {
                       buckets={overview.resources.buckets}
                       badgeText={`${overview.resources.current?.load_1m ?? 0} / ${overview.resources.current?.load_5m ?? 0} / ${overview.resources.current?.load_15m ?? 0}${overview.resources.current?.threads_total ? ` · ${overview.resources.current.threads_total} Threads` : ''}`}
                       series={[
-                        { key: 'load_1m', label: 'Load 1m', color: '#38bdf8' },
-                        { key: 'load_5m', label: 'Load 5m', color: '#818cf8' },
-                        { key: 'load_15m', label: 'Load 15m', color: '#64748b' },
+                        { key: 'load_1m', label: 'Load 1m', color: '#94bce3' },
+                        { key: 'load_5m', label: 'Load 5m', color: '#597ea3' },
+                        { key: 'load_15m', label: 'Load 15m', color: '#9aa1a8' },
                       ]}
                     />
                     <ActivityGraph
@@ -945,8 +945,8 @@ export function App() {
                       unit=" KB/s"
                       badgeText={`RX ${overview.resources.current?.net_rx_kbps ?? 0} KB/s · TX ${overview.resources.current?.net_tx_kbps ?? 0} KB/s`}
                       series={[
-                        { key: 'net_rx_kbps', label: 'Download (RX KB/s)', color: '#34d399' },
-                        { key: 'net_tx_kbps', label: 'Upload (TX KB/s)', color: '#60a5fa' },
+                        { key: 'net_rx_kbps', label: 'Download (RX KB/s)', color: '#b5d9fd' },
+                        { key: 'net_tx_kbps', label: 'Upload (TX KB/s)', color: '#749dc4' },
                       ]}
                     />
                   </section>
@@ -960,7 +960,7 @@ export function App() {
                       unit=" KB/s"
                       badgeText={`Read ${overview.resources.current?.disk_read_kbps ?? 0} KB/s · Write ${overview.resources.current?.disk_write_kbps ?? 0} KB/s`}
                       series={[
-                        { key: 'disk_read_kbps', label: 'Disk Read (KB/s)', color: '#2dd4bf' },
+                        { key: 'disk_read_kbps', label: 'Disk Read (KB/s)', color: '#94bce3' },
                         { key: 'disk_write_kbps', label: 'Disk Write (KB/s)', color: '#fb923c' },
                       ]}
                     />
@@ -971,9 +971,9 @@ export function App() {
                       buckets={overview.resources.buckets}
                       badgeText={`${overview.resources.current?.tcp_established ?? 0} Estab · ${overview.resources.current?.tcp_listen ?? 0} Listen · ${overview.resources.current?.tcp_time_wait ?? 0} Wait`}
                       series={[
-                        { key: 'tcp_established', label: 'Established', color: '#38bdf8' },
-                        { key: 'tcp_listen', label: 'Listening', color: '#34d399' },
-                        { key: 'tcp_time_wait', label: 'Time-Wait / Closing', color: '#f59e0b' },
+                        { key: 'tcp_established', label: 'Established', color: '#94bce3' },
+                        { key: 'tcp_listen', label: 'Listening', color: '#b5d9fd' },
+                        { key: 'tcp_time_wait', label: 'Time-Wait / Closing', color: '#d7aa6c' },
                       ]}
                     />
                   </section>
@@ -989,7 +989,7 @@ export function App() {
                       badgeText={`CPU ${overview.resources.current?.cpu_temp_c ?? 0}°C${overview.resources.current?.gpu_temp_c ? ` · GPU ${overview.resources.current.gpu_temp_c}°C` : ''}`}
                       series={[
                         { key: 'cpu_temp_c', label: 'CPU Temp (°C)', color: '#f87171' },
-                        { key: 'gpu_temp_c', label: 'GPU Temp (°C)', color: '#fbbf24' },
+                        { key: 'gpu_temp_c', label: 'GPU Temp (°C)', color: '#d7aa6c' },
                       ]}
                     />
                     <ActivityGraph
@@ -1000,8 +1000,8 @@ export function App() {
                       unit=" k/s"
                       badgeText={`${overview.resources.current?.ctxt_kps ?? 0}k ctxt/s · ${overview.resources.current?.intr_kps ?? 0}k intr/s`}
                       series={[
-                        { key: 'ctxt_kps', label: 'Context Switches (k/s)', color: '#c084fc' },
-                        { key: 'intr_kps', label: 'Interrupts (k/s)', color: '#22d3ee' },
+                        { key: 'ctxt_kps', label: 'Context Switches (k/s)', color: '#416180' },
+                        { key: 'intr_kps', label: 'Interrupts (k/s)', color: '#94bce3' },
                       ]}
                     />
                   </section>
@@ -1020,9 +1020,9 @@ export function App() {
                     title="Agent Activity & Blocks"
                     buckets={overview.activity_series.buckets}
                     series={[
-                      { key: 'allowed', label: 'Allowed', color: '#38bdf8' },
-                      { key: 'blocked', label: 'Blocked', color: '#ef4444' },
-                      { key: 'redactions', label: 'Secrets Scrubbed', color: '#f59e0b' },
+                      { key: 'allowed', label: 'Allowed', color: '#94bce3' },
+                      { key: 'blocked', label: 'Blocked', color: '#d88383' },
+                      { key: 'redactions', label: 'Secrets Scrubbed', color: '#d7aa6c' },
                     ]}
                   />
                   <ActivityGraph
@@ -1031,8 +1031,8 @@ export function App() {
                     title="Network Flows Over Time"
                     buckets={overview.activity_series.buckets}
                     series={[
-                      { key: 'network_flows', label: 'Network Flows', color: '#10b981' },
-                      { key: 'blocked', label: 'Blocked Events', color: '#ef4444' },
+                      { key: 'network_flows', label: 'Network Flows', color: '#b5d9fd' },
+                      { key: 'blocked', label: 'Blocked Events', color: '#d88383' },
                     ]}
                   />
                 </section>

@@ -1,36 +1,36 @@
-/* Xibalba Shield Device App — Industry Blue Steel Dark Theme
-   High-density cyber-minimalism, zero-radius geometry, aerospace blue-slate palette */
+/* Xibalba Shield Device App — Cloud-matched Industry theme (mirrors ui/src/App.css design tokens:
+   steel neutrals on #14171a, accent #94bce3, zero-radius geometry) */
 :root {
-  --ground: #0a0e17;
-  --steel-sidebar: #0c121d;
-  --elevated: #111827;
-  --elevated-2: #162032;
-  --elevated-hover: #1c283f;
-  --elevated-active: #1e293b;
-  --steel-border: #1e293b;
+  --ground: #14171a;
+  --steel-sidebar: #1b1f23;
+  --elevated: #1b1f23;
+  --elevated-2: #262b30;
+  --elevated-hover: #262b30;
+  --elevated-active: #2e343b;
+  --steel-border: rgba(255, 255, 255, 0.14);
   
-  --hairline: rgba(148, 163, 184, 0.18);
-  --hairline-strong: rgba(148, 163, 184, 0.36);
-  --hairline-faint: rgba(148, 163, 184, 0.08);
-  --frame-line: rgba(56, 189, 248, 0.22);
-  --frame-line-subtle: #1e293b;
+  --hairline: rgba(255, 255, 255, 0.14);
+  --hairline-strong: rgba(255, 255, 255, 0.35);
+  --hairline-faint: rgba(255, 255, 255, 0.08);
+  --frame-line: rgba(148, 188, 227, 0.2);
+  --frame-line-subtle: rgba(255, 255, 255, 0.14);
   
-  --ink: #f1f5f9;
-  --ink-muted: #94a3b8;
-  --ink-dim: #64748b;
-  --ink-on-accent: #04121e;
+  --ink: #eef0f1;
+  --ink-muted: #b7bcc1;
+  --ink-dim: #9aa1a8;
+  --ink-on-accent: #14171a;
   
-  --shield-accent: #38bdf8;
-  --shield-accent-hover: #7dd3fc;
-  --shield-accent-glow: rgba(56, 189, 248, 0.15);
-  --shield-accent-subtle: rgba(56, 189, 248, 0.08);
+  --shield-accent: #94bce3;
+  --shield-accent-hover: #b5d9fd;
+  --shield-accent-glow: rgba(148, 188, 227, 0.2);
+  --shield-accent-subtle: rgba(148, 188, 227, 0.16);
   
-  --status-safe: #10b981;
-  --status-review: #f59e0b;
-  --status-conflict: #ef4444;
-  --accent-cyan: #06b6d4;
-  --accent-violet: #818cf8;
-  --accent-emerald: #10b981;
+  --status-safe: #b5d9fd;
+  --status-review: #d7aa6c;
+  --status-conflict: #d88383;
+  --accent-cyan: #94bce3;
+  --accent-violet: #749dc4;
+  --accent-emerald: #b5d9fd;
   
   --font-condensed: "Barlow Condensed", "Arial Narrow", system-ui, -apple-system, sans-serif;
   --font-body: "Barlow", system-ui, -apple-system, "Segoe UI", sans-serif;
