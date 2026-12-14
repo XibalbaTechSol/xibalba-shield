@@ -33,6 +33,11 @@ services:
         value: dev-xibalba-solutions.us.auth0.com
       - key: AUTH0_CLIENT_ID
         value: PK3wrtR5kJT9sAXfcQRYaJvsH0KfQw9r
+      # Set in dashboard if the Auth0 app is a confidential client; never commit.
+      - key: AUTH0_CLIENT_SECRET
+        sync: false
+      - key: AUTH0_AUDIENCE
+        sync: false
       - key: DATABASE_URL
         sync: false
       # Native Supabase PostgreSQL DSN for the A2A Gateway (shield.a2a_messages & shield.a2a_seen_nonces).

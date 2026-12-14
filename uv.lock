@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.12"
 resolution-markers = [
     "python_full_version >= '3.15' and platform_python_implementation != 'PyPy'",
@@ -2099,6 +2099,14 @@ wheels = [
 ]
 
 [[package]]
+name = "xibalba-auth0"
+version = "0.1.0"
+source = { git = "https://github.com/XibalbaTechSol/xibalba-auth0?rev=c48ebd2d404abd4a9f9dae065959443d0287b56a#c48ebd2d404abd4a9f9dae065959443d0287b56a" }
+dependencies = [
+    { name = "pyjwt", extra = ["crypto"] },
+]
+
+[[package]]
 name = "xibalba-shield"
 version = "0.0.1"
 source = { editable = "." }
@@ -2108,8 +2116,8 @@ dependencies = [
     { name = "integrity-sdk", extra = ["connector"] },
     { name = "jsonschema" },
     { name = "psycopg", extra = ["binary"] },
-    { name = "pyjwt", extra = ["crypto"] },
     { name = "requests" },
+    { name = "xibalba-auth0" },
 ]
 
 [package.optional-dependencies]
@@ -2125,10 +2133,10 @@ requires-dist = [
     { name = "integrity-sdk", extras = ["connector"], editable = "../integrity-core/integrity-sdk" },
     { name = "jsonschema", specifier = ">=4.23.0" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.1.0" },
-    { name = "pyjwt", extras = ["crypto"], specifier = ">=2.13.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8" },
     { name = "pytest-asyncio", marker = "extra == 'dev'", specifier = ">=0.24" },
     { name = "requests", specifier = ">=2.34.2" },
+    { name = "xibalba-auth0", git = "https://github.com/XibalbaTechSol/xibalba-auth0?rev=c48ebd2d404abd4a9f9dae065959443d0287b56a" },
 ]
 provides-extras = ["dev"]
 

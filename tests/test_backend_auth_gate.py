@@ -60,7 +60,7 @@ def _call(base, path, *, method="GET", body=None, token=None):
 def test_route_auth_classification_defaults_to_operator():
     assert route_auth_class("GET", "/api/shield/health") == "public"
     assert route_auth_class("GET", "/install.sh") == "public"
-    assert route_auth_class("POST", "/api/shield/auth/login") == "self-authenticating"
+    assert route_auth_class("GET", "/api/shield/auth/auth0/callback") == "self-authenticating"
     assert route_auth_class("GET", "/api/shield/device/pair/abc123/status") == "self-authenticating"
     assert route_auth_class("POST", "/api/shield/device/pair/request") == "self-authenticating"
     assert route_auth_class("POST", "/api/shield/device/pair/redeem") == "self-authenticating"
