@@ -243,10 +243,20 @@ def test_signin_ui_has_no_prefilled_or_quick_fill_login():
 
     root = Path(__file__).resolve().parents[1]
     signin = (root / "ui" / "src" / "components" / "SignIn.jsx").read_text(encoding="utf-8")
-    for forbidden in ("quickFill", "Quick fill", "local-connect", "connectLocal"):
+    for forbidden in (
+        "quickFill",
+        "Quick fill",
+        "local-connect",
+        "connectLocal",
+        'type="password"',
+        "/api/shield/auth/login",
+        "/api/shield/auth/signup",
+    ):
         assert forbidden not in signin
-    # Email/password state starts empty (no prefilled credentials).
-    assert "useState('')" in signin
+    # Auth0-only: sign-in goes through the backend PKCE authorize endpoints
+    # (social providers via one templated href, email via the auth0 broker).
+    assert "/api/shield/auth/oauth/${provider}/authorize" in signin
+    assert "/api/shield/auth/auth0/authorize" in signin
     device_src = root / "device-app" / "src"
     for path in device_src.rglob("*.jsx"):
         text = path.read_text(encoding="utf-8", errors="ignore")

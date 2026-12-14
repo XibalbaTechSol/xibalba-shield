@@ -172,6 +172,7 @@ export function Landing({ next }) {
     message: '',
   })
   const [contactSubmitted, setContactSubmitted] = useState(false)
+  const [contactError, setContactError] = useState('')
 
   const handleCopy = (text) => {
     navigator.clipboard.writeText(text)
@@ -179,9 +180,20 @@ export function Landing({ next }) {
     setTimeout(() => setCopied(false), 2000)
   }
 
-  const handleContactSubmit = (e) => {
+  const handleContactSubmit = async (e) => {
     e.preventDefault()
-    setContactSubmitted(true)
+    setContactError('')
+    try {
+      const res = await fetch('/api/shield/contact', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(contactForm),
+      })
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      setContactSubmitted(true)
+    } catch {
+      setContactError('Could not send your message right now. Please email jacob@xibalbasolutions.com directly.')
+    }
   }
 
   const activeInstall = INSTALL_OPTIONS.find((opt) => opt.id === activeInstallTab) || INSTALL_OPTIONS[0]
@@ -764,6 +776,11 @@ export function Landing({ next }) {
               <div className="contact-feedback-banner" role="status">
                 <CheckCircle2 size={16} aria-hidden="true" />
                 <span>Your inquiry has been received. Jacob from Xibalba Solutions will follow up promptly.</span>
+              </div>
+            )}
+            {contactError && (
+              <div className="contact-feedback-banner" role="alert">
+                <span>{contactError}</span>
               </div>
             )}
           </form>
