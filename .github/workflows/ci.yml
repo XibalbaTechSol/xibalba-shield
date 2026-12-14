@@ -54,7 +54,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: XibalbaTechSol/xibalba-auth0
-          ref: c48ebd2d404abd4a9f9dae065959443d0287b56a
+          ref: cb5fd23ef6ce6c11841a424ada276adb5e3b16e1
           path: xibalba-auth0
           persist-credentials: false
       - uses: actions/setup-python@v5

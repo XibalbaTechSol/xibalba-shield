@@ -54,7 +54,7 @@ include = ["shield*"]
 integrity-sdk = { path = "../integrity-core/integrity-sdk", editable = true }
 # The one shared Auth0 implementation for every Xibalba UI. Pinned by rev;
 # bump deliberately (see XibalbaTechSol/xibalba-auth0).
-xibalba-auth0 = { git = "https://github.com/XibalbaTechSol/xibalba-auth0", rev = "c48ebd2d404abd4a9f9dae065959443d0287b56a" }
+xibalba-auth0 = { git = "https://github.com/XibalbaTechSol/xibalba-auth0", rev = "cb5fd23ef6ce6c11841a424ada276adb5e3b16e1" }
 
 [tool.setuptools.package-data]
 shield = [
