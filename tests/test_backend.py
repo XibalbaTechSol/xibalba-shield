@@ -62,6 +62,18 @@ def _request(url, *, method="GET", body=None, token=ADMIN):
     return status, payload
 
 
+def _issue_operator_session(store, email, tenant_id, display_name="Operator"):
+    """Provision an account + session via the OAuth path (Auth0 callback equivalent)."""
+    account, token = store.authenticate_or_create_oauth_account(
+        email=email,
+        provider="auth0",
+        provider_user_id=f"auth0|test-{email}",
+        display_name=display_name,
+        tenant_id=tenant_id,
+    )
+    return token
+
+
 def _request_capture_cookie(url, *, method="GET", body=None, token=ADMIN):
     """Like _request, but also returns the session token the server set as an HttpOnly cookie.
 
@@ -1120,68 +1132,36 @@ def test_backend_exporter_status_carries_real_watchdog_fields_through_to_the_api
         server.shutdown()
         store.close()
 
-def test_backend_account_signup_login_and_logout_revokes_session(tmp_path, monkeypatch):
+def test_backend_account_session_lifecycle_and_logout_revokes_session(tmp_path):
     server, store, base = _start_backend(tmp_path)
     try:
-        status, signup, token = _request_capture_cookie(
-            f"{base}/api/shield/auth/signup",
-            method="POST",
-            token="",
-            body={"tenant_id": "account-tenant", "email": "operator@example.com", "password": "correct horse battery staple", "display_name": "Account Operator"},
-        )
-        assert status == 201
-        assert signup["account"]["email"] == "operator@example.com"
-        assert signup["session_expires_at"]
-        assert "admin_token" not in signup, "raw session token must not be returned in the response body"
-        assert token, "signup must set the session cookie"
-        status, login, token = _request_capture_cookie(
-            f"{base}/api/shield/auth/login",
-            method="POST",
-            token="",
-            body={"email": "operator@example.com", "password": "correct horse battery staple"},
-        )
-        assert status == 200
-        assert login["tenant_id"] == "account-tenant"
-        assert login["session_expires_at"]
-        assert token
+        # Provisioned via the OAuth path, exactly as the Auth0 callback does.
+        token = _issue_operator_session(store, "operator@example.com", "account-tenant", "Account Operator")
+        status, me = _request(f"{base}/api/shield/auth/me", token=token)
+        assert status == 200 and me["account"]["email"] == "operator@example.com"
+        # A second sign-in mints a fresh session without revoking the first.
+        token2 = _issue_operator_session(store, "operator@example.com", "account-tenant", "Account Operator")
+        assert token2 != token
         with store._conn:
             store._conn.execute("INSERT INTO tenants(tenant_id,created_at) VALUES(?,?)", ("second-tenant", "now"))
             store._conn.execute("INSERT INTO account_tenant_memberships(account_id,tenant_id,role,created_at) SELECT account_id,?,role,created_at FROM accounts WHERE email=?", ("second-tenant", "operator@example.com"))
         status, switched = _request(f"{base}/api/shield/auth/switch-tenant", method="POST", token=token, body={"current_tenant_id": "account-tenant", "target_tenant_id": "second-tenant", "email": "operator@example.com"})
         assert status == 200 and switched["tenant_id"] == "second-tenant"
-        status, _ = _request(f"{base}/api/shield/dashboard-summary?tenant_id=account-tenant", token=token)
+        status, _ = _request(f"{base}/api/shield/dashboard-summary?tenant_id=account-tenant", token=token2)
         assert status == 200
-        status, audit = _request(f"{base}/api/shield/auth/events?tenant_id=account-tenant", token=token)
-        assert status == 200 and any(event["event_type"] == "login_succeeded" for event in audit["events"])
-        status, sessions = _request(f"{base}/api/shield/auth/sessions?tenant_id=account-tenant", token=token)
+        status, audit = _request(f"{base}/api/shield/auth/events?tenant_id=account-tenant", token=token2)
+        assert status == 200 and any(event["event_type"] == "oauth_login_succeeded" for event in audit["events"])
+        status, sessions = _request(f"{base}/api/shield/auth/sessions?tenant_id=account-tenant", token=token2)
         assert status == 200 and sessions["sessions"][0]["last_used_at"]
-        status, changed = _request(
-            f"{base}/api/shield/auth/password",
-            method="POST",
-            token=token,
-            body={"tenant_id": "account-tenant", "email": "operator@example.com", "current_password": "correct horse battery staple", "new_password": "new correct horse battery"},
-        )
-        assert status == 200 and changed["ok"] is True
-        status, relogin, token = _request_capture_cookie(f"{base}/api/shield/auth/login", method="POST", token="", body={"email": "operator@example.com", "password": "new correct horse battery"})
-        assert status == 200
-        monkeypatch.setenv("SHIELD_PASSWORD_RESET_URL", "https://shield.example/reset")
-        with patch("shield.backend.email_delivery.send_email") as delivery:
-            status, reset = _request(f"{base}/api/shield/auth/password-reset/request", method="POST", token="", body={"email": "operator@example.com"})
-        assert status == 200 and reset == {"ok": True, "delivery": "email"}
-        reset_token = delivery.call_args.args[2].split("token=", 1)[1].strip()
-        status, confirmed = _request(f"{base}/api/shield/auth/password-reset/confirm", method="POST", token="", body={"reset_token": reset_token, "new_password": "reset correct horse battery"})
-        assert status == 200 and confirmed["ok"] is True
-        status, relogin, token = _request_capture_cookie(f"{base}/api/shield/auth/login", method="POST", token="", body={"email": "operator@example.com", "password": "reset correct horse battery"})
-        assert status == 200
         status, logged_out = _request(
             f"{base}/api/shield/auth/logout",
             method="POST",
-            token=token,
+            token=token2,
             body={"tenant_id": "account-tenant"},
         )
         assert status == 200 and logged_out["ok"] is True
         try:
-            _request(f"{base}/api/shield/dashboard-summary?tenant_id=account-tenant", token=token)
+            _request(f"{base}/api/shield/dashboard-summary?tenant_id=account-tenant", token=token2)
         except urllib.error.HTTPError as exc:
             assert exc.code == 401
         else:
@@ -1190,25 +1170,6 @@ def test_backend_account_signup_login_and_logout_revokes_session(tmp_path, monke
         server.shutdown()
         server.server_close()
         store.close()
-
-def test_backend_account_auth_rate_limits_repeated_attempts(tmp_path):
-    server, store, base = _start_backend(tmp_path)
-    try:
-        statuses = []
-        for _ in range(9):
-            try:
-                status, _ = _request(
-                    f"{base}/api/shield/auth/login",
-                    method="POST",
-                    token="",
-                    body={"email": "rate@example.com", "password": "wrong password"},
-                )
-                statuses.append(status)
-            except urllib.error.HTTPError as exc:
-                statuses.append(exc.code)
-        assert statuses[-1] == 429
-    finally:
-        server.shutdown(); server.server_close(); store.close()
 
 def test_account_failed_logins_lock_account_and_record_audit(tmp_path):
     store = ShieldStore(tmp_path / "shield.sqlite3")
@@ -1227,20 +1188,18 @@ def test_account_failed_logins_lock_account_and_record_audit(tmp_path):
 def test_operator_session_cookie_is_httponly_secure_samesite(tmp_path):
     """The browser credential must be unreadable from JavaScript and not sent cross-site.
 
-    These attributes are the entire security argument for moving the operator session off a
-    sessionStorage-held bearer token, so assert them directly.
+    These attributes are the entire security argument for the HttpOnly cookie session, so
+    assert them directly on the cookie the server sets (via logout's clearing cookie, which
+    uses the same serializer as the Auth0 callback's session cookie).
     """
     server, store, base = _start_backend(tmp_path)
     try:
-        status, payload, token = _request_capture_cookie(
-            f"{base}/api/shield/auth/signup",
-            method="POST",
-            token="",
-            body={"tenant_id": "cookie-tenant", "email": "cookie@example.com", "password": "correct horse battery staple", "display_name": "Cookie Operator"},
+        token = _issue_operator_session(store, "cookie@example.com", "cookie-tenant", "Cookie Operator")
+        status, payload, set_cookie = _cookie_request(
+            f"{base}/api/shield/auth/logout", cookie=token, method="POST", body={}
         )
-        assert status == 201
-        assert token, "signup must set the session cookie"
-        assert "admin_token" not in payload
+        assert status == 200 and payload["ok"] is True
+        assert "HttpOnly" in set_cookie and "SameSite=Strict" in set_cookie
     finally:
         server.shutdown()
         store.close()
@@ -1346,16 +1305,15 @@ def test_operator_sessions_are_per_account_and_cookie_authenticated(tmp_path):
     and every check here authenticates via the Cookie header the browser actually sends."""
     server, store, base = _start_backend(tmp_path)
     try:
-        signup = {"tenant_id": "shared-tenant", "password": "correct horse battery staple", "display_name": "Operator"}
-        _, _, op1 = _request_capture_cookie(f"{base}/api/shield/auth/signup", method="POST", token="", body={**signup, "email": "op1@example.com"})
-        # Signup cannot join an existing tenant, so the second operator is added the way a tenant
-        # admin would add them: an account plus a membership row.
-        _, _, _unused = _request_capture_cookie(f"{base}/api/shield/auth/signup", method="POST", token="", body={**signup, "tenant_id": "op2-home", "email": "op2@example.com"})
+        op1 = _issue_operator_session(store, "op1@example.com", "shared-tenant", "Operator")
+        # OAuth provisioning cannot join an existing tenant, so the second operator is added
+        # the way a tenant admin would add them: an account plus a membership row.
+        _issue_operator_session(store, "op2@example.com", "op2-home", "Operator")
         with store._conn:
             store._conn.execute("UPDATE accounts SET tenant_id='shared-tenant' WHERE email='op2@example.com'")
             store._conn.execute("INSERT INTO account_tenant_memberships(account_id,tenant_id,role,created_at) SELECT account_id,'shared-tenant','tenant_admin','now' FROM accounts WHERE email='op2@example.com'")
-        _, _, op2 = _request_capture_cookie(f"{base}/api/shield/auth/login", method="POST", token="", body={"email": "op2@example.com", "password": signup["password"]})
-        _, _, op1_second = _request_capture_cookie(f"{base}/api/shield/auth/login", method="POST", token="", body={"email": "op1@example.com", "password": signup["password"]})
+        op2 = _issue_operator_session(store, "op2@example.com", "shared-tenant", "Operator")
+        op1_second = _issue_operator_session(store, "op1@example.com", "shared-tenant", "Operator")
         for cookie in (op1, op2, op1_second):
             status, _, _ = _cookie_request(f"{base}/api/shield/dashboard-summary?tenant_id=shared-tenant", cookie=cookie)
             assert status == 200, "a later sign-in must not revoke an earlier session"
@@ -1386,17 +1344,25 @@ def test_operator_sessions_are_per_account_and_cookie_authenticated(tmp_path):
         store.close()
 
 
-def test_signup_cannot_join_an_existing_tenant(tmp_path):
-    """Self-service signup naming an existing tenant used to grant tenant_admin on it."""
+def test_oauth_provisioning_cannot_join_an_existing_tenant(tmp_path):
+    """Self-service OAuth provisioning naming an existing tenant used to grant tenant_admin
+    on it; it must land in a suffixed private tenant instead."""
     server, store, base = _start_backend(tmp_path)
     try:
-        owner = {"tenant_id": "owned-tenant", "email": "owner@example.com", "password": "correct horse battery staple", "display_name": "Owner"}
-        status, _, _ = _cookie_request(f"{base}/api/shield/auth/signup", cookie="", method="POST", body=owner)
-        assert status == 201
-        status, body, set_cookie = _cookie_request(f"{base}/api/shield/auth/signup", cookie="", method="POST", body={**owner, "email": "intruder@example.com", "display_name": "Intruder"})
-        assert status == 400 and "already exists" in body["error"]
-        assert SESSION_COOKIE_NAME not in set_cookie
-        assert store._conn.execute("SELECT COUNT(*) FROM accounts WHERE email='intruder@example.com'").fetchone()[0] == 0
+        owner_token = _issue_operator_session(store, "owner@example.com", "owned-tenant", "Owner")
+        account, _ = store.authenticate_or_create_oauth_account(
+            email="intruder@example.com",
+            provider="auth0",
+            provider_user_id="auth0|test-intruder@example.com",
+            display_name="Intruder",
+            tenant_id="owned-tenant",
+        )
+        assert account["tenant_id"] == "owned-tenant-1"
+        intruder_token = store.issue_account_session(account_id=account["id"], tenant_id=account["tenant_id"])
+        # The intruder's session cannot reach the owner's tenant...
+        assert _cookie_request(f"{base}/api/shield/dashboard-summary?tenant_id=owned-tenant", cookie=intruder_token)[0] == 401
+        # ...while the owner's session works as before.
+        assert _cookie_request(f"{base}/api/shield/dashboard-summary?tenant_id=owned-tenant", cookie=owner_token)[0] == 200
     finally:
         server.shutdown()
         store.close()
@@ -1562,48 +1528,29 @@ def test_commissioning_metrics_requires_admin(tmp_path):
         store.close()
 
 
-def test_backend_operator_login_requires_explicitly_provisioned_account(tmp_path):
-    """No default/seeded accounts: login only works for an account that was
-    explicitly provisioned (signup, OAuth, or SHIELD_ADMIN_* bootstrap)."""
+def test_backend_operator_session_requires_explicitly_provisioned_account(tmp_path):
+    """No default/seeded accounts: a session exists only for an account that was
+    explicitly provisioned (Auth0 OAuth callback, or SHIELD_ADMIN_* bootstrap)."""
     server, store, base = _start_backend(tmp_path)
     try:
-        # A fresh backend has no accounts to log in to.
+        # A fresh backend has no accounts.
         for email in ("operator@xibalba.io", "dev@example.com"):
-            with pytest.raises(urllib.error.HTTPError) as caught:
-                _request(
-                    f"{base}/api/shield/auth/login",
-                    method="POST",
-                    token=None,
-                    body={"email": email, "password": "not-a-real-password-123"},
-                )
-            assert caught.value.code == 400
-            assert store.authenticate_account(email=email, password="not-a-real-password-123") is None
+            assert store._conn.execute("SELECT COUNT(*) FROM accounts WHERE email=?", (email,)).fetchone()[0] == 0
 
-        # Provision the operator account explicitly, then login works.
-        store.create_account(
-            tenant_id="tenant-a",
-            email="operator@example.com",
-            password="explicit-test-password-123",
-            display_name="Operator Admin",
-        )
-        status, login, token = _request_capture_cookie(
-            f"{base}/api/shield/auth/login",
-            method="POST",
-            token=None,
-            body={"email": "operator@example.com", "password": "explicit-test-password-123"},
-        )
+        # Provision the operator account explicitly (the Auth0 callback path), then
+        # its session works for tenant-scoped API access.
+        token = _issue_operator_session(store, "operator@example.com", "tenant-a", "Operator Admin")
+        status, me = _request(f"{base}/api/shield/auth/me", token=token)
         assert status == 200
-        assert login["account"]["email"] == "operator@example.com"
-        assert login["account"]["role"] == "tenant_admin"
-        assert login["tenant_id"] == "tenant-a"
-        assert token
+        assert me["account"]["email"] == "operator@example.com"
+        assert me["account"]["role"] == "tenant_admin"
+        assert me["tenant_id"] == "tenant-a"
 
-        # Verify access with the operator session cookie
         status, dash = _request(f"{base}/api/shield/dashboard-summary?tenant_id=tenant-a", token=token)
         assert status == 200
         assert dash["tenant_id"] == "tenant-a"
 
-        # Verify tenant auto-resolution fallback when query param is omitted
+        # Tenant auto-resolution fallback when query param is omitted.
         status_no_query, dash_no_query = _request(f"{base}/api/shield/dashboard-summary", token=token)
         assert status_no_query == 200
         assert dash_no_query["tenant_id"] == "tenant-a"

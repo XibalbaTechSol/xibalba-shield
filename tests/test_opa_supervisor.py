@@ -31,7 +31,7 @@ class _Process:
         return self.returncode
 
 
-@patch("shield.opa_supervisor.urlopen", return_value=_Response())
+@patch("shield.opa_supervisor.secure_urlopen", return_value=_Response())
 @patch("shield.opa_supervisor.subprocess.Popen")
 def test_supervisor_starts_and_stops_child(mock_popen, _urlopen):
     process = _Process()
@@ -47,7 +47,7 @@ def test_supervisor_starts_and_stops_child(mock_popen, _urlopen):
     assert process.terminated is True
 
 
-@patch("shield.opa_supervisor.urlopen", side_effect=OSError("connection refused"))
+@patch("shield.opa_supervisor.secure_urlopen", side_effect=OSError("connection refused"))
 @patch("shield.opa_supervisor.subprocess.Popen")
 def test_supervisor_enforces_restart_budget(mock_popen, _urlopen):
     process = _Process()

@@ -30,12 +30,13 @@ dependencies = [
     # OPA client, which the SDK's Phase A1 restructure removed -- see that module's docstring).
     "httpx>=0.27.0",
     # shield/nurse_rachel/vault.py AES-256-GCM payload encryption at rest (direct use;
-    # previously only transitive via pyjwt[crypto]).
+    # previously only transitive via pyjwt[crypto], now via xibalba-auth0).
     "cryptography>=42",
     "jsonschema>=4.23.0",
     "psycopg[binary]>=3.1.0",
-    "pyjwt[crypto]>=2.13.0",
     "requests>=2.34.2",
+    # The one shared Auth0 implementation (see [tool.uv.sources] pin below).
+    "xibalba-auth0",
 ]
 
 [project.optional-dependencies]
@@ -51,6 +52,9 @@ include = ["shield*"]
 
 [tool.uv.sources]
 integrity-sdk = { path = "../integrity-core/integrity-sdk", editable = true }
+# The one shared Auth0 implementation for every Xibalba UI. Pinned by rev;
+# bump deliberately (see XibalbaTechSol/xibalba-auth0).
+xibalba-auth0 = { git = "https://github.com/XibalbaTechSol/xibalba-auth0", rev = "c48ebd2d404abd4a9f9dae065959443d0287b56a" }
 
 [tool.setuptools.package-data]
 shield = [

@@ -13,6 +13,7 @@ from urllib.request import Request, urlopen
 from .config import DeviceConfig
 from .config.tls import build_client_context
 from .device_assertion import device_auth_header
+from .transport_security import secure_urlopen
 
 logger = logging.getLogger("shield.remediation_worker")
 
@@ -94,7 +95,7 @@ class RemediationWorker:
         try:
             context = build_client_context(self._config)
             kwargs = {"context": context} if context is not None else {}
-            with urlopen(request, timeout=self._timeout, **kwargs) as response:  # noqa: S310 -- configured control plane
+            with secure_urlopen(request, timeout=self._timeout, context=kwargs.get('context'), purpose='device control plane') as response:  # noqa: S310 -- configured control plane
                 return json.load(response)
         except (HTTPError, URLError, TimeoutError) as exc:
             raise RuntimeError(f"remediation control-plane request failed: {exc}") from exc

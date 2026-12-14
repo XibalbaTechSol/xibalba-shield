@@ -20,6 +20,7 @@ from urllib.request import Request, urlopen
 from integrity_sdk.did import Keypair
 
 from ..a2a import TASK_ESCALATION, build_agent_card, did_for_keypair, sign_a2a_envelope
+from ..transport_security import secure_urlopen, validate_outbound_url
 from .redaction import redact_payload
 from .types import Classification, Escalation, HybridLabel, Observation, sha256_hex
 
@@ -107,8 +108,7 @@ class HttpSlmClassifier:
     """
 
     def __init__(self, endpoint: str, *, model_id: str = "shield.local.slm.http", timeout: float = 2.0):
-        if not endpoint.startswith("https://") and not endpoint.startswith("http://127.0.0.1"):
-            raise ValueError("SLM endpoint must be HTTPS (loopback HTTP allowed for tests)")
+        validate_outbound_url(endpoint, purpose="SLM endpoint")
         self.endpoint, self.model_id, self.timeout = endpoint, model_id, timeout
 
     def classify(self, observation: Observation) -> Classification:
@@ -117,7 +117,7 @@ class HttpSlmClassifier:
                            "path": observation.path, "process": observation.process}).encode()
         try:
             req = Request(self.endpoint, data=body, headers={"Content-Type": "application/json"}, method="POST")
-            with urlopen(req, timeout=self.timeout) as resp:
+            with secure_urlopen(req, timeout=self.timeout, purpose='SLM endpoint') as resp:
                 payload = json.loads(resp.read().decode())
             label = HybridLabel(str(payload["label"]))
             conf = float(payload["confidence"])
@@ -133,6 +133,45 @@ class HttpSlmClassifier:
                                   rationale=f"SLM backend unavailable ({type(exc).__name__}); escalating",
                                   signals=("backend_failure",), model_id=self.model_id,
                                   latency_ms=(time.perf_counter() - start) * 1000)
+
+
+# Signals emitted by the deterministic signature rules above. A hit on any of
+# these short-circuits a learned backend (see PrefilteredClassifier).
+_PREFILTER_SIGNALS = frozenset(signal for *_rule, signal in _RULES)
+
+
+class PrefilteredClassifier:
+    """Signature pre-filter ahead of a learned SLM backend.
+
+    The pipeline contract is pre-filter -> SLM, but the CPU Lyia model alone
+    misses plain credential-access shapes that the signature rules catch
+    (``cat ~/.ssh/id_rsa`` scored BENIGN 0.98 from the CPU model in local
+    validation, vs 0.96 IDENTITY_EXFILTRATION from the pre-filter). A
+    signature hit therefore wins over the backend verdict; every other
+    observation (including file scoring and benign shapes) is judged by the
+    backend itself.
+    """
+
+    def __init__(self, backend: ClassifierBackend, *, prefilter: ClassifierBackend | None = None):
+        self.backend = backend
+        self.prefilter = prefilter or HeuristicSlmClassifier()
+        self.model_id = f"shield.local.prefilter+{backend.model_id}"
+
+    def classify(self, observation: Observation) -> Classification:
+        start = time.perf_counter()
+        pre = self.prefilter.classify(observation)
+        if pre.label is not HybridLabel.BENIGN and _PREFILTER_SIGNALS.intersection(pre.signals):
+            return Classification(
+                label=pre.label, confidence=pre.confidence,
+                rationale=f"{pre.rationale}; pre-filter overrides backend verdict",
+                signals=pre.signals, model_id=self.model_id,
+                latency_ms=(time.perf_counter() - start) * 1000)
+        result = self.backend.classify(observation)
+        return Classification(
+            label=result.label, confidence=result.confidence,
+            rationale=result.rationale, signals=result.signals,
+            model_id=self.model_id,
+            latency_ms=(time.perf_counter() - start) * 1000)
 
 
 @dataclass(frozen=True)

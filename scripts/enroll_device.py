@@ -10,6 +10,9 @@ import socket
 import tempfile
 from pathlib import Path
 from urllib.request import Request, urlopen
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from shield.transport_security import secure_urlopen, validate_outbound_url
 
 
 CANONICAL_TENANT = "did:integrity:68fed1331613937555a59398223e8e87520a87dd0305aac4fd7ecdc32a14a861"
@@ -17,6 +20,7 @@ DEFAULT_CONFIG = Path.home() / ".xibalba-shield" / "device.json"
 
 
 def enroll(*, backend_url: str, admin_token: str, tenant_id: str, device_id: str, device_role: str, output: Path) -> dict:
+    backend_url = validate_outbound_url(backend_url, purpose="enrollment backend URL")
     payload = json.dumps({
         "tenant_id": tenant_id,
         "device_id": device_id,
@@ -30,7 +34,7 @@ def enroll(*, backend_url: str, admin_token: str, tenant_id: str, device_id: str
         headers={"Accept": "application/json", "Content-Type": "application/json", "Authorization": f"Bearer {admin_token}"},
         method="POST",
     )
-    with urlopen(request, timeout=10) as response:
+    with secure_urlopen(request, timeout=10, purpose='device enrollment') as response:
         if not 200 <= getattr(response, "status", 200) < 300:
             raise RuntimeError(f"backend returned HTTP {response.status}")
         result = json.loads(response.read().decode("utf-8"))

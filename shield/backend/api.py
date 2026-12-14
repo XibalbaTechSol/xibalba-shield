@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import ipaddress
+import logging
 import json
 import mimetypes
 import os
@@ -24,6 +25,8 @@ import urllib.request
 
 import hashlib
 import hmac
+
+logger = logging.getLogger(__name__)
 import base64
 import socket
 import uuid
@@ -47,6 +50,8 @@ from ..config import ConfigError
 from .store import ShieldStore
 from .pairing_security import PairingRedemptionError
 from ..telemetry import demo_mode_enabled, labeled
+from ..transport_security import (is_production, redact_secrets_in_text, secure_urlopen,
+                                  validate_outbound_url)
 from .usage_ledger import UsageRejected
 from . import remediation
 from .supabase_persistence import (
@@ -89,7 +94,7 @@ _SESSION_TTL_SECONDS = 24 * 3600
 
 # `Secure` is omitted only for a plain-HTTP loopback dev server. The packaged Caddyfile
 # terminates TLS, where `Secure` must be set or the browser silently drops the cookie.
-_INSECURE_COOKIES = os.environ.get("SHIELD_INSECURE_COOKIES") == "1"
+_INSECURE_COOKIES = os.environ.get("SHIELD_INSECURE_COOKIES") == "1" and not is_production()
 
 
 # --- Default-deny route classification -------------------------------------
@@ -121,22 +126,13 @@ _PUBLIC_ROUTES = frozenset({
     ("GET", "/api/shield/auth/oauth/github/authorize"),
     ("GET", "/api/shield/auth/oauth/authorize"),
     ("GET", "/api/shield/auth/auth0/authorize"),
-    ("GET", "/api/shield/auth/oidc/login"),
     ("GET", "/.well-known/agent.json"),
     ("GET", "/install.sh"), ("GET", "/install.ps1"),
 })
 _SELF_AUTHENTICATING_ROUTES = frozenset({
-    ("GET", "/api/shield/auth/oidc/callback"),
-    ("POST", "/api/shield/auth/oidc/login"),
-    ("POST", "/api/shield/auth/oidc/callback"),
-    ("POST", "/api/shield/auth/auth0/session"),
-    ("POST", "/api/shield/auth/supabase/session"),
-    ("POST", "/api/shield/auth/signup"),
-    ("POST", "/api/shield/auth/login"),
-    ("POST", "/api/shield/auth/password-reset/request"),
-    ("POST", "/api/shield/auth/password-reset/confirm"),
     # Logout only revokes the presented token and clears the cookie; it must
     # keep working with an expired/revoked cookie and discloses nothing.
+    ("GET", "/api/shield/auth/auth0/callback"),
     ("POST", "/api/shield/auth/logout"),
     # A device with no credential yet opens a *pending* pairing request
     # (sending only the hash of its redemption secret); approval is
@@ -191,6 +187,34 @@ def route_auth_class(method: str, path: str) -> str:
         # never fall through to static serving.
         return "public"
     return "operator"
+
+
+def _account_and_session_from_claims(store, claims: dict, *, tenant_id: str | None):
+    """Map verified Auth0 claims to a Shield account + session token."""
+    email = str(claims.get("email") or "").strip().lower()
+    sub = str(claims.get("sub") or "").strip()
+    if not email and sub:
+        email = f"{sub.replace('|', '.')}@auth0.local"
+    if not email or not sub:
+        raise ValueError("Authentication token missing email or subject")
+    user_meta = claims.get("user_metadata") or {}
+    display_name = str(
+        claims.get("name")
+        or claims.get("nickname")
+        or user_meta.get("full_name")
+        or user_meta.get("name")
+        or user_meta.get("user_name")
+        or email.split("@")[0]
+    ).strip()
+    sub_low = sub.lower()
+    provider = "google" if sub_low.startswith("google") else "github" if sub_low.startswith("github") else "auth0"
+    return store.authenticate_or_create_oauth_account(
+        email=email,
+        provider=provider,
+        provider_user_id=sub,
+        display_name=display_name,
+        tenant_id=tenant_id,
+    )
 
 
 def _session_cookie(token: str, *, max_age: int) -> str:
@@ -493,9 +517,10 @@ def _read_cortex_agent_memories(*, agent_id: str, device_id: str | None = None, 
     endpoint = str(os.environ.get("XIBALBA_CORTEX_URL", "")).strip().rstrip("/")
     if not endpoint:
         raise RuntimeError("Cortex memory endpoint is not configured")
-    parsed = urlparse(endpoint)
-    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
-        raise RuntimeError("Cortex memory endpoint must be an HTTP(S) URL")
+    try:
+        validate_outbound_url(endpoint, purpose="Cortex memory endpoint")
+    except ValueError as exc:
+        raise RuntimeError(str(exc)) from exc
     query = urlencode({"limit": max(1, min(int(limit), 200)), **({"device_id": device_id} if device_id else {})})
     url = f"{endpoint}/api/agent/{quote(agent_id, safe='')}/memories?{query}"
     headers = {"Accept": "application/json", "User-Agent": "xibalba-shield-control-plane/1"}
@@ -504,7 +529,7 @@ def _read_cortex_agent_memories(*, agent_id: str, device_id: str | None = None, 
         headers["Authorization"] = f"Bearer {token}"
     request = urllib.request.Request(url, headers=headers, method="GET")
     try:
-        with urllib.request.urlopen(request, timeout=5) as response:
+        with secure_urlopen(request, timeout=5, purpose='backend outbound') as response:
             payload = json.loads(response.read().decode("utf-8"))
             if not isinstance(payload, dict):
                 raise RuntimeError("Cortex returned a non-object response")
@@ -535,8 +560,9 @@ def _integration_probe(config: dict[str, Any], *, tenant_id: str, integration_id
     """Send a bounded, non-redirecting delivery probe to a configured integration."""
     endpoint = str(config.get("endpoint_url") or config.get("endpoint") or config.get("url") or config.get("webhook_url") or config.get("hec_url") or "").strip()
     parsed = urlparse(endpoint)
-    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
-        raise ValueError("integration does not have a valid HTTP(S) endpoint")
+    if parsed.scheme != "https" or not parsed.hostname:
+        raise ValueError("integration endpoint must be a public HTTPS URL")
+    validate_outbound_url(endpoint, purpose="integration endpoint")
     try:
         addresses = socket.getaddrinfo(parsed.hostname, parsed.port or (443 if parsed.scheme == "https" else 80), type=socket.SOCK_STREAM)
     except OSError as exc:
@@ -549,10 +575,10 @@ def _integration_probe(config: dict[str, Any], *, tenant_id: str, integration_id
     headers = {"Content-Type": "application/json", "Accept": "application/json", "User-Agent": "xibalba-shield-control-plane/1"}
     configured_headers = config.get("headers")
     if isinstance(configured_headers, dict):
-        headers.update({str(k): str(v) for k, v in configured_headers.items() if str(k).lower() not in {"host", "content-length"}})
+        headers.update({str(k): str(v) for k, v in configured_headers.items() if str(k).lower() not in {"host", "content-length", "cookie", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto"}})
     request = urllib.request.Request(endpoint, data=payload, headers=headers, method="POST")
     try:
-        with urllib.request.urlopen(request, timeout=5) as response:
+        with secure_urlopen(request, timeout=5, purpose='backend outbound') as response:
             status = int(response.status)
     except urllib.error.HTTPError as exc:
         status = int(exc.code)
@@ -1096,22 +1122,13 @@ def _handle_agent0_talk(
 
 
 
-from .auth0_auth import (
-    Auth0Error,
-    Auth0Verifier,
-    DEFAULT_AUTH0_DOMAIN,
-    DEFAULT_AUTH0_CLIENT_ID,
-)
-from .oidc import (
-    OIDCClient,
+from xibalba_auth0 import Auth0Error, Auth0Verifier
+
+from .oauth_state import (
     OAuthError,
     generate_pkce,
     sign_oauth_state,
     verify_oauth_state,
-)
-from .supabase_auth import (
-    SupabaseAuthError,
-    SupabaseAuthVerifier,
 )
 
 
@@ -1121,30 +1138,6 @@ def init_auth0_verifier() -> Auth0Verifier:
 
 auth0_verifier = init_auth0_verifier()
 
-
-def init_oidc_client() -> OIDCClient | None:
-    client_id = (os.environ.get("GOOGLE_CLIENT_ID") or os.environ.get("OIDC_CLIENT_ID") or "").strip()
-    client_secret = (os.environ.get("GOOGLE_CLIENT_SECRET") or os.environ.get("OIDC_CLIENT_SECRET") or "").strip()
-    discovery_url = (os.environ.get("OIDC_DISCOVERY_URL") or "https://accounts.google.com/.well-known/openid-configuration").strip()
-    redirect_uri = (os.environ.get("GOOGLE_REDIRECT_URI") or os.environ.get("OIDC_REDIRECT_URI") or "").strip()
-    if client_id and client_secret:
-        return OIDCClient(
-            discovery_url=discovery_url,
-            client_id=client_id,
-            client_secret=client_secret,
-            redirect_uri=redirect_uri,
-        )
-    return None
-
-
-oidc_client = init_oidc_client()
-
-
-def init_supabase_verifier() -> SupabaseAuthVerifier:
-    return SupabaseAuthVerifier()
-
-
-supabase_verifier = init_supabase_verifier()
 
 # Shield's Rego policy packs (shield/policies/rego/<id>.rego) and their display names.
 SHIELD_POLICY_PACKS = (
@@ -1157,7 +1150,7 @@ SHIELD_POLICY_PACKS = (
 def _opa_get(opa_url: str, path: str, timeout: float) -> tuple[int, Any]:
     """GET one OPA endpoint; returns (status, parsed JSON or None). Never raises."""
     try:
-        with urllib.request.urlopen(f"{opa_url}{path}", timeout=timeout) as response:
+        with secure_urlopen(f"{opa_url}{path}", timeout=timeout, purpose='backend outbound') as response:
             body = response.read()
             return response.status, (json.loads(body) if body else None)
     except urllib.error.HTTPError as exc:
@@ -1176,7 +1169,7 @@ def _opa_put(opa_url: str, path: str, content: str, timeout: float) -> tuple[int
             headers={"Content-Type": "text/plain"},
             method="PUT",
         )
-        with urllib.request.urlopen(req, timeout=timeout) as response:
+        with secure_urlopen(req, timeout=timeout, purpose='backend outbound') as response:
             body = response.read()
             try:
                 parsed = json.loads(body.decode("utf-8")) if body else {}
@@ -1352,7 +1345,7 @@ def _opa_evaluate(body: dict[str, Any], *, opa_url: str | None = None, timeout: 
             headers={"Content-Type": "application/json", "Accept": "application/json"},
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=timeout) as response:
+        with secure_urlopen(req, timeout=timeout, purpose='backend outbound') as response:
             status_code = int(response.status)
             doc = json.loads(response.read().decode("utf-8") or "{}")
             result = doc.get("result") if isinstance(doc, dict) else None
@@ -1424,41 +1417,43 @@ def make_handler(
     store: ShieldStore,
     admin_token: str,
     public_base_url: str = "",
-    allowed_origin: str = "*",
+    allowed_origin: str = "",
     dev_disable_admin_auth: bool = False,
     device_assertion_audience: str = "",
-    oidc_client: OIDCClient | None = None,
     auth_secret: str = "",
     ui_dir: Path | None = None,
-    supabase_verifier: SupabaseAuthVerifier | None = None,
     a2a_keypair: Any = None,
     a2a_replay_store: Any = None,
     a2a_gateway: Any = None,
     auth0_verifier: Auth0Verifier | None = None,
 ):
+    if allowed_origin and allowed_origin != "*":
+        validate_outbound_url(allowed_origin, purpose="CORS allowed origin")
+        allowed_origin = allowed_origin.rstrip("/")
+    if public_base_url:
+        validate_outbound_url(public_base_url, purpose="public base URL")
+        public_base_url = public_base_url.rstrip("/")
     # Resolved once: the containment check below compares against this, and resolving per
     # request would let a symlink swapped in mid-flight change what counts as inside.
     static_root = ui_dir.resolve() if ui_dir is not None else None
-    active_oidc_client = oidc_client if oidc_client is not None else globals().get("oidc_client")
+    # Auth0 is the only identity broker (shared xibalba_auth0 package).
     active_auth0_verifier = (
-        auth0_verifier
-        if auth0_verifier is not None
-        else (globals().get("auth0_verifier") or Auth0Verifier())
-        if (supabase_verifier is None or auth0_verifier is not None)
-        else None
-    )
-    active_supabase_verifier = (
-        supabase_verifier
-        if supabase_verifier is not None
-        else (globals().get("supabase_verifier") or SupabaseAuthVerifier())
+        auth0_verifier if auth0_verifier is not None else (globals().get("auth0_verifier") or Auth0Verifier())
     )
     state_signing_secret = (
         auth_secret
         or os.environ.get("SESSION_SECRET")
         or os.environ.get("SHIELD_AUTH_SECRET")
         or admin_token
-        or "xibalba-shield-oauth-secret"
+        or ""
     )
+    if not state_signing_secret:
+        # Per-process fallback: OAuth state only lives ~10 minutes, so a
+        # boot-time random secret is safe for single-process serving and
+        # strictly better than a known hard-coded string. Multi-instance
+        # deployments must set SESSION_SECRET/SHIELD_AUTH_SECRET.
+        state_signing_secret = secrets.token_hex(32)
+        logger.warning("SESSION_SECRET/SHIELD_AUTH_SECRET unset; using per-process OAuth state secret")
 
     # Per-process replay guard for device assertions. A multi-process deployment needs a shared
     # store; until then the short assertion TTL plus audience binding is what bounds replay.
@@ -1534,11 +1529,9 @@ def make_handler(
         # client without leaving a stuck connection able to starve the pool for good.
         timeout = 30
 
-        def _oidc_redirect_uri(self) -> str:
-            if active_oidc_client and active_oidc_client.redirect_uri:
-                return active_oidc_client.redirect_uri
+        def _auth0_callback_uri(self) -> str:
             base = public_base_url or self._request_base_url()
-            return f"{base.rstrip('/')}/api/shield/auth/oidc/callback"
+            return f"{base.rstrip('/')}/api/shield/auth/auth0/callback"
 
         def do_HEAD(self) -> None:  # noqa: N802
             self.do_GET()
@@ -1548,9 +1541,13 @@ def make_handler(
             # dashboard's Guided System Test wizard) never even reaches a real endpoint; the
             # preflight itself gets blocked first.
             self.send_response(HTTPStatus.NO_CONTENT)
-            self.send_header("Access-Control-Allow-Origin", allowed_origin)
-            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+            if allowed_origin:
+                self.send_header("Access-Control-Allow-Origin", allowed_origin)
+                self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+                self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+                if allowed_origin != "*":
+                    self.send_header("Access-Control-Allow-Credentials", "true")
+                self.send_header("Vary", "Origin")
             self.end_headers()
 
         def do_GET(self) -> None:
@@ -1655,21 +1652,44 @@ def make_handler(
                 "/api/shield/auth/oauth/authorize",
                 "/api/shield/auth/auth0/authorize",
             ):
-                provider = "github" if "/github/" in parsed.path else query.get("provider", ["google"])[0]
-                default_redirect = f"{public_base_url or self._request_base_url().rstrip('/')}/"
-                redirect_to = query.get("redirect_to", [""])[0] or default_redirect
+                if "/github/" in parsed.path:
+                    provider = "github"
+                elif "/google/" in parsed.path:
+                    provider = "google"
+                else:
+                    provider = query.get("provider", ["auth0"])[0]
+                tenant_id = query.get("tenant_id", [""])[0]
+                callback_uri = self._auth0_callback_uri()
+                # Post-login target rides in the signed state; only same-origin
+                # or relative targets are honored.
+                raw_next = query.get("redirect_to", [""])[0] or "/"
+                parsed_next = urllib.parse.urlparse(raw_next)
+                base_next = urllib.parse.urlparse(public_base_url or self._request_base_url())
+                if parsed_next.netloc and parsed_next.netloc != base_next.netloc:
+                    next_url = "/"
+                elif parsed_next.path:
+                    next_url = parsed_next.path + (f"?{parsed_next.query}" if parsed_next.query else "")
+                else:
+                    next_url = "/"
+                code_verifier, code_challenge = generate_pkce()
                 nonce = secrets.token_hex(16)
+                state = sign_oauth_state(
+                    state_signing_secret,
+                    provider="auth0",
+                    code_verifier=code_verifier,
+                    redirect_uri=callback_uri,
+                    tenant_id=tenant_id,
+                    nonce=nonce,
+                    next_url=next_url,
+                )
                 try:
-                    if active_auth0_verifier and query.get("provider", [""])[0] != "supabase":
-                        auth_url = active_auth0_verifier.get_authorization_url(provider, redirect_to, nonce=nonce)
-                    else:
-                        auth_url = active_supabase_verifier.get_authorization_url(provider, redirect_to)
-                except Exception:
-                    try:
-                        auth_url = active_supabase_verifier.get_authorization_url(provider, redirect_to)
-                    except Exception as exc:
-                        self._send_error(HTTPStatus.INTERNAL_SERVER_ERROR, str(exc))
-                        return
+                    auth_url = active_auth0_verifier.get_authorization_url(
+                        provider, redirect_to=callback_uri, nonce=nonce, state=state,
+                        code_challenge=code_challenge,
+                    )
+                except Exception as exc:
+                    self._send_error(HTTPStatus.INTERNAL_SERVER_ERROR, str(exc))
+                    return
                 accept = self.headers.get("Accept", "")
                 if query.get("redirect", ["1"])[0] in {"1", "true"} or ("text/html" in accept and "application/json" not in accept):
                     self.send_response(HTTPStatus.SEE_OTHER)
@@ -1677,56 +1697,10 @@ def make_handler(
                     self.send_header("Cache-Control", "no-store")
                     self.end_headers()
                     return
-                self._send_json({"authorization_url": auth_url, "provider": provider})
+                self._send_json({"authorization_url": auth_url, "provider": provider, "state": state})
                 return
 
-            if parsed.path == "/api/shield/auth/oidc/login":
-                tenant_id = query.get("tenant_id", [""])[0]
-                if not active_oidc_client:
-                    default_redirect = f"{public_base_url or self._request_base_url().rstrip('/')}/"
-                    redirect_to = query.get("redirect_to", [""])[0] or default_redirect
-                    nonce = secrets.token_hex(16)
-                    try:
-                        auth_url = active_auth0_verifier.get_authorization_url("google", redirect_to, nonce=nonce)
-                    except Exception:
-                        auth_url = active_supabase_verifier.get_authorization_url("google", redirect_to)
-                    accept = self.headers.get("Accept", "")
-                    if query.get("redirect", ["1"])[0] in {"1", "true"} or ("text/html" in accept and "application/json" not in accept):
-                        self.send_response(HTTPStatus.SEE_OTHER)
-                        self.send_header("Location", auth_url)
-                        self.send_header("Cache-Control", "no-store")
-                        self.end_headers()
-                        return
-                    self._send_json({"redirect_url": auth_url, "state": "auth0"})
-                    return
-                redirect_uri = self._oidc_redirect_uri()
-                code_verifier, code_challenge = generate_pkce()
-                state = sign_oauth_state(
-                    state_signing_secret,
-                    provider="google",
-                    code_verifier=code_verifier,
-                    redirect_uri=redirect_uri,
-                    tenant_id=tenant_id,
-                )
-                url = active_oidc_client.get_authorization_url(
-                    state=state,
-                    code_challenge=code_challenge,
-                    redirect_uri=redirect_uri,
-                )
-                accept = self.headers.get("Accept", "")
-                if query.get("redirect", [""])[0] in {"1", "true"} or ("text/html" in accept and "application/json" not in accept):
-                    self.send_response(HTTPStatus.FOUND)
-                    self.send_header("Location", url)
-                    self.send_header("Cache-Control", "no-store")
-                    self.end_headers()
-                    return
-                self._send_json({"redirect_url": url, "state": state})
-                return
-
-            if parsed.path == "/api/shield/auth/oidc/callback":
-                if not active_oidc_client:
-                    self._send_error(HTTPStatus.NOT_IMPLEMENTED, "OIDC / Google OAuth is not configured on this server")
-                    return
+            if parsed.path == "/api/shield/auth/auth0/callback":
                 err = query.get("error", [""])[0]
                 if err:
                     err_desc = query.get("error_description", [""])[0] or err
@@ -1738,55 +1712,38 @@ def make_handler(
                     self._send_error(HTTPStatus.BAD_REQUEST, "code and state query parameters are required")
                     return
                 try:
-                    state_payload = verify_oauth_state(state_signing_secret, state, expected_provider="google")
+                    state_payload = verify_oauth_state(state_signing_secret, state, expected_provider="auth0")
                 except OAuthError as exc:
                     self._send_error(HTTPStatus.BAD_REQUEST, f"Invalid OAuth state: {exc}")
                     return
-
-                code_verifier = state_payload.get("v")
-                tenant_id = state_payload.get("ten")
-                redirect_uri = state_payload.get("r") or self._oidc_redirect_uri()
-
                 try:
-                    tokens = active_oidc_client.exchange_code(
-                        code=code,
-                        code_verifier=code_verifier,
-                        redirect_uri=redirect_uri,
+                    claims = active_auth0_verifier.exchange_code(
+                        code,
+                        redirect_uri=state_payload.get("r") or self._auth0_callback_uri(),
+                        code_verifier=str(state_payload.get("v") or ""),
+                        expected_nonce=str(state_payload.get("nonce") or ""),
                     )
-                    user_info = active_oidc_client.get_user_info(tokens)
-                    account, token = store.authenticate_or_create_oauth_account(
-                        email=user_info.email,
-                        provider=user_info.provider,
-                        provider_user_id=user_info.provider_user_id,
-                        display_name=user_info.display_name,
-                        tenant_id=tenant_id or None,
+                    account, token = _account_and_session_from_claims(
+                        store, claims, tenant_id=str(state_payload.get("ten") or "") or None
                     )
-                except (OAuthError, ValueError) as exc:
+                except (Auth0Error, OAuthError, ValueError) as exc:
                     self._send_error(HTTPStatus.BAD_REQUEST, f"OAuth authentication failed: {exc}")
                     return
-
                 cookie = _session_cookie(token, max_age=_SESSION_TTL_SECONDS)
                 accept = self.headers.get("Accept", "")
                 if "application/json" in accept and "text/html" not in accept:
                     self._send_json(
-                        {"ok": True, "account": account, "tenant_id": account["tenant_id"]},
+                        {"ok": True, "account": account, "tenant_id": account["tenant_id"],
+                         "tenants": store.list_account_tenants(account_id=account["id"]),
+                         "session_expires_at": store.session_for_token(token)["expires_at"]},
                         extra_headers=(("Set-Cookie", cookie),),
                     )
                     return
-
-                html = b"""<!doctype html>
-<html>
-<head><meta http-equiv="refresh" content="0;url=/"><title>Redirecting to Shield...</title></head>
-<body><script>window.location.href = '/';</script><p>Redirecting to Shield console...</p></body>
-</html>"""
                 self.send_response(HTTPStatus.SEE_OTHER)
-                self.send_header("Location", "/")
+                self.send_header("Location", str(state_payload.get("next") or "/"))
                 self.send_header("Set-Cookie", cookie)
-                self.send_header("Content-Type", "text/html; charset=utf-8")
-                self.send_header("Content-Length", str(len(html)))
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
-                self.wfile.write(html)
                 return
 
             if parsed.path == "/.well-known/agent.json":
@@ -2217,7 +2174,7 @@ def make_handler(
                     ).rstrip("/")
                     try:
                         req = urllib.request.Request(f"{oracle_base}/v1/agents", headers={"Accept": "application/json"})
-                        with urllib.request.urlopen(req, timeout=1.5) as resp:
+                        with secure_urlopen(req, timeout=1.5, purpose='backend outbound') as resp:
                             if resp.status == 200:
                                 payload = json.loads(resp.read().decode("utf-8"))
                                 oracle_agents = payload if isinstance(payload, list) else payload.get("agents", []) if isinstance(payload, dict) else []
@@ -2793,27 +2750,6 @@ def make_handler(
                 self._send_json({"ok": True})
                 return
 
-            if parsed.path == "/api/shield/auth/password":
-                tenant_id = str(body.get("tenant_id") or "")
-                if not self._require_admin(tenant_id=tenant_id):
-                    return
-                email = str(body.get("email") or "").strip().lower()
-                try:
-                    changed = store.change_account_password(
-                        tenant_id=tenant_id,
-                        email=email,
-                        current_password=str(body.get("current_password") or ""),
-                        new_password=str(body.get("new_password") or ""),
-                    )
-                except ValueError as exc:
-                    self._send_error(HTTPStatus.BAD_REQUEST, str(exc))
-                    return
-                if not changed:
-                    self._send_error(HTTPStatus.UNAUTHORIZED, "current password is incorrect")
-                    return
-                self._send_json({"ok": True})
-                return
-
             if parsed.path == "/api/shield/auth/switch-tenant":
                 current_tenant = str(body.get("current_tenant_id") or "")
                 target_tenant = str(body.get("target_tenant_id") or "")
@@ -2837,28 +2773,6 @@ def make_handler(
                     return
                 approved = store.approve_account(tenant_id=tenant_id, email=str(body.get("email") or ""), verified=bool(body.get("verified", True)))
                 self._send_json({"ok": approved}, status=HTTPStatus.OK if approved else HTTPStatus.NOT_FOUND)
-                return
-
-            if parsed.path == "/api/shield/auth/password-reset/request":
-                email = str(body.get("email") or "")
-                if not auth_allowed(f"password-reset:{email.strip().lower()}:{self.client_address[0]}"):
-                    self._send_error(HTTPStatus.TOO_MANY_REQUESTS, "too many password reset attempts; try again later")
-                    return
-                try:
-                    store.request_password_reset(email=email)
-                except RuntimeError:
-                    self._send_error(HTTPStatus.SERVICE_UNAVAILABLE, "password reset delivery is unavailable")
-                    return
-                self._send_json({"ok": True, "delivery": "email"})
-                return
-
-            if parsed.path == "/api/shield/auth/password-reset/confirm":
-                try:
-                    changed = store.reset_password(reset_token=str(body.get("reset_token") or ""), new_password=str(body.get("new_password") or ""))
-                except ValueError as exc:
-                    self._send_error(HTTPStatus.BAD_REQUEST, str(exc))
-                    return
-                self._send_json({"ok": changed} if changed else {"error": "reset token is invalid or expired"}, status=HTTPStatus.OK if changed else HTTPStatus.BAD_REQUEST)
                 return
 
             if parsed.path == "/api/shield/exporter-remediation/complete":
@@ -2940,165 +2854,6 @@ def make_handler(
 
                 updated = store.remediation.get(plan_id, tenant_id=tenant_id)
                 self._send_json({"status": "ok", "plan": updated})
-                return
-
-            if parsed.path == "/api/shield/auth/oidc/login":
-                if not active_oidc_client:
-                    redirect_uri = str(body.get("redirect_uri") or "") or f"{public_base_url or self._request_base_url().rstrip('/')}/"
-                    url = active_supabase_verifier.get_authorization_url("google", redirect_uri)
-                    self._send_json({"redirect_url": url, "state": "supabase"})
-                    return
-                tenant_id = str(body.get("tenant_id") or "")
-                redirect_uri = str(body.get("redirect_uri") or "") or self._oidc_redirect_uri()
-                code_verifier, code_challenge = generate_pkce()
-                state = sign_oauth_state(
-                    state_signing_secret,
-                    provider="google",
-                    code_verifier=code_verifier,
-                    redirect_uri=redirect_uri,
-                    tenant_id=tenant_id,
-                )
-                url = active_oidc_client.get_authorization_url(
-                    state=state,
-                    code_challenge=code_challenge,
-                    redirect_uri=redirect_uri,
-                )
-                self._send_json({"redirect_url": url, "state": state})
-                return
-
-            if parsed.path == "/api/shield/auth/oidc/callback":
-                if not active_oidc_client:
-                    self._send_error(HTTPStatus.NOT_IMPLEMENTED, "OIDC / Google OAuth is not configured on this server")
-                    return
-                code = str(body.get("code") or "")
-                state = str(body.get("state") or "")
-                if not code or not state:
-                    self._send_error(HTTPStatus.BAD_REQUEST, "code and state are required")
-                    return
-                try:
-                    state_payload = verify_oauth_state(state_signing_secret, state, expected_provider="google")
-                except OAuthError as exc:
-                    self._send_error(HTTPStatus.BAD_REQUEST, f"Invalid OAuth state: {exc}")
-                    return
-
-                code_verifier = state_payload.get("v")
-                tenant_id = state_payload.get("ten")
-                redirect_uri = state_payload.get("r") or self._oidc_redirect_uri()
-
-                try:
-                    tokens = active_oidc_client.exchange_code(
-                        code=code,
-                        code_verifier=code_verifier,
-                        redirect_uri=redirect_uri,
-                    )
-                    user_info = active_oidc_client.get_user_info(tokens)
-                    account, token = store.authenticate_or_create_oauth_account(
-                        email=user_info.email,
-                        provider=user_info.provider,
-                        provider_user_id=user_info.provider_user_id,
-                        display_name=user_info.display_name,
-                        tenant_id=tenant_id or None,
-                    )
-                except (OAuthError, ValueError) as exc:
-                    self._send_error(HTTPStatus.BAD_REQUEST, f"OAuth authentication failed: {exc}")
-                    return
-
-                cookie = _session_cookie(token, max_age=_SESSION_TTL_SECONDS)
-                self._send_json(
-                    {"ok": True, "account": account, "tenant_id": account["tenant_id"], "tenants": store.list_account_tenants(account_id=account["id"]), "session_expires_at": store.session_for_token(token)["expires_at"]},
-                    extra_headers=(("Set-Cookie", cookie),),
-                )
-                return
-
-            if parsed.path in ("/api/shield/auth/auth0/session", "/api/shield/auth/supabase/session"):
-                presented_token = str(body.get("id_token") or body.get("access_token") or "").strip()
-                if not presented_token:
-                    self._send_error(HTTPStatus.BAD_REQUEST, "access_token or id_token is required")
-                    return
-                claims = None
-                # First try Auth0 JWKS verification
-                try:
-                    claims = active_auth0_verifier.verify_token(presented_token)
-                except Exception:
-                    # Fall back to Supabase verifier
-                    try:
-                        claims = active_supabase_verifier.verify_token(presented_token)
-                    except Exception as exc:
-                        self._send_error(HTTPStatus.UNAUTHORIZED, f"Invalid authentication token: {exc}")
-                        return
-
-                email = str(claims.get("email") or "").strip().lower()
-                sub = str(claims.get("sub") or "").strip()
-                if not email and sub:
-                    email = f"{sub.replace('|', '.')}@auth0.local"
-                if not email or not sub:
-                    self._send_error(HTTPStatus.BAD_REQUEST, "Authentication token missing email or subject")
-                    return
-
-                user_meta = claims.get("user_metadata") or {}
-                app_meta = claims.get("app_metadata") or {}
-                display_name = str(
-                    claims.get("name")
-                    or claims.get("nickname")
-                    or user_meta.get("full_name")
-                    or user_meta.get("name")
-                    or user_meta.get("user_name")
-                    or email.split("@")[0]
-                ).strip()
-                provider = str(claims.get("provider") or app_meta.get("provider") or ("google" if "google" in sub.lower() else "auth0")).strip()
-                tenant_id = str(body.get("tenant_id") or "") or None
-
-                try:
-                    account, token = store.authenticate_or_create_oauth_account(
-                        email=email,
-                        provider=provider,
-                        provider_user_id=sub,
-                        display_name=display_name,
-                        tenant_id=tenant_id,
-                    )
-                except ValueError as exc:
-                    self._send_error(HTTPStatus.BAD_REQUEST, f"OAuth authentication failed: {exc}")
-                    return
-
-                cookie = _session_cookie(token, max_age=_SESSION_TTL_SECONDS)
-                session_info = store.session_for_token(token)
-                self._send_json(
-                    {
-                        "ok": True,
-                        "account": account,
-                        "tenant_id": account["tenant_id"],
-                        "tenants": store.list_account_tenants(account_id=account["id"]),
-                        "session_expires_at": session_info["expires_at"] if session_info else None,
-                    },
-                    extra_headers=(("Set-Cookie", cookie),),
-                )
-                return
-
-            if parsed.path in ("/api/shield/auth/signup", "/api/shield/auth/login"):
-                try:
-                    email = str(body.get("email") or "")
-                    if not auth_allowed(f"{parsed.path}:{email.strip().lower()}:{self.client_address[0]}"):
-                        self._send_error(HTTPStatus.TOO_MANY_REQUESTS, "too many authentication attempts; try again later")
-                        return
-                    password = str(body.get("password") or "")
-                    if parsed.path.endswith("signup"):
-                        tenant_id = str(body.get("tenant_id") or "")
-                        account = store.create_account(tenant_id=tenant_id, email=email, password=password, display_name=str(body.get("display_name") or ""))
-                        store.record_auth_event(event_type="account_created", email=email, tenant_id=tenant_id)
-                        token = store.issue_account_session(account_id=account["id"], tenant_id=tenant_id)
-                    else:
-                        result = store.authenticate_account(email=email, password=password)
-                        if result is None:
-                            raise ValueError("invalid email or password")
-                        account, token = result
-                        tenant_id = account["tenant_id"]
-                    self._send_json(
-                        {"account": account, "tenant_id": tenant_id, "tenants": store.list_account_tenants(account_id=account["id"]), "session_expires_at": store.session_for_token(token)["expires_at"]},
-                        status=HTTPStatus.CREATED if parsed.path.endswith("signup") else HTTPStatus.OK,
-                        extra_headers=(("Set-Cookie", _session_cookie(token, max_age=_SESSION_TTL_SECONDS)),),
-                    )
-                except ValueError as exc:
-                    self._send_error(HTTPStatus.BAD_REQUEST, str(exc))
                 return
 
             if parsed.path == "/api/shield/device/pair/request":
@@ -3382,7 +3137,7 @@ def make_handler(
                 oracle_url = str(body.get("oracle_url") or os.environ.get("INTEGRITY_ORACLE_URL") or os.environ.get("XIBALBA_ORACLE_URL") or os.environ.get("ORACLE_URL") or "https://integrity-oracle-arx5e7ap3q-uc.a.run.app").rstrip("/")
                 try:
                     request = urllib.request.Request(f"{oracle_url}/v1/agent/{agent_id}", headers={"Accept": "application/json"})
-                    with urllib.request.urlopen(request, timeout=4) as response:
+                    with secure_urlopen(request, timeout=4, purpose='backend outbound') as response:
                         payload = json.loads(response.read().decode("utf-8"))
                     if payload.get("oracle_registered") is True:
                         registration_status = "registered"
@@ -4077,7 +3832,7 @@ def make_handler(
             self._send_error(HTTPStatus.NOT_FOUND, "not found")
 
         def log_message(self, format: str, *args: Any) -> None:
-            sys.stderr.write("shield-backend: " + format % args + "\n")
+            sys.stderr.write("shield-backend: " + redact_secrets_in_text(format % args) + "\n")
 
         def _read_json(self) -> dict[str, Any]:
             length = int(self.headers.get("Content-Length", "0"))
@@ -4244,18 +3999,33 @@ def make_handler(
             return tenant_id
 
         def _request_base_url(self) -> str:
-            scheme = self.headers.get("X-Forwarded-Proto", "http")
-            host = self.headers.get("Host", f"127.0.0.1:{self.server.server_port}")
+            # X-Forwarded-* is attacker-controlled unless a trusted proxy
+            # overwrites it; honoring it unconditionally lets a caller
+            # poison OAuth redirect URIs and device-assertion audiences.
+            if os.environ.get("SHIELD_TRUST_PROXY") == "1":
+                scheme = self.headers.get("X-Forwarded-Proto", "https").split(",")[0].strip().lower()
+                if scheme not in {"http", "https"}:
+                    scheme = "https"
+                host = self.headers.get("X-Forwarded-Host", "").split(",")[0].strip() or self.headers.get("Host", "")
+            else:
+                scheme = "https" if getattr(self.server, "tls_enabled", False) else "http"
+                host = self.headers.get("Host", "")
+            if not host or any(c in host for c in " /\\@"):
+                host = f"127.0.0.1:{self.server.server_port}"
             return f"{scheme}://{host}"
 
         def _send_json(self, payload: dict[str, Any], *, status: HTTPStatus = HTTPStatus.OK, extra_headers: tuple[tuple[str, str], ...] = ()) -> None:
             raw = json.dumps(payload, sort_keys=True).encode("utf-8")
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", str(len(raw)))
-            self.send_header("Access-Control-Allow-Origin", allowed_origin)
-            if allowed_origin != "*":
-                self.send_header("Access-Control-Allow-Credentials", "true")
+            if allowed_origin:
+                self.send_header("Access-Control-Allow-Origin", allowed_origin)
+                if allowed_origin != "*":
+                    self.send_header("Access-Control-Allow-Credentials", "true")
+                self.send_header("Vary", "Origin")
             for name, value in extra_headers:
                 self.send_header(name, value)
             self.end_headers()
@@ -4351,7 +4121,7 @@ def make_handler(
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(raw)))
-            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("X-Content-Type-Options", "nosniff")
             self.end_headers()
             if self.command != "HEAD":
                 self.wfile.write(raw)
@@ -4582,7 +4352,7 @@ def _verify_detection_quality_receipt(sample: dict[str, Any], *, bcc_middleware_
         headers={"Content-Type": "application/json", "Accept": "application/json"},
     )
     try:
-        with urllib.request.urlopen(request, timeout=5) as response:
+        with secure_urlopen(request, timeout=5, purpose='backend outbound') as response:
             result = json.loads(response.read().decode("utf-8"))
     except (OSError, urllib.error.HTTPError, json.JSONDecodeError):
         return False
@@ -4599,7 +4369,7 @@ def _verify_oracle_audit_readback(sample: dict[str, Any], *, oracle_url: str | N
         headers={"Accept": "application/json"},
     )
     try:
-        with urllib.request.urlopen(request, timeout=5) as response:
+        with secure_urlopen(request, timeout=5, purpose='backend outbound') as response:
             rows = json.loads(response.read().decode("utf-8"))
     except (OSError, urllib.error.HTTPError, json.JSONDecodeError):
         return False
@@ -4720,16 +4490,14 @@ def run_server(
     db_path: Path,
     admin_token: str,
     public_base_url: str = "",
-    allowed_origin: str = "*",
+    allowed_origin: str = "",
     tls_cert: Path | None = None,
     tls_key: Path | None = None,
     tls_client_ca: Path | None = None,
     tls_port: int | None = None,
     dev_disable_admin_auth: bool = False,
-    oidc_client: OIDCClient | None = None,
     auth_secret: str = "",
     ui_dir: Path | None = None,
-    supabase_verifier: SupabaseAuthVerifier | None = None,
     auth0_verifier: Auth0Verifier | None = None,
 ) -> ThreadingHTTPServer:
     if bool(tls_cert) != bool(tls_key):
@@ -4762,10 +4530,8 @@ def run_server(
         public_base_url=public_base_url,
         allowed_origin=allowed_origin,
         dev_disable_admin_auth=dev_disable_admin_auth,
-        oidc_client=oidc_client,
         auth_secret=auth_secret,
         ui_dir=resolved_ui_dir,
-        supabase_verifier=supabase_verifier,
         auth0_verifier=auth0_verifier,
     )
     server = _BoundedThreadingHTTPServer((host, port), handler)
@@ -4835,7 +4601,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--admin-token-file", type=Path, default=Path(os.getenv("SHIELD_BACKEND_TOKEN_FILE", str(Path.home() / ".xibalba-shield" / "backend-admin.token"))))
     parser.add_argument("--dev-disable-auth", action="store_true", default=os.getenv("SHIELD_DEV_DISABLE_AUTH", "").strip().lower() in {"1", "true", "yes", "on"}, help="disable admin bearer auth for loopback-only development")
     parser.add_argument("--public-base-url", default=os.getenv("SHIELD_PUBLIC_BASE_URL", ""))
-    parser.add_argument("--allowed-origin", default=os.getenv("SHIELD_BACKEND_ALLOWED_ORIGIN", "*"), help="CORS origin for browser callers (e.g. the dashboard)")
+    parser.add_argument("--allowed-origin", default=os.getenv("SHIELD_BACKEND_ALLOWED_ORIGIN", ""), help="exact CORS origin for browser callers (default: same-origin only; never use * with credentials)")
     parser.add_argument("--tls-cert", type=Path, default=os.getenv("SHIELD_BACKEND_TLS_CERT") or None, help="PEM server certificate; must be paired with --tls-key")
     parser.add_argument("--tls-key", type=Path, default=os.getenv("SHIELD_BACKEND_TLS_KEY") or None, help="PEM private key; must be paired with --tls-cert")
     parser.add_argument("--tls-client-ca", type=Path, default=os.getenv("SHIELD_BACKEND_TLS_CLIENT_CA") or None, help="CA bundle for required mutual TLS client certificates")

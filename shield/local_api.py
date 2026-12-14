@@ -48,6 +48,7 @@ from .canonical import canonical_bytes
 from .inventory import _posture as read_host_posture
 from .sensors.network import ProcNetTcpSensor, SUSPICIOUS_OUTBOUND_PORTS
 from .telemetry import demo_mode_enabled
+from .transport_security import is_loopback_host, is_loopback_origin, secure_urlopen
 
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 VALID_EGRESS_PROFILES = frozenset({"llm_apis_only", "air_gapped", "standard"})
@@ -168,7 +169,7 @@ def fetch_gcloud_oracle_agents(*, timeout_seconds: float = 2.0) -> list[dict[str
     url = f"{GCLOUD_ORACLE_URL}/v1/agents"
     try:
         req = urllib.request.Request(url, headers={"Accept": "application/json"})
-        with urllib.request.urlopen(req, timeout=timeout_seconds) as resp:
+        with secure_urlopen(req, timeout=timeout_seconds, purpose='local cockpit outbound') as resp:
             if resp.status == 200:
                 data = json.loads(resp.read().decode("utf-8"))
                 agents = data if isinstance(data, list) else data.get("agents", [])
@@ -193,7 +194,7 @@ def fetch_super_cortex_status(*, timeout_seconds: float = 1.5) -> dict[str, Any]
     url = f"{SUPER_CORTEX_URL}/api/status"
     try:
         req = urllib.request.Request(url, headers={"Accept": "application/json"})
-        with urllib.request.urlopen(req, timeout=timeout_seconds) as resp:
+        with secure_urlopen(req, timeout=timeout_seconds, purpose='local cockpit outbound') as resp:
             if resp.status == 200:
                 return json.loads(resp.read().decode("utf-8"))
     except Exception as exc:
@@ -207,7 +208,7 @@ def fetch_super_cortex_scopes(*, timeout_seconds: float = 1.5) -> list[dict[str,
     url = f"{SUPER_CORTEX_URL}/api/scopes"
     try:
         req = urllib.request.Request(url, headers={"Accept": "application/json"})
-        with urllib.request.urlopen(req, timeout=timeout_seconds) as resp:
+        with secure_urlopen(req, timeout=timeout_seconds, purpose='local cockpit outbound') as resp:
             if resp.status == 200:
                 data = json.loads(resp.read().decode("utf-8"))
                 return data.get("scopes", [])
@@ -225,7 +226,7 @@ def resolve_gcloud_xns(handle: str, *, timeout_seconds: float = 2.0) -> dict[str
     url = f"{GCLOUD_ORACLE_URL}/v1/xns/handle/{clean}"
     try:
         req = urllib.request.Request(url, headers={"Accept": "application/json"})
-        with urllib.request.urlopen(req, timeout=timeout_seconds) as resp:
+        with secure_urlopen(req, timeout=timeout_seconds, purpose='local cockpit outbound') as resp:
             if resp.status == 200:
                 return json.loads(resp.read().decode("utf-8"))
     except Exception:
@@ -240,7 +241,7 @@ def check_gcloud_xns_available(handle: str, *, timeout_seconds: float = 2.0) -> 
     url = f"{GCLOUD_ORACLE_URL}/v1/xns/available/{clean}"
     try:
         req = urllib.request.Request(url, headers={"Accept": "application/json"})
-        with urllib.request.urlopen(req, timeout=timeout_seconds) as resp:
+        with secure_urlopen(req, timeout=timeout_seconds, purpose='local cockpit outbound') as resp:
             if resp.status == 200:
                 return json.loads(resp.read().decode("utf-8"))
     except Exception as exc:
@@ -261,7 +262,7 @@ def claim_gcloud_xns(agent_id: str, handle: str, *, timeout_seconds: float = 3.0
             headers={"Content-Type": "application/json", "Accept": "application/json"},
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=timeout_seconds) as resp:
+        with secure_urlopen(req, timeout=timeout_seconds, purpose='local cockpit outbound') as resp:
             return json.loads(resp.read().decode("utf-8"))
     except Exception as exc:
         return {"error": str(exc), "handle": clean_handle, "agent_id": agent_id}
@@ -2116,23 +2117,45 @@ def create_local_cockpit_server(
                 return False
             return True
 
+        def _host_is_loopback(self) -> bool:
+            host = (self.headers.get("Host") or "").strip()
+            hostname = host.rsplit(":", 1)[0] if host.count(":") == 1 else host
+            return is_loopback_host(hostname.strip("[]"))
+
+        def _cors_origin(self) -> str | None:
+            path = urlparse(self.path).path
+            if path in {"/local/probe", "/.well-known/agent.json"}:
+                return "*"  # unauthenticated liveness/card; no credentials accepted
+            origin = self.headers.get("Origin") or ""
+            configured = os.environ.get("SHIELD_COCKPIT_ALLOWED_ORIGIN", "").strip().rstrip("/")
+            if origin and (is_loopback_origin(origin) or (configured and origin.rstrip("/") == configured)):
+                return origin
+            return None
+
+        def _send_cors(self) -> None:
+            origin = self._cors_origin()
+            if origin:
+                self.send_header("Access-Control-Allow-Origin", origin)
+                self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+                self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+                self.send_header("Vary", "Origin")
+
         def _send_json(self, payload: dict[str, Any], *, status: HTTPStatus = HTTPStatus.OK) -> None:
             raw = json.dumps(payload, sort_keys=True).encode("utf-8")
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
+            self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Content-Length", str(len(raw)))
             self.send_header("Cache-Control", "no-store")
-            self.send_header("Access-Control-Allow-Origin", "*")
-            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+            self._send_cors()
             self.end_headers()
             self.wfile.write(raw)
 
         def do_OPTIONS(self) -> None:
+            if not self._host_is_loopback():
+                self.send_response(HTTPStatus.FORBIDDEN); self.end_headers(); return
             self.send_response(HTTPStatus.NO_CONTENT)
-            self.send_header("Access-Control-Allow-Origin", "*")
-            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+            self._send_cors()
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
 
@@ -2140,6 +2163,8 @@ def create_local_cockpit_server(
             length = int(self.headers.get("Content-Length") or 0)
             if length == 0:
                 return {}
+            if length < 0 or length > 1_000_000:
+                return None
             try:
                 data = json.loads(self.rfile.read(length).decode("utf-8"))
                 return data if isinstance(data, dict) else None
@@ -2147,6 +2172,9 @@ def create_local_cockpit_server(
                 return None
 
         def do_GET(self) -> None:
+            if not self._host_is_loopback():
+                self._send_json({"error": "forbidden host"}, status=HTTPStatus.FORBIDDEN)
+                return
             path = urlparse(self.path).path
             if path == "/":
                 if dist_root is not None:
@@ -2315,6 +2343,9 @@ def create_local_cockpit_server(
             self._send_json({"error": "not found"}, status=HTTPStatus.NOT_FOUND)
 
         def do_POST(self) -> None:
+            if not self._host_is_loopback():
+                self._send_json({"error": "forbidden host"}, status=HTTPStatus.FORBIDDEN)
+                return
             if not self._authorized():
                 return
             path = urlparse(self.path).path

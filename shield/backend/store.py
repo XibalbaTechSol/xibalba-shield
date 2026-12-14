@@ -1046,6 +1046,12 @@ class ShieldStore:
             self._conn.execute("INSERT INTO password_reset_tokens(id,account_id,token_hash,expires_at,created_at) VALUES(?,?,?,?,?)", (token_id, row["account_id"], _hash_token(raw), (now + timedelta(minutes=ttl_minutes)).isoformat(), _now()))
         from .email_delivery import send_email
         reset_url = os.environ.get("SHIELD_PASSWORD_RESET_URL", "").strip()
+        if reset_url:
+            from ..transport_security import validate_outbound_url
+            try:
+                validate_outbound_url(reset_url, purpose="password reset URL")
+            except ValueError as exc:
+                raise RuntimeError(str(exc)) from exc
         if not reset_url:
             with self._conn:
                 self._conn.execute("DELETE FROM password_reset_tokens WHERE id=?", (token_id,))

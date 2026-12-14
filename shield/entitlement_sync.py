@@ -29,6 +29,7 @@ from urllib.parse import urlencode
 
 from .entitlement import STATUS_OK, STATUS_PLAN, verify_entitlement
 from .gate_usage import _fsync_directory
+from .transport_security import secure_urlopen
 
 logger = logging.getLogger(__name__)
 
@@ -66,7 +67,7 @@ def _urllib_get(context: Any = None, timeout: float = 10.0) -> GetTransport:
     def send(url: str, headers: dict[str, str]) -> tuple[int, str]:
         request = Request(url, headers=headers, method="GET")
         try:
-            with urlopen(request, timeout=timeout, **({"context": context} if context else {})) as response:
+            with secure_urlopen(request, timeout=timeout, context=context, purpose='device control plane') as response:
                 return int(getattr(response, "status", 200)), response.read(MAX_RESPONSE_BYTES).decode("utf-8", "replace")
         except HTTPError as exc:
             return int(exc.code), exc.read(4096).decode("utf-8", "replace") if exc.fp else ""

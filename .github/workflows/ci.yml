@@ -47,6 +47,16 @@ jobs:
           ref: 7c3dcb8290983f327520ee4f7d4690c5fb40cd20
           path: integrity-core
           persist-credentials: false
+      # xibalba-auth0 (shared Auth0 implementation) likewise resolves via
+      # tool.uv.sources git pin, which pip ignores. Checkout at the same rev
+      # pinned in pyproject.toml and install it before Shield.
+      - name: Checkout xibalba-auth0 (shared Auth0 dependency)
+        uses: actions/checkout@v4
+        with:
+          repository: XibalbaTechSol/xibalba-auth0
+          ref: c48ebd2d404abd4a9f9dae065959443d0287b56a
+          path: xibalba-auth0
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -59,6 +69,7 @@ jobs:
       - name: Install package
         run: |
           python -m pip install -e ./integrity-core/integrity-sdk
+          python -m pip install -e ./xibalba-auth0
           python -m pip install -e ".[dev]"
       - name: Run root-free tests
         # Explicit path: the integrity-core checkout above must not be collected.

@@ -126,6 +126,9 @@ class ShieldSentryClient:
         secret_key: str | bytes = "shield-client-secret",
         require_human_approval_for_critical: bool = False,
     ) -> None:
+        if base_url:
+            from ..transport_security import validate_outbound_url
+            base_url = validate_outbound_url(base_url, purpose="Sentry API base URL")
         self.base_url = base_url.rstrip("/") if base_url else None
         self.api_token = api_token
         self.default_tenant_id = tenant_id
@@ -173,7 +176,8 @@ class ShieldSentryClient:
         req = urllib.request.Request(url, data=data_bytes, headers=headers, method=method)
 
         try:
-            with urllib.request.urlopen(req, timeout=10.0) as resp:
+            from ..transport_security import secure_urlopen
+            with secure_urlopen(req, timeout=10.0, purpose="Sentry API") as resp:
                 resp_bytes = resp.read()
                 return json.loads(resp_bytes.decode("utf-8")) if resp_bytes else {}
         except urllib.error.HTTPError as exc:
@@ -187,7 +191,8 @@ class ShieldSentryClient:
                 raise SentryDeniedError(f"HTTP {exc.code}: {msg}") from exc
             raise SentryClientError(f"HTTP {exc.code}: {msg}") from exc
         except Exception as exc:
-            raise SentryClientError(f"Network error calling {url}: {exc}") from exc
+            from ..transport_security import redact_url
+            raise SentryClientError(f"Network error calling {redact_url(url)}: {exc}") from exc
 
     def intercept_prompt(
         self,

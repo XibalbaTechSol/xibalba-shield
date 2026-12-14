@@ -54,7 +54,8 @@ class CortexMemoryProvider:
         agent_did: str | None = None,
         scope: str | None = None,
     ):
-        self.base_url = base_url.rstrip("/")
+        from shield.transport_security import validate_outbound_url
+        self.base_url = validate_outbound_url(base_url, purpose="Cortex memory URL").rstrip("/")
         self.token = token
         self.agent_id = agent_id
         self.device_id = device_id
@@ -188,7 +189,8 @@ class CortexMemoryProvider:
             method="POST",
         )
         try:
-            with urllib.request.urlopen(request, timeout=self.timeout) as response:
+            from shield.transport_security import secure_urlopen
+            with secure_urlopen(request, timeout=self.timeout, purpose="Cortex memory") as response:
                 receipt = json.loads(response.read().decode("utf-8"))
                 expected_hash = json.loads(row["payload_json"]).get("content_hash")
                 if not isinstance(receipt, dict) or not receipt.get("id"):
