@@ -57,16 +57,16 @@ def _start(tmp_path: Path, verifier):
 
 def test_auth0_verifier_init_defaults_to_shared_tenant():
     verifier = Auth0Verifier()
-    assert verifier.domain == "dev-xibalba-solutions.us.auth0.com"
-    assert verifier.issuer == "https://dev-xibalba-solutions.us.auth0.com/"
+    assert verifier.domain == "dev-17fzdbemoh2eupfy.us.auth0.com"
+    assert verifier.issuer == "https://dev-17fzdbemoh2eupfy.us.auth0.com/"
 
 
 def test_auth0_verifier_authorization_url_is_pkce_code_flow():
-    verifier = Auth0Verifier("dev-xibalba-solutions.us.auth0.com", client_id="test_client_id")
+    verifier = Auth0Verifier("dev-17fzdbemoh2eupfy.us.auth0.com", client_id="test_client_id")
     common = dict(redirect_to="https://shield.example/api/shield/auth/auth0/callback",
                   nonce="n-1", state="s-1", code_challenge="challenge-1")
     google_url = verifier.get_authorization_url("google", **common)
-    assert "https://dev-xibalba-solutions.us.auth0.com/authorize" in google_url
+    assert "https://dev-17fzdbemoh2eupfy.us.auth0.com/authorize" in google_url
     assert "connection=google-oauth2" in google_url
     assert "client_id=test_client_id" in google_url
     assert "response_type=code" in google_url
@@ -79,7 +79,7 @@ def test_auth0_verifier_authorization_url_is_pkce_code_flow():
 def test_auth0_verifier_rejects_bad_domain_and_tokens():
     with pytest.raises(ValueError, match="bare hostname"):
         Auth0Verifier("https://evil.example/phish")
-    verifier = Auth0Verifier("dev-xibalba-solutions.us.auth0.com")
+    verifier = Auth0Verifier("dev-17fzdbemoh2eupfy.us.auth0.com")
     with pytest.raises(Auth0Error, match="Missing access or ID token"):
         verifier.verify_token("")
     with pytest.raises(Auth0Error, match="maximum allowed size"):
@@ -90,7 +90,7 @@ def test_auth0_pkce_callback_flow_sets_session_cookie(tmp_path: Path):
     private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     public_key = private_key.public_key()
     verifier = _StubAuth0Verifier(
-        domain="dev-xibalba-solutions.us.auth0.com",
+        domain="dev-17fzdbemoh2eupfy.us.auth0.com",
         client_id="test_cid",
         jwks_client=_MockJWKClient(public_key),
     )
@@ -101,7 +101,7 @@ def test_auth0_pkce_callback_flow_sets_session_cookie(tmp_path: Path):
             "email": "testuser@xibalba.example",
             "exp": 9999999999,
             "iat": 1000000000,
-            "iss": "https://dev-xibalba-solutions.us.auth0.com/",
+            "iss": "https://dev-17fzdbemoh2eupfy.us.auth0.com/",
             "aud": "test_cid",
         },
         private_key,
@@ -125,7 +125,7 @@ def test_auth0_pkce_callback_flow_sets_session_cookie(tmp_path: Path):
         with urllib.request.urlopen(auth_req) as resp:
             auth_data = json.loads(resp.read().decode())
         url = auth_data["authorization_url"]
-        assert "dev-xibalba-solutions.us.auth0.com/authorize" in url
+        assert "dev-17fzdbemoh2eupfy.us.auth0.com/authorize" in url
         assert "connection=google-oauth2" in url
         assert "response_type=code" in url and "code_challenge=" in url
         state = auth_data["state"]
