@@ -1,3 +1,8 @@
+import sys
+from pathlib import Path
+# Ensure integrity-sdk is in path for V2 Identity Resolution
+sys.path.append(str(Path("/home/xibalba/Projects/integrity-core/integrity-sdk").absolute()))
+
 """Nurse Rachel Agent: Complete on-device agent coordinating patient session and triage."""
 
 from typing import Any, Dict, List, Optional
@@ -13,14 +18,24 @@ from shield.nurse_rachel.executor import GatedActionBroker, GateEvaluationResult
 class NurseRachelAgent:
     """Nurse Rachel clinical agent instance for client device deployment."""
 
+    
     def __init__(
         self,
-        agent_did: str,
+        identity_ref: str,  # Can be handle (nurse.rachel) or subject_id
         vault: PatientVault,
         initial_ais: float = 1.0,
         trusted_baa_endpoints: Optional[set] = None,
     ):
-        self.agent_did = agent_did
+        # V2 Identity Resolution
+        from integrity_sdk.identity_resolver import resolver
+        identity = resolver.get_identity(identity_ref)
+        if not identity:
+            raise ValueError(f"Could not resolve identity for {identity_ref}")
+            
+        self.agent_handle = identity['handle']
+        self.agent_subject = identity['subject']
+        self.agent_did = identity['did']
+        
         self.vault = vault
         self.governor = AISGovernor(initial_ais=initial_ais)
         self.broker = GatedActionBroker(
@@ -31,6 +46,7 @@ class NurseRachelAgent:
         )
         self.active_patient_id: Optional[str] = None
         self.active_patient_token: Optional[str] = None
+
 
     def start_patient_session(self, patient_id: str) -> str:
         """Bind agent to an active patient session and return de-identified token."""
