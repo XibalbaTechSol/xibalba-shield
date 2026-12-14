@@ -253,9 +253,9 @@ def test_signin_ui_has_no_prefilled_or_quick_fill_login():
         "/api/shield/auth/signup",
     ):
         assert forbidden not in signin
-    # Auth0-only: sign-in goes through the backend PKCE authorize endpoints.
-    assert "/api/shield/auth/oauth/google/authorize" in signin
-    assert "/api/shield/auth/oauth/github/authorize" in signin
+    # Auth0-only: sign-in goes through the backend PKCE authorize endpoints
+    # (social providers via one templated href, email via the auth0 broker).
+    assert "/api/shield/auth/oauth/${provider}/authorize" in signin
     assert "/api/shield/auth/auth0/authorize" in signin
     device_src = root / "device-app" / "src"
     for path in device_src.rglob("*.jsx"):
