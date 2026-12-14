@@ -2748,8 +2748,10 @@ def make_handler(
                         f"Name: {contact_name}\nEmail: {contact_email}\n"
                         f"Organization: {str(body.get('organization') or '-').strip()}\n"
                         f"Scope: {str(body.get('scope') or '-').strip()}\n\n{contact_message}\n",
+                        reply_to=contact_email,
                     )
-                except EmailDeliveryError:
+                except EmailDeliveryError as exc:
+                    logger.warning("contact delivery failed: %s", exc)
                     self._send_error(HTTPStatus.SERVICE_UNAVAILABLE, "contact delivery is unavailable")
                     return
                 self._send_json({"ok": True, "message": "Your inquiry has been received."})
