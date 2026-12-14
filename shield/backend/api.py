@@ -122,6 +122,7 @@ _PUBLIC_ROUTES = frozenset({
     ("GET", "/healthz"), ("GET", "/health"), ("GET", "/api/health"),
     ("GET", "/api/shield/health"),
     ("GET", "/api/shield/auth/providers"),
+    ("POST", "/api/shield/contact"),
     ("GET", "/api/shield/auth/oauth/google/authorize"),
     ("GET", "/api/shield/auth/oauth/github/authorize"),
     ("GET", "/api/shield/auth/oauth/authorize"),
@@ -2721,6 +2722,37 @@ def make_handler(
                     self._send_error(HTTPStatus.UNPROCESSABLE_ENTITY, str(exc))
                     return
                 self._send_json({"ok": True, "device_id": device_id, "agent_id": agent_id, "policy_version": bundle.version, "policy_hash": bundle.hash, "jti": claims["jti"]})
+                return
+
+            if parsed.path == "/api/shield/contact":
+                # Public landing contact form, relayed to the shared inbox via
+                # the one shared Gmail SMTP credential (SHIELD_SMTP_* env).
+                if not auth_allowed(f"contact:{self.client_address[0]}"):
+                    self._send_error(HTTPStatus.TOO_MANY_REQUESTS, "too many contact submissions; try again later")
+                    return
+                if str(body.get("website") or ""):
+                    self._send_json({"ok": True, "message": "Your inquiry has been received."})
+                    return
+                contact_name = str(body.get("name") or "").strip()
+                contact_email = str(body.get("email") or "").strip()
+                contact_message = str(body.get("message") or "").strip()
+                if not contact_name or "@" not in contact_email or not contact_message:
+                    self._send_error(HTTPStatus.BAD_REQUEST, "name, valid email, and message are required")
+                    return
+                from .email_delivery import EmailDeliveryError, send_email
+
+                try:
+                    send_email(
+                        os.environ.get("CONTACT_INBOX", "jacob@xibalbasolutions.com").strip(),
+                        f"Shield contact inquiry from {contact_name}",
+                        f"Name: {contact_name}\nEmail: {contact_email}\n"
+                        f"Organization: {str(body.get('organization') or '-').strip()}\n"
+                        f"Scope: {str(body.get('scope') or '-').strip()}\n\n{contact_message}\n",
+                    )
+                except EmailDeliveryError:
+                    self._send_error(HTTPStatus.SERVICE_UNAVAILABLE, "contact delivery is unavailable")
+                    return
+                self._send_json({"ok": True, "message": "Your inquiry has been received."})
                 return
 
             if parsed.path == "/api/shield/auth/logout":
