@@ -100,7 +100,7 @@ export function SignIn({ back }) {
             className="primary submit"
             href={`/api/shield/auth/auth0/authorize?redirect_to=${encodeURIComponent(window.location.origin + '/')}`}
           >
-            <span>Continue with Auth0</span>
+            <span>Continue with Email</span>
           </a>
 
           {error && (
