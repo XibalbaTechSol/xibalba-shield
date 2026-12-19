@@ -1,5 +1,5 @@
 import { DevicePairingModal } from "./DevicePairingModal"
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Users,
   ShieldAlert,
@@ -24,136 +24,7 @@ import {
 import { DEMO_MODE, demoSeed } from '../demoMode';
 import { DemoBanner } from './DemoBanner';
 
-const INITIAL_AGENTS = [
-  {
-    id: 'agent-xibalba',
-    name: 'Xibalba Sovereign',
-    did: 'did:integrity:agent:55bw323gvoq7upjob4adw4ts7u',
-    role: 'Sovereign / Guardian (root)',
-    worktree: 'hermes',
-    status: 'ACTIVE',
-    quarantined: false,
-    erc8004Token: 'Token #11427',
-    tier: 'Tier 1 (High Trust / Ed25519)',
-    isShadow: false,
-    egress: 'Strict',
-    lastActive: 'Just now',
-    activeTools: ['run_workflow', 'invoke_subagent', 'read_file'],
-    protectedPaths: ['/home/xibalba/.integrity/']
-  },
-  {
-    id: 'agent-agy',
-    name: 'Antigravity Orchestrator (agy)',
-    did: 'did:integrity:agent:g6r7tjfcwabqa4wgt6w5gdgxtu',
-    role: 'Executive COO / Project Dispatcher',
-    worktree: 'agy',
-    status: 'ACTIVE',
-    quarantined: false,
-    erc8004Token: 'Token #11428',
-    tier: 'Tier 1 (High Trust / Ed25519)',
-    isShadow: false,
-    egress: 'Strict',
-    lastActive: 'Just now',
-    activeTools: ['run_workflow', 'invoke_subagent', 'read_file'],
-    protectedPaths: ['/home/xibalba/.integrity/']
-  },
-  {
-    id: 'agent-quant',
-    name: 'Quant (xibalba-quant)',
-    did: 'did:integrity:agent:6cwn63l7hnuc23hrtmy4xirgzi',
-    role: 'Quantitative Trading / Analysis',
-    worktree: 'xibalba-quant',
-    status: 'ACTIVE',
-    quarantined: false,
-    erc8004Token: 'Token #11429',
-    tier: 'Tier 1 (High Trust / Ed25519)',
-    isShadow: false,
-    egress: 'Permissive',
-    lastActive: 'Just now',
-    activeTools: ['backtest', 'replay'],
-    protectedPaths: ['/home/xibalba/.integrity/']
-  },
-  {
-    id: 'agent-nurse-rachel',
-    name: 'Nurse Rachel',
-    did: 'did:integrity:agent:jjszoehypxtdwcye536ybwyzhy',
-    role: 'Clinical Care Coordinator',
-    worktree: 'nurse-rachel',
-    status: 'ACTIVE',
-    quarantined: false,
-    erc8004Token: 'Token #11430',
-    tier: 'Tier 1 (High Trust / Ed25519)',
-    isShadow: false,
-    egress: 'Strict',
-    lastActive: 'Just now',
-    activeTools: ['clinical_summary', 'sqlite_read'],
-    protectedPaths: ['/mnt/storage/xibalba/Projects/nurse-rachel/data/phi/']
-  },
-  {
-    id: 'agent-shield-local',
-    name: 'shield.local (frozen v2)',
-    did: 'did:integrity:0cc1d4f6ad910b6e971973e1a955c7864318610a941f66d2a196ed05be34a1d0',
-    role: 'Edge JEV Daemon',
-    worktree: 'shield',
-    status: 'ACTIVE',
-    quarantined: false,
-    erc8004Token: 'Token #11366',
-    tier: 'Tier 1 (High Trust / Ed25519)',
-    isShadow: false,
-    egress: 'Strict',
-    lastActive: 'Just now',
-    activeTools: ['eBPF_monitor'],
-    protectedPaths: []
-  },
-  {
-    id: 'agent-shield-cloud',
-    name: 'shield.cloud (frozen v2)',
-    did: 'did:integrity:10e895be5304073bd72390738820e7054247a2b92ea9be20634459580014c2a6',
-    role: 'Fleet Defense',
-    worktree: 'shield',
-    status: 'ACTIVE',
-    quarantined: false,
-    erc8004Token: 'Token #11367',
-    tier: 'Tier 1 (High Trust / Ed25519)',
-    isShadow: false,
-    egress: 'Permissive',
-    lastActive: 'Just now',
-    activeTools: ['policy_dist'],
-    protectedPaths: []
-  },
-  {
-    id: 'agent-claude',
-    name: 'Claude Code',
-    did: 'did:integrity:f07438ae1fb67f6ab1a21df87fb4771bead162c502c6e98cfa0bbdd7020a7e75',
-    role: 'Core Systems Developer',
-    worktree: 'claude',
-    status: 'ACTIVE',
-    quarantined: false,
-    erc8004Token: 'Token #11431',
-    tier: 'Tier 1 (High Trust / Ed25519)',
-    isShadow: false,
-    egress: 'Permissive',
-    lastActive: 'Just now',
-    activeTools: ['bash', 'file_editor', 'git'],
-    protectedPaths: ['/home/xibalba/.claude/.integrity/did/']
-  },
-  {
-    id: 'agent-codex',
-    name: 'Codex',
-    did: 'did:integrity:d73b98dd869948c27c7cc16d53683779a23c46daf3020e221955d67d1a8723c5',
-    role: 'Backend Microservices Developer',
-    worktree: 'codex',
-    status: 'ACTIVE',
-    quarantined: false,
-    erc8004Token: 'Token #11432',
-    tier: 'Tier 1 (High Trust / Ed25519)',
-    isShadow: false,
-    egress: 'Permissive',
-    lastActive: 'Just now',
-    activeTools: ['pytest', 'read_file'],
-    protectedPaths: ['~/.codex/keys/']
-  }
-];
+
 
 const INITIAL_PROTECTED_PATHS = [
   { path: '/home/xibalba/.integrity/did/', type: 'Cryptographic Private Keys', locked: true, accessCount: 142 },
@@ -171,7 +42,33 @@ export default function AgentFleetView({
   searchQuery: controlledSearch,
   onSearchChange,
 }) {
-  const [agents, setAgents] = useState(() => demoSeed(INITIAL_AGENTS, []));
+  const [agents, setAgents] = useState([]);
+  useEffect(() => {
+    let cancelled = false;
+    fetch('https://integrity-oracle.onrender.com/v1/agents')
+      .then(r => (r.ok ? r.json() : []))
+      .then(list => {
+        if (cancelled || !Array.isArray(list)) return;
+        const mapped = list.map(a => ({
+          id: a.id,
+          name: a.handle || a.name || a.id,
+          did: a.id,
+          role: 'Autonomous Agent',
+          worktree: 'remote',
+          status: a.erc8004_binding_status === 'verified' ? 'ACTIVE' : 'FLAGGED',
+          quarantined: false,
+          isShadow: false,
+          egress: 'Strict',
+          lastActive: 'Just now',
+          activeTools: [],
+          protectedPaths: [],
+          tier: `Tier ${a.verification_tier ?? 0}`,
+        }));
+        setAgents(mapped);
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
   const [protectedPaths, setProtectedPaths] = useState(() => demoSeed(INITIAL_PROTECTED_PATHS, []));
   const [internalTab, setInternalTab] = useState('roster'); // 'roster' | 'vault' | 'erc8004'
   const [internalSearch, setInternalSearch] = useState('');
