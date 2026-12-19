@@ -8,8 +8,6 @@ import {
 import { DEMO_MODE, demoSeed } from './demoMode'
 
 const INITIAL_NODES = [
-  // Agents
-
   // Endpoints / Hosts
   { id: 'host-workstation', type: 'host', label: 'xibalba-workstation', sub: 'Linux 6.8 · POSIX 0600', x: 120, y: 210, status: 'protected', threat: 'none' },
   { id: 'host-prod-node', type: 'host', label: 'linux-prod-node-01', sub: 'Cluster Gateway · eBPF Ring 0', x: 790, y: 210, status: 'protected', threat: 'none' },
