@@ -9,12 +9,14 @@ import { DEMO_MODE, demoSeed } from './demoMode'
 
 const INITIAL_NODES = [
   // Agents
-  { id: 'agent-rachel', type: 'agent', label: 'Nurse Rachel', sub: 'Clinical OS (did:integrity:b812...)', x: 260, y: 160, status: 'protected', threat: 'none' },
-  { id: 'agent-agy', type: 'agent', label: 'AGY Antigravity', sub: 'Operator (did:integrity:b1a7...)', x: 440, y: 130, status: 'protected', threat: 'none', token: '#10774' },
-  { id: 'agent-claude', type: 'agent', label: 'Claude Code', sub: 'Auditor (did:integrity:f074...)', x: 620, y: 160, status: 'protected', threat: 'none' },
-  { id: 'agent-shield-local', type: 'agent', label: 'shield.local', sub: 'Edge JEV Daemon (did:integrity:68fe...)', x: 200, y: 290, status: 'protected', threat: 'none' },
-  { id: 'agent-shield-cloud', type: 'agent', label: 'shield.cloud', sub: 'Fleet Defense (did:integrity:2ea1...)', x: 700, y: 290, status: 'protected', threat: 'none' },
-  { id: 'agent-shadow', type: 'agent', label: 'Shadow Agent', sub: 'Unregistered Process (PID: 4192)', x: 440, y: 460, status: 'critical', threat: 'high' },
+  { id: 'agent-xibalba', type: 'agent', label: 'Xibalba Sovereign', sub: 'Guardian (did:integrity:agent:55bw323g...)', x: 260, y: 160, status: 'protected', threat: 'none' },
+  { id: 'agent-agy', type: 'agent', label: 'AGY Antigravity', sub: 'Operator (did:integrity:agent:g6r7tjfc...)', x: 440, y: 130, status: 'protected', threat: 'none', token: '#11428' },
+  { id: 'agent-quant', type: 'agent', label: 'Quant', sub: 'Quantitative (did:integrity:agent:6cwn63l7...)', x: 600, y: 130, status: 'protected', threat: 'none' },
+  { id: 'agent-nurse-rachel', type: 'agent', label: 'Nurse Rachel', sub: 'Clinical OS (did:integrity:agent:jjszoehy...)', x: 260, y: 290, status: 'protected', threat: 'none' },
+  { id: 'agent-shield-local', type: 'agent', label: 'shield.local', sub: 'Edge JEV Daemon (did:integrity:0cc1d4f6...)', x: 200, y: 290, status: 'protected', threat: 'none' },
+  { id: 'agent-shield-cloud', type: 'agent', label: 'shield.cloud', sub: 'Fleet Defense (did:integrity:10e895be...)', x: 700, y: 290, status: 'protected', threat: 'none' },
+  { id: 'agent-claude', type: 'agent', label: 'Claude Code', sub: 'Auditor (did:integrity:f07438ae...)', x: 620, y: 160, status: 'protected', threat: 'none' },
+  { id: 'agent-codex', type: 'agent', label: 'Codex', sub: 'DevOps (did:integrity:d73b98dd...)', x: 820, y: 160, status: 'protected', threat: 'none' },
 
   // Endpoints / Hosts
   { id: 'host-workstation', type: 'host', label: 'xibalba-workstation', sub: 'Linux 6.8 · POSIX 0600', x: 120, y: 210, status: 'protected', threat: 'none' },
@@ -43,23 +45,21 @@ const INITIAL_NODES = [
 
 const INITIAL_EDGES = [
   // Agents to hosts
-  { source: 'agent-rachel', target: 'host-workstation', label: 'runs_on' },
+  { source: 'agent-nurse-rachel', target: 'host-workstation', label: 'runs_on' },
   { source: 'agent-shield-local', target: 'host-workstation', label: 'runs_on' },
   { source: 'agent-agy', target: 'host-workstation', label: 'runs_on' },
   { source: 'agent-claude', target: 'host-prod-node', label: 'runs_on' },
   { source: 'agent-shield-cloud', target: 'host-prod-node', label: 'runs_on' },
-  { source: 'agent-shadow', target: 'host-workstation', label: 'unregistered_run' },
 
   // Agents to tools
-  { source: 'agent-rachel', target: 'tool-fs', label: 'accesses' },
+  { source: 'agent-nurse-rachel', target: 'tool-fs', label: 'accesses' },
   { source: 'agent-agy', target: 'tool-bash', label: 'invokes' },
   { source: 'agent-agy', target: 'tool-wallet', label: 'signs_with' },
   { source: 'agent-agy', target: 'tool-cortex', label: 'memories' },
   { source: 'agent-claude', target: 'tool-cortex', label: 'audits' },
-  { source: 'agent-shadow', target: 'tool-bash', label: 'unauthorized_call' },
 
   // Policies enforcing tools and agents
-  { source: 'policy-hipaa', target: 'agent-rachel', label: 'governs' },
+  { source: 'policy-hipaa', target: 'agent-nurse-rachel', label: 'governs' },
   { source: 'policy-breaker', target: 'tool-wallet', label: 'caps_budget' },
   { source: 'policy-firewall', target: 'tool-bash', label: 'filters_calls' },
   { source: 'policy-egress', target: 'agent-shield-local', label: 'enforces' },
@@ -67,7 +67,6 @@ const INITIAL_EDGES = [
   // Tools/Agents to network
   { source: 'agent-shield-cloud', target: 'net-openai', label: 'inference' },
   { source: 'tool-wallet', target: 'net-base', label: 'erc8004_tx' },
-  { source: 'agent-shadow', target: 'net-c2', label: 'exfil_attempt' },
   { source: 'policy-egress', target: 'net-c2', label: 'blocks_flow' },
   { source: 'net-c2', target: 'inc-exfil', label: 'generated_event' },
 ]
