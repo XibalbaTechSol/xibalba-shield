@@ -167,7 +167,7 @@ export default function AgentFleetView({
           </div>
           <div className="text-[11px] font-mono text-emerald-400/90 mt-2 flex items-center gap-1.5">
             <span className="w-1.5 h-1.5 bg-emerald-400 rounded-none inline-block"></span>
-            4 active on Base Sepolia
+            {agents.filter(a => !a.isShadow).length} active on Base Sepolia
           </div>
         </div>
 
