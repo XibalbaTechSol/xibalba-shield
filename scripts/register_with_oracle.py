@@ -36,7 +36,7 @@ XNS_HANDLE = "xibalba.shield"
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="scripts/register_with_oracle.py")
     parser.add_argument("--agent-id", default=AGENT_ID)
-    parser.add_argument("--oracle-url", default=os.getenv("ORACLE_URL", "https://integrity-oracle-arx5e7ap3q-uc.a.run.app"))
+    parser.add_argument("--oracle-url", default=os.getenv("ORACLE_URL", "https://integrity-oracle.onrender.com"))
     parser.add_argument(
         "--handle",
         default=os.getenv("SHIELD_XNS_HANDLE", XNS_HANDLE),

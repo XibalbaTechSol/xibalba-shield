@@ -62,7 +62,7 @@ DEFAULT_PROTECTED_PATHS: tuple[dict[str, Any], ...] = (
 )
 
 GCLOUD_ORACLE_URL = os.environ.get(
-    "INTEGRITY_ORACLE_URL", "https://integrity-oracle-arx5e7ap3q-uc.a.run.app"
+    "INTEGRITY_ORACLE_URL", "https://integrity-oracle.onrender.com"
 ).rstrip("/")
 
 KNOWN_AGENT_HARNESSES: tuple[dict[str, Any], ...] = (

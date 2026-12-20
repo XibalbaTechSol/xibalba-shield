@@ -14,9 +14,9 @@ A comprehensive design audit and aesthetic elevation was executed across all use
 2. **Surface 2: Local & Desktop Cockpit (`device-app/`)** — Tauri Desktop & local workstation application providing agent containment, hardware posture attestation, JEV eBPF process monitoring, and real-time network graphs.
 3. **Surface 3: Loopback Cockpit (`shield/local_api.py`)** — Minimalist standalone HTML5/SVG interface embedded directly into the Shield agent daemon with zero external dependencies.
 
-In addition to design elevation, **SHIELD has been wired directly to Google Cloud Run endpoints for live Integrity Protocol data**:
-- **BCC Middleware:** `https://bcc-middleware-arx5e7ap3q-uc.a.run.app` (`iconic-biplane-514311-t6`, us-central1)
-- **Integrity Oracle:** `https://integrity-oracle-arx5e7ap3q-uc.a.run.app` (`iconic-biplane-514311-t6`, us-central1)
+In addition to design elevation, **SHIELD has been wired directly to live Integrity Protocol endpoints**:
+- **BCC Middleware:** no live endpoint — the Cloud Run deployment (`bcc-middleware-arx5e7ap3q-uc.a.run.app`, `iconic-biplane-514311-t6`) returns 503 because billing is disabled on that GCP project, and no Render service exists yet. Code defaults still point at the Cloud Run URL until a BCC service is deployed.
+- **Integrity Oracle:** `https://integrity-oracle.onrender.com` (Render; verified HTTP 200 `/v1/agents` 2026-12-20). The former Cloud Run Oracle host is dead for the same billing reason.
 
 ---
 
@@ -24,8 +24,8 @@ In addition to design elevation, **SHIELD has been wired directly to Google Clou
 
 | Component | Previous Default | Live GCloud Endpoint | Verification Status |
 | :--- | :--- | :--- | :--- |
-| **BCC Middleware URL** | `http://localhost:8000` | `https://bcc-middleware-arx5e7ap3q-uc.a.run.app` | **ONLINE** (HTTP 200 `/health`) |
-| **Integrity Oracle URL** | `http://localhost:8080` | `https://integrity-oracle-arx5e7ap3q-uc.a.run.app` | **ONLINE** (HTTP 200 `/v1/agents`) |
+| **BCC Middleware URL** | `http://localhost:8000` | `https://bcc-middleware-arx5e7ap3q-uc.a.run.app` | **OFFLINE** (503, GCP billing disabled; no Render replacement deployed) |
+| **Integrity Oracle URL** | `http://localhost:8080` | `https://integrity-oracle.onrender.com` | **ONLINE** (HTTP 200 `/v1/agents`, verified 2026-12-20) |
 | **DID Preflight** (`preflight.py`) | Local loopback check | Direct live Cloud Run health + Oracle discovery | **VERIFIED** (`did_loaded: True`, `bcc_middleware_reachable: True`, `oracle_reachable: True`) |
 | **API Client Defaults** (`ui/src/api.js`) | Local empty fallback | `DEFAULT_ORACLE_URL` & `DEFAULT_BCC_MIDDLEWARE_URL` | **ACTIVE** |
 | **Backend Integration** (`shield/backend/api.py`) | Localhost 8080 | Cloud Run Oracle + BCC fallback | **ACTIVE** in device enrichment, agent registration, detection quality reports |
