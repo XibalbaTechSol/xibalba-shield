@@ -3217,7 +3217,7 @@ def make_handler(
                     return
                 try:
                     tenant_id = str(body["tenant_id"])
-                    bcc_middleware_url = str(body.get("bcc_middleware_url") or os.environ.get("BCC_MIDDLEWARE_URL") or "https://bcc-middleware-arx5e7ap3q-uc.a.run.app")
+                    bcc_middleware_url = str(body.get("bcc_middleware_url") or os.environ.get("BCC_MIDDLEWARE_URL") or "https://bcc-middleware.onrender.com")
                     oracle_url = str(body.get("oracle_url", "") or os.environ.get("INTEGRITY_ORACLE_URL") or os.environ.get("ORACLE_URL") or "https://integrity-oracle.onrender.com") or None
                     report = _detection_quality_report(
                         store.list_detection_quality(tenant_id=tenant_id),

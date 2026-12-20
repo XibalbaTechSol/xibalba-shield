@@ -15,7 +15,7 @@ A comprehensive design audit and aesthetic elevation was executed across all use
 3. **Surface 3: Loopback Cockpit (`shield/local_api.py`)** — Minimalist standalone HTML5/SVG interface embedded directly into the Shield agent daemon with zero external dependencies.
 
 In addition to design elevation, **SHIELD has been wired directly to live Integrity Protocol endpoints**:
-- **BCC Middleware:** no live endpoint — the Cloud Run deployment (`bcc-middleware-arx5e7ap3q-uc.a.run.app`, `iconic-biplane-514311-t6`) returns 503 because billing is disabled on that GCP project, and no Render service exists yet. Code defaults still point at the Cloud Run URL until a BCC service is deployed.
+- **BCC Middleware:** `https://bcc-middleware.onrender.com` (Render, deployed 2026-12-20 from integrity-core `bcc_middleware/Dockerfile` with a private OPA sidecar; `/health` reports `opa_reachable: true`). The former Cloud Run host is dead (GCP billing disabled).
 - **Integrity Oracle:** `https://integrity-oracle.onrender.com` (Render; verified HTTP 200 `/v1/agents` 2026-12-20). The former Cloud Run Oracle host is dead for the same billing reason.
 
 ---
@@ -24,7 +24,7 @@ In addition to design elevation, **SHIELD has been wired directly to live Integr
 
 | Component | Previous Default | Live GCloud Endpoint | Verification Status |
 | :--- | :--- | :--- | :--- |
-| **BCC Middleware URL** | `http://localhost:8000` | `https://bcc-middleware-arx5e7ap3q-uc.a.run.app` | **OFFLINE** (503, GCP billing disabled; no Render replacement deployed) |
+| **BCC Middleware URL** | `http://localhost:8000` | `https://bcc-middleware.onrender.com` | **ONLINE** (HTTP 200 `/health`, `opa_reachable: true`, verified 2026-12-20) |
 | **Integrity Oracle URL** | `http://localhost:8080` | `https://integrity-oracle.onrender.com` | **ONLINE** (HTTP 200 `/v1/agents`, verified 2026-12-20) |
 | **DID Preflight** (`preflight.py`) | Local loopback check | Direct live Cloud Run health + Oracle discovery | **VERIFIED** (`did_loaded: True`, `bcc_middleware_reachable: True`, `oracle_reachable: True`) |
 | **API Client Defaults** (`ui/src/api.js`) | Local empty fallback | `DEFAULT_ORACLE_URL` & `DEFAULT_BCC_MIDDLEWARE_URL` | **ACTIVE** |
