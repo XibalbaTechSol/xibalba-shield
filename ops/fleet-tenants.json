@@ -1,0 +1,16 @@
+{
+  "tenants": {
+    "jacob-v-universe-org": {
+      "agents": [
+        {"handle": "shield.cloud.v2", "deployment_scope": "SharedCloud"},
+        {"handle": "shield.local.v2", "deployment_scope": "DedicatedLocal", "runs_on": "xibalba-workstation"},
+        {"handle": "xibalba.sovereign.v2", "deployment_scope": "DedicatedLocal", "runs_on": "xibalba-workstation"},
+        {"handle": "agy", "deployment_scope": "DedicatedLocal", "runs_on": "xibalba-workstation"},
+        {"handle": "quant", "deployment_scope": "DedicatedLocal", "runs_on": "xibalba-workstation"},
+        {"handle": "nurse.rachel", "deployment_scope": "DedicatedLocal"},
+        {"handle": "xibalba.claude", "deployment_scope": "DedicatedLocal", "runs_on": "xibalba-workstation"},
+        {"handle": "xibalba.codex", "deployment_scope": "DedicatedLocal", "runs_on": "xibalba-workstation"}
+      ]
+    }
+  }
+}

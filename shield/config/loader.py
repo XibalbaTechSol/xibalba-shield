@@ -29,7 +29,7 @@ DEFAULT_ORACLE_URL = (
     os.environ.get("XIBALBA_ORACLE_URL")
     or os.environ.get("INTEGRITY_ORACLE_URL")
     or os.environ.get("ORACLE_URL")
-    or "https://integrity-oracle-arx5e7ap3q-uc.a.run.app"
+    or "https://integrity-oracle.onrender.com"
 )
 
 from ..gate_zone import GateZoneSettings
