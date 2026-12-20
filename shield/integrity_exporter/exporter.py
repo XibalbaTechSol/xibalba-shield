@@ -113,12 +113,19 @@ class IntegrityExporter:
         # not a new DeviceConfig field -- this is an internal durability detail, not
         # something an operator needs to configure per deployment. Overridable for tests.
         self._spool_db_path = Path(spool_db_path) if spool_db_path is not None else sdk_did.agent_dir(agent_label) / "export_spool.db"
+        # The SDK derives the OTLP gRPC collector as <oracle host>:4317 unless an
+        # explicit endpoint is passed, and it does not read any env var itself.
+        # When the Oracle is remote (e.g. a PaaS URL) that host has no OTLP port:
+        # every export retries against a dead address and stalls startup. An
+        # operator-set INTEGRITY_OTLP_ENDPOINT (documented in the SDK's
+        # .env.example) pins the collector; unset keeps the derived default.
         self._telemetry_client = IntegrityClient(
             self.agent_id,
             oracle_url,
             keypair=self.keypair,
             auto_flush=True,
             background_flush=True,
+            otlp_endpoint=(os.environ.get("INTEGRITY_OTLP_ENDPOINT") or "").strip() or None,
         )
         self._export_failures = 0
         self._async_export = bool(async_export)
