@@ -47,6 +47,7 @@ except ImportError:  # pragma: no cover - production dependency is installed wit
 from integrity_sdk.agent_identity import resolve_agent_identities
 
 from ..config import ConfigError
+from .fleet_projection import associated_agent_ids, build_fleet_projection, load_snapshot_memberships, snapshot_path
 from .store import ShieldStore
 from .pairing_security import PairingRedemptionError
 from ..telemetry import demo_mode_enabled, labeled
@@ -2143,91 +2144,28 @@ def make_handler(
                 tenant_id = self._tenant_from_query_or_error(query)
                 if tenant_id is None or not self._require_admin(tenant_id=tenant_id):
                     return
-                # Production roster = enrolled (non-synthetic) devices plus
-                # agents the Oracle actually returns. The hard-coded catalog
-                # is demo-only and labeled; an empty roster stays empty.
-                devices = _enrich_devices([d for d in store.list_devices(tenant_id=tenant_id) if not d.get("synthetic")])
-                grouped: dict[str, dict[str, Any]] = {}
-                for device in devices:
-                    agent_id = device.get("agent_id") or device.get("did")
-                    group_key = str(agent_id) if agent_id else f"device:{device.get('device_id')}"
-                    item = grouped.setdefault(group_key, {
-                        "agent_id": agent_id,
-                        "devices": [],
-                        "registration_status": device.get("registration_status") or "unregistered",
-                        "verification_tier": None,
-                        "memory_scope": device.get("memory_scope"),
-                        "source": "enrolled_device",
-                        "synthetic": False,
-                    })
-                    item["devices"].append(device)
-                    if device.get("registration_status") == "registered":
-                        item["registration_status"] = "registered"
-                    item["available_agents"] = store.discover_agent_ids(tenant_id=tenant_id, device_id=str(device.get("device_id")))
-
-                if not grouped:
-                    oracle_agents: list[Any] = []
-                    oracle_base = (
-                        os.environ.get("XIBALBA_ORACLE_URL")
-                        or os.environ.get("INTEGRITY_ORACLE_URL")
-                        or os.environ.get("ORACLE_URL")
-                        or "https://integrity-oracle-arx5e7ap3q-uc.a.run.app"
-                    ).rstrip("/")
-                    try:
-                        req = urllib.request.Request(f"{oracle_base}/v1/agents", headers={"Accept": "application/json"})
-                        with secure_urlopen(req, timeout=1.5, purpose='backend outbound') as resp:
-                            if resp.status == 200:
-                                payload = json.loads(resp.read().decode("utf-8"))
-                                oracle_agents = payload if isinstance(payload, list) else payload.get("agents", []) if isinstance(payload, dict) else []
-                    except Exception:
-                        oracle_agents = []
-
-                    for oa in oracle_agents:
-                        if not isinstance(oa, dict):
-                            continue
-                        aid = str(oa.get("id") or oa.get("did") or "")
-                        if not aid:
-                            continue
-                        h_val = oa.get("handle")
-                        grouped[aid] = {
-                            "agent_id": aid,
-                            "handle": h_val,
-                            "name": oa.get("name") or (f"@{h_val}" if h_val else aid[:16]),
-                            "devices": [],
-                            "registration_status": oa.get("registration_status") or "registered",
-                            "verification_tier": oa.get("verification_tier"),
-                            "memory_scope": oa.get("memory_scope"),
-                            "available_agents": [aid],
-                            "source": "oracle",
-                            "synthetic": False,
-                        }
-
-                    if demo_mode_enabled():
-                        known_handles = {
-                            "shield.local": "did:integrity:2ea17967f7a65589d570ca7e800844701fb36e6aa7374243e8766de8651f6bc4",
-                            "shield.cloud": "did:integrity:228c2bfa6b1fde21e026115b38f249a492b668125b2efe816d15340e62dc7afa",
-                            "xibalba.integrity": "did:integrity:68fed1331613937555a59398223e8e87520a87dd0305aac4fd7ecdc32a14a861",
-                            "agy": "did:integrity:b1a72980e8e45e97c7b92982a89b1963e470b45fa955c9bd245f046e1e32e39a",
-                            "claude": "did:integrity:f07438ae1fb67f6ab1a21df87fb4771bead162c502c6e98cfa0bbdd7020a7e75",
-                            "codex": "did:integrity:d73b98dd869948c27c7cc16d53683779a23c46daf3020e221955d67d1a8723c5",
-                            "nurse-rachel": "did:integrity:b812b3dbc5fbbe922ce240c1e48f5852bf4411016c4f708803f3dc550fc50346",
-                        }
-                        for h, did in known_handles.items():
-                            if did not in grouped:
-                                grouped[did] = {
-                                    "agent_id": did,
-                                    "handle": h,
-                                    "name": f"@{h}",
-                                    "devices": [],
-                                    "registration_status": "unverified",
-                                    "verification_tier": None,
-                                    "memory_scope": None,
-                                    "available_agents": [did],
-                                    "source": "demo",
-                                    "synthetic": True,
-                                }
-
-                self._send_json({"agents": list(grouped.values())})
+                # Account-scoped fleet projection (shield/backend/fleet_projection.py):
+                # tenant enrollment + the ontology FleetMembership snapshot for
+                # this tenant, enriched by DID only. Agents the Oracle lists
+                # globally are never substituted for this tenant's fleet, and
+                # no demo catalog is merged in -- an empty roster stays empty.
+                memberships, snapshot_status = load_snapshot_memberships(snapshot_path())
+                dids = associated_agent_ids(store, tenant_id, memberships)
+                oracle_url = (
+                    os.environ.get("XIBALBA_ORACLE_URL")
+                    or os.environ.get("INTEGRITY_ORACLE_URL")
+                    or os.environ.get("ORACLE_URL", "https://integrity-oracle-arx5e7ap3q-uc.a.run.app")
+                )
+                identities = _resolve_identities_cached(dids, oracle_url) if dids else {}
+                self._send_json(
+                    build_fleet_projection(
+                        store,
+                        tenant_id=tenant_id,
+                        identities=identities,
+                        memberships=memberships,
+                        snapshot_status=snapshot_status,
+                    )
+                )
                 return
 
             if parsed.path.startswith("/api/shield/response-ledger/"):

@@ -1,5 +1,5 @@
 import { DevicePairingModal } from "./DevicePairingModal"
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Users,
   ShieldAlert,
@@ -21,99 +21,10 @@ import {
   Laptop,
   Activity
 } from 'lucide-react';
-import { DEMO_MODE, demoSeed } from '../demoMode';
-import { DemoBanner } from './DemoBanner';
+import { ShieldApi } from '../api';
 
-const INITIAL_AGENTS = [
-  {
-    id: 'agent-1',
-    name: 'Nurse Rachel (Personal Care Agency OS)',
-    did: 'did:integrity:b812b3dbc5fbbe922ce240c1e48f5852bf4411016c4f708803f3dc550fc50346',
-    role: 'Clinical Care Coordinator',
-    worktree: 'openui-gaia',
-    status: 'ACTIVE',
-    quarantined: false,
-    erc8004Token: '0x72e21e44AdD6d6e7CAa02eaedF078630afC40819 (Token #1)',
-    tier: 'Tier 1 (High Trust / Ed25519)',
-    isShadow: false,
-    egress: 'Strict',
-    lastActive: '3s ago',
-    activeTools: ['forwardhealth_query', 'clinical_summary', 'sqlite_read'],
-    protectedPaths: ['/mnt/storage/xibalba/Projects/nurse-rachel/data/phi/']
-  },
-  {
-    id: 'agent-2',
-    name: 'Claude Code Engineer',
-    did: 'did:integrity:f07438ae1fb67f6ab1a21df87fb4771bead162c502c6e98cfa0bbdd7020a7e75',
-    role: 'Core Systems Developer',
-    worktree: 'ui-cloud-shell',
-    status: 'ACTIVE',
-    quarantined: false,
-    erc8004Token: '0x72e21e44AdD6d6e7CAa02eaedF078630afC40819 (Token #2)',
-    tier: 'Tier 2 (Developer / Ed25519)',
-    isShadow: false,
-    egress: 'Permissive',
-    lastActive: '12s ago',
-    activeTools: ['bash', 'file_editor', 'git'],
-    protectedPaths: ['/home/xibalba/.claude/.integrity/did/']
-  },
-  {
-    id: 'agent-3',
-    name: 'Codex AI Dev',
-    did: 'did:integrity:d73b98dd869948c27c7cc16d53683779a23c46daf3020e221955d67d1a8723c5',
-    role: 'Backend Microservices Developer',
-    worktree: 'xibalba-cortex',
-    status: 'ACTIVE',
-    quarantined: false,
-    erc8004Token: '0x72e21e44AdD6d6e7CAa02eaedF078630afC40819 (Token #3)',
-    tier: 'Tier 2 (Developer / Ed25519)',
-    isShadow: false,
-    egress: 'Permissive',
-    lastActive: '1m ago',
-    activeTools: ['pytest', 'read_file'],
-    protectedPaths: ['~/.codex/keys/']
-  },
-  {
-    id: 'agent-4',
-    name: 'Antigravity Orchestrator (AGY)',
-    did: 'did:integrity:b1a72980e8e45e97c7b92982a89b1963e470b45fa955c9bd245f046e1e32e39a',
-    role: 'Executive COO / Project Dispatcher',
-    worktree: 'integrity-core',
-    status: 'ACTIVE',
-    quarantined: false,
-    erc8004Token: '0x72e21e44AdD6d6e7CAa02eaedF078630afC40819 (Token #4)',
-    tier: 'Tier 1 (High Trust / Ed25519)',
-    isShadow: false,
-    egress: 'Strict',
-    lastActive: 'Just now',
-    activeTools: ['run_workflow', 'invoke_subagent', 'read_file'],
-    protectedPaths: ['/home/xibalba/.integrity/did/profiles/']
-  },
-  {
-    id: 'agent-5',
-    name: 'Shadow Python Worker #44',
-    did: 'UNKNOWN-DID-DETECTED',
-    role: 'Unregistered Background Daemon',
-    worktree: 'adhoc-tmp',
-    status: 'FLAGGED',
-    quarantined: true,
-    erc8004Token: 'NONE (Untrusted)',
-    tier: 'Tier 0 (Untrusted / Shadow AI)',
-    isShadow: true,
-    egress: 'Isolated',
-    lastActive: '4m ago',
-    activeTools: ['socket', 'urllib3'],
-    protectedPaths: []
-  }
-];
 
-const INITIAL_PROTECTED_PATHS = [
-  { path: '/home/xibalba/.integrity/did/', type: 'Cryptographic Private Keys', locked: true, accessCount: 142 },
-  { path: '/home/xibalba/.hermes/did/', type: 'Hermes Soul & Wallet Identity', locked: true, accessCount: 89 },
-  { path: '/mnt/storage/xibalba/Projects/nurse-rachel/data/phi/', type: 'Medicaid PHI Patient Records', locked: true, accessCount: 310 },
-  { path: '/home/xibalba/.ssh/', type: 'Host SSH Authorized Keys', locked: true, accessCount: 12 },
-  { path: '/etc/shadow', type: 'System Authentication Shadow DB', locked: true, accessCount: 0 }
-];
+
 
 export default function AgentFleetView({
   currentProfile,
@@ -123,8 +34,40 @@ export default function AgentFleetView({
   searchQuery: controlledSearch,
   onSearchChange,
 }) {
-  const [agents, setAgents] = useState(() => demoSeed(INITIAL_AGENTS, []));
-  const [protectedPaths, setProtectedPaths] = useState(() => demoSeed(INITIAL_PROTECTED_PATHS, []));
+  const [agents, setAgents] = useState([]);
+  const [loadError, setLoadError] = useState('');
+  const api = useMemo(() => {
+    try { return new ShieldApi(currentProfile?.baseUrl, currentProfile?.tenant, currentProfile?.token); }
+    catch { return null; }
+  }, [currentProfile]);
+  useEffect(() => {
+    if (!api) { setLoadError('No Shield connection configured for this view.'); return; }
+    let cancelled = false;
+    setLoadError('');
+    api.agents()
+      .then(res => {
+        if (cancelled) return;
+        const list = Array.isArray(res?.agents) ? res.agents : [];
+        setAgents(list.map(a => ({
+          id: a.agent_id,
+          did: a.did || a.agent_id,
+          handle: a.handle || '',
+          name: a.display_name || a.name || a.handle || a.agent_id,
+          registrationStatus: a.registration_status || '',
+          membershipState: a.membership_state || '',
+          oracleRegistered: Boolean(a.oracle_registered),
+          controller: a.controller || a.wallet_address || '',
+          deploymentScope: a.deployment_scope || 'TenantSoftware',
+          devices: a.devices || [],
+          hosts: a.hosts || [],
+          sources: a.sources || [],
+          synthetic: Boolean(a.synthetic),
+        })));
+      })
+      .catch(err => { if (!cancelled) setLoadError(String(err?.message || err)); });
+    return () => { cancelled = true; };
+  }, [api]);
+  const [protectedPaths, setProtectedPaths] = useState([]);
   const [internalTab, setInternalTab] = useState('roster'); // 'roster' | 'vault' | 'erc8004'
   const [internalSearch, setInternalSearch] = useState('');
   const [pairingOpen, setPairingOpen] = useState(false);
@@ -135,38 +78,25 @@ export default function AgentFleetView({
   const searchQuery = controlledSearch ?? internalSearch;
   const setSearchQuery = onSearchChange ?? setInternalSearch;
 
-  const handleToggleQuarantine = (agentId) => {
-    setAgents(prev => prev.map(a => {
-      if (a.id === agentId) {
-        const nextState = !a.quarantined;
-        return {
-          ...a,
-          quarantined: nextState,
-          status: nextState ? 'QUARANTINED' : 'ACTIVE',
-          egress: nextState ? 'Isolated' : a.egress
-        };
-      }
-      return a;
-    }));
-  };
-
+  const isRegistered = (a) => a.registrationStatus === 'registered' || a.membershipState === 'Registered';
   const filteredAgents = useMemo(() => {
     return agents.filter(a => {
+      const q = searchQuery.toLowerCase();
       const matchSearch = searchQuery === '' ||
-        a.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        a.did.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        a.role.toLowerCase().includes(searchQuery.toLowerCase());
+        a.name.toLowerCase().includes(q) ||
+        (a.handle || '').toLowerCase().includes(q) ||
+        a.did.toLowerCase().includes(q) ||
+        a.deploymentScope.toLowerCase().includes(q);
       const matchFilter = filterType === 'ALL' ||
-        (filterType === 'SHADOW' && a.isShadow) ||
-        (filterType === 'QUARANTINED' && a.quarantined) ||
-        (filterType === 'ACTIVE' && !a.quarantined && !a.isShadow);
+        (filterType === 'REGISTERED' && isRegistered(a)) ||
+        (filterType === 'SHARED' && a.deploymentScope === 'SharedCloud') ||
+        (filterType === 'DEDICATED' && a.deploymentScope === 'DedicatedLocal');
       return matchSearch && matchFilter;
     });
   }, [agents, searchQuery, filterType]);
 
   return (
     <div className="agent-fleet-view space-y-6">
-      <DemoBanner what="agent roster and protected paths" />
       {/* Header Banner */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-5 bg-[var(--surface-primary,#1b1f23)] border border-[var(--border,#262b30)]">
         <div>
@@ -176,11 +106,11 @@ export default function AgentFleetView({
               Agent Fleet & Identity Roster
             </h2>
             <span className="px-2 py-0.5 text-xs font-mono bg-[var(--surface-secondary,#262b30)] text-[var(--accent-400,#8cb2d9)] border border-[var(--border,#3b434c)]">
-              DID / ERC-8004 VERIFIED
+              ACCOUNT FLEET PROJECTION
             </span>
           </div>
           <p className="text-xs text-[var(--text-secondary,#8b949e)] mt-1">
-            Real-time management of active autonomous AI workers, cryptographic DIDs, Shadow AI detection, and Sentry secret vaults.
+            Agents associated with your account tenant: Shield device enrollment plus ontology fleet memberships, enriched from the Oracle by DID. Agents with no association to this account are not listed.
           </p>
         </div>
 
@@ -203,10 +133,6 @@ export default function AgentFleetView({
             <Laptop className="w-3.5 h-3.5 text-sky-400" />
             <span>ENROLL DEVICE</span>
           </button>
-          <div className="px-3 py-1.5 bg-rose-500/10 border border-rose-500/30 text-rose-400 text-xs font-mono flex items-center gap-2">
-            <ShieldAlert className="w-3.5 h-3.5" />
-            <span>1 Shadow AI Isolated</span>
-          </div>
         </div>
       </div>
 
@@ -214,43 +140,43 @@ export default function AgentFleetView({
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <div className="p-5 bg-[var(--surface-primary,#111827)] border border-[var(--border,#1e293b)] border-t-2 border-t-emerald-400 shadow-sm">
           <div className="flex items-center justify-between text-xs text-[var(--text-secondary,#94a3b8)] mb-2 font-mono uppercase tracking-wider font-semibold">
-            <span>Verified Agents</span>
+            <span>Agents in this account</span>
             <ShieldCheck className="w-4 h-4 text-emerald-400" />
           </div>
           <div className="text-3xl font-bold font-mono text-[var(--text-primary,#f8fafc)]">
-            {agents.filter(a => !a.isShadow).length}
+            {agents.length}
           </div>
           <div className="text-[11px] font-mono text-emerald-400/90 mt-2 flex items-center gap-1.5">
             <span className="w-1.5 h-1.5 bg-emerald-400 rounded-none inline-block"></span>
-            4 active on Base Sepolia
+            {agents.filter(a => a.oracleRegistered).length} Oracle-registered
           </div>
         </div>
 
         <div className="p-5 bg-[var(--surface-primary,#111827)] border border-[var(--border,#1e293b)] border-t-2 border-t-amber-400 shadow-sm">
           <div className="flex items-center justify-between text-xs text-[var(--text-secondary,#94a3b8)] mb-2 font-mono uppercase tracking-wider font-semibold">
-            <span>Shadow AI Detected</span>
+            <span>Shared Cloud Agents</span>
             <AlertTriangle className="w-4 h-4 text-amber-400" />
           </div>
           <div className="text-3xl font-bold font-mono text-amber-400">
-            {agents.filter(a => a.isShadow).length}
+            {agents.filter(a => a.deploymentScope === 'SharedCloud').length}
           </div>
           <div className="text-[11px] font-mono text-amber-400/90 mt-2 flex items-center gap-1.5">
             <span className="w-1.5 h-1.5 bg-amber-400 rounded-none inline-block"></span>
-            Untracked process flagged
+            One instance serving every enrolled tenant
           </div>
         </div>
 
         <div className="p-5 bg-[var(--surface-primary,#111827)] border border-[var(--border,#1e293b)] border-t-2 border-t-rose-400 shadow-sm">
           <div className="flex items-center justify-between text-xs text-[var(--text-secondary,#94a3b8)] mb-2 font-mono uppercase tracking-wider font-semibold">
-            <span>Quarantined Agents</span>
+            <span>Dedicated Local Agents</span>
             <ShieldX className="w-4 h-4 text-rose-400" />
           </div>
           <div className="text-3xl font-bold font-mono text-rose-400">
-            {agents.filter(a => a.quarantined).length}
+            {agents.filter(a => a.deploymentScope === 'DedicatedLocal').length}
           </div>
           <div className="text-[11px] font-mono text-rose-400/90 mt-2 flex items-center gap-1.5">
             <span className="w-1.5 h-1.5 bg-rose-400 rounded-none inline-block"></span>
-            0% egress / frozen execution
+            Bound to one enrolled endpoint device
           </div>
         </div>
 
@@ -260,11 +186,11 @@ export default function AgentFleetView({
             <FolderLock className="w-4 h-4 text-[#38bdf8]" />
           </div>
           <div className="text-3xl font-bold font-mono text-[var(--text-primary,#f8fafc)]">
-            {protectedPaths.length} Vaults
+            {protectedPaths.length} local entries
           </div>
           <div className="text-[11px] font-mono text-[#38bdf8]/90 mt-2 flex items-center gap-1.5">
             <span className="w-1.5 h-1.5 bg-[#38bdf8] rounded-none inline-block"></span>
-            Zero secret leak events
+            Not a host-enforcement claim
           </div>
         </div>
       </div>
@@ -281,9 +207,9 @@ export default function AgentFleetView({
               className="text-xs font-mono bg-[#111827] border border-[#1e293b] text-[#f1f5f9] focus:outline-none cursor-pointer"
             >
               <option value="ALL">All Agents ({agents.length})</option>
-              <option value="ACTIVE">Verified Only</option>
-              <option value="SHADOW">Shadow AI Flagged</option>
-              <option value="QUARANTINED">Quarantined</option>
+              <option value="REGISTERED">Registered Only</option>
+              <option value="SHARED">Shared Cloud</option>
+              <option value="DEDICATED">Dedicated Local</option>
             </select>
           </div>
         )}
@@ -301,37 +227,42 @@ export default function AgentFleetView({
               <thead>
                 <tr className="border-b border-[#1e293b] bg-[#0c121d] text-[#64748b] sticky top-0">
                   <th scope="col" style={{ padding: '14px 18px' }} className="uppercase font-bold tracking-wider">Status</th>
-                  <th scope="col" style={{ padding: '14px 18px' }} className="uppercase font-bold tracking-wider">Agent Identity & Role</th>
+                  <th scope="col" style={{ padding: '14px 18px' }} className="uppercase font-bold tracking-wider">Agent Identity</th>
                   <th scope="col" style={{ padding: '14px 18px' }} className="uppercase font-bold tracking-wider">Decentralized ID (DID)</th>
-                  <th scope="col" style={{ padding: '14px 18px' }} className="uppercase font-bold tracking-wider">Trust Tier</th>
-                  <th scope="col" style={{ padding: '14px 18px' }} className="uppercase font-bold tracking-wider">Active Tools</th>
-                  <th scope="col" style={{ padding: '14px 18px' }} className="uppercase font-bold tracking-wider text-right">Quarantine Action</th>
+                  <th scope="col" style={{ padding: '14px 18px' }} className="uppercase font-bold tracking-wider">Registration & Oracle</th>
+                  <th scope="col" style={{ padding: '14px 18px' }} className="uppercase font-bold tracking-wider">Placement & Scope</th>
+                  <th scope="col" style={{ padding: '14px 18px' }} className="uppercase font-bold tracking-wider text-right">Sources</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#1e293b]">
+                {loadError && (
+                  <tr><td colSpan={6} style={{ padding: '16px 18px' }} className="text-rose-400">
+                    Fleet projection unavailable: {loadError}
+                  </td></tr>
+                )}
+                {!loadError && agents.length === 0 && (
+                  <tr><td colSpan={6} style={{ padding: '16px 18px' }} className="text-[#94a3b8]">
+                    No agents are associated with this account yet. Enroll a device (its bound agent appears here automatically) or add a fleet membership for this tenant.
+                  </td></tr>
+                )}
                 {filteredAgents.map(agent => (
                   <tr key={agent.id} className="hover:bg-[#162032]/40 transition-colors">
                     <td style={{ padding: '16px 18px' }}>
-                      {agent.isShadow ? (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-bold bg-amber-500/10 text-amber-400 border border-amber-500/40">
-                          <AlertTriangle className="w-3.5 h-3.5" />
-                          SHADOW AI
-                        </span>
-                      ) : agent.quarantined ? (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-bold bg-rose-500/10 text-rose-400 border border-rose-500/40">
-                          <ShieldX className="w-3.5 h-3.5" />
-                          QUARANTINED
-                        </span>
-                      ) : (
+                      {isRegistered(agent) ? (
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/40">
                           <ShieldCheck className="w-3.5 h-3.5" />
-                          ACTIVE
+                          REGISTERED
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-bold bg-amber-500/10 text-amber-400 border border-amber-500/40">
+                          <AlertTriangle className="w-3.5 h-3.5" />
+                          {(agent.registrationStatus || agent.membershipState || 'UNREGISTERED').toUpperCase()}
                         </span>
                       )}
                     </td>
                     <td style={{ padding: '16px 18px' }}>
                       <div className="font-bold text-[#f1f5f9] text-sm">{agent.name}</div>
-                      <div className="text-[11px] text-[#94a3b8] mt-0.5">{agent.role} · <span className="text-[#38bdf8] font-mono">{agent.worktree}</span></div>
+                      <div className="text-[11px] text-[#94a3b8] mt-0.5">{agent.handle ? `@${agent.handle}` : 'No handle reported'}{agent.controller ? <> · controller <span className="text-[#38bdf8] font-mono">{agent.controller}</span></> : ''}</div>
                     </td>
                     <td style={{ padding: '16px 18px' }} className="text-[#94a3b8]">
                       <div className="font-mono text-xs bg-[#080c14] px-2.5 py-1 border border-[#1e293b] inline-block text-[#38bdf8] max-w-sm truncate" title={agent.did}>
@@ -339,32 +270,33 @@ export default function AgentFleetView({
                       </div>
                     </td>
                     <td style={{ padding: '16px 18px' }}>
-                      <span className="px-2 py-1 text-[10px] font-mono font-semibold border border-[#334155] bg-[#111827] text-[#cbd5e1]">
-                        {agent.tier}
-                      </span>
+                      <div className="text-[11px] text-[#cbd5e1]">
+                        {agent.registrationStatus || agent.membershipState || 'unregistered'}
+                        <div className="text-[10px] text-[#94a3b8]">Oracle: {agent.oracleRegistered ? 'registered' : 'not found'}</div>
+                      </div>
                     </td>
                     <td style={{ padding: '16px 18px' }}>
                       <div className="flex flex-wrap gap-1.5 max-w-xs">
-                        {agent.activeTools.map(t => (
-                          <span key={t} className="px-2 py-0.5 text-[10px] font-mono bg-[#111827] border border-[#1e293b] text-[#94a3b8]">
-                            {t}
+                        {agent.devices.length > 0 ? agent.devices.map(d => (
+                          <span key={d.device_id} className="px-2 py-0.5 text-[10px] font-mono bg-[#111827] border border-[#1e293b] text-[#94a3b8]">
+                            {d.device_id}{d.last_seen_at ? ` · seen ${d.last_seen_at}` : ''}
+                          </span>
+                        )) : (agent.hosts || []).map(h => (
+                          <span key={h.host} className="px-2 py-0.5 text-[10px] font-mono bg-[#111827] border border-[#1e293b] text-[#94a3b8]">
+                            {h.host_name || h.host}
                           </span>
                         ))}
                       </div>
+                      <div className="text-[10px] text-[#94a3b8] mt-1">{agent.deploymentScope}</div>
                     </td>
                     <td style={{ padding: '16px 18px' }} className="text-right">
-                      <button
-                        type="button"
-                        onClick={() => handleToggleQuarantine(agent.id)}
-                        style={{ padding: '8px 16px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-                        className={`text-xs uppercase font-bold border transition-colors cursor-pointer ${
-                          agent.quarantined
-                            ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/50 hover:bg-emerald-500/30'
-                            : 'bg-rose-500/20 text-rose-400 border-rose-500/50 hover:bg-rose-500/30'
-                        }`}
-                      >
-                        {agent.quarantined ? 'Release Isolation' : 'Quarantine Agent'}
-                      </button>
+                      <div className="flex flex-wrap gap-1.5 justify-end max-w-xs ml-auto">
+                        {agent.sources.map(s => (
+                          <span key={s} className="px-2 py-0.5 text-[10px] font-mono bg-[#111827] border border-[#1e293b] text-[#94a3b8]">
+                            {s === 'enrolled_device' ? 'device enrollment' : 'fleet membership'}
+                          </span>
+                        ))}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -385,10 +317,10 @@ export default function AgentFleetView({
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-bold font-mono uppercase text-[var(--text-primary,#e6edf3)]">
-                  Cryptographic Key Vault & Sentry Protected Paths
+                  Local Protected-Path Entries (this view only)
                 </h3>
                 <p className="text-xs text-[var(--text-secondary,#8b949e)]">
-                  Any unauthorized filesystem read/write operation targeting these paths triggers instant kernel SIGSTOP and forensic snapshotting.
+                  Entries added here are kept in this browser view only; no host enforcement is claimed or applied from this panel.
                 </p>
               </div>
               <button
@@ -414,10 +346,10 @@ export default function AgentFleetView({
                   </div>
                   <div className="flex items-center gap-4">
                     <span className="text-[10px] text-[var(--text-secondary,#8b949e)]">
-                      {item.accessCount} authorized reads
+                      local entry
                     </span>
                     <span className="px-2 py-0.5 text-[10px] border border-emerald-500/30 text-emerald-400 bg-emerald-500/10">
-                      ENFORCED
+                      LOCAL ONLY
                     </span>
                   </div>
                 </div>
@@ -426,7 +358,7 @@ export default function AgentFleetView({
           </div>
         )}
 
-        {/* Panel 3: ERC-8004 On-Chain Tokens */}
+        {/* Panel 3: Registry records for this account's agents */}
         {activeTab === 'erc8004' && (
           <div
             id="panel-erc8004"
@@ -438,30 +370,24 @@ export default function AgentFleetView({
             <div className="p-4 bg-[var(--surface-secondary,#14171a)] border border-[var(--border,#262b30)] space-y-2">
               <div className="flex items-center gap-2 text-xs font-mono font-bold uppercase text-[var(--text-primary,#e6edf3)]">
                 <Coins className="w-4 h-4 text-emerald-400" />
-                Base Sepolia Testnet Agent Registry
+                Oracle Registry Records (by DID)
               </div>
               <p className="text-xs text-[var(--text-secondary,#8b949e)]">
-                Contract Address:{' '}
-                <span className="text-[var(--text-primary,#e6edf3)] font-mono">
-                  0x72e21e44AdD6d6e7CAa02eaedF078630afC40819
-                </span>
-              </p>
-              <p className="text-[11px] text-[var(--text-secondary,#8b949e)]">
-                Each verified autonomous agent mints an ERC-8004 soulbound reputation token containing its verifiable DID, Ed25519 public key, and institutional privilege bounds.
+                Enrichment is looked up only for agents already associated with this account. Token IDs are not projected here because the registry lookup does not return one; absence is shown as absence.
               </p>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {agents.filter(a => !a.isShadow).map(a => (
+              {agents.map(a => (
                 <div key={a.id} className="p-4 bg-[var(--surface-secondary,#14171a)] border border-[var(--border,#262b30)] space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-mono font-bold text-[var(--text-primary,#e6edf3)]">{a.name}</span>
                     <span className="px-1.5 py-0.5 text-[9px] font-mono border border-cyan-500/30 text-cyan-400 bg-cyan-500/10">
-                      ON-CHAIN
+                      {a.oracleRegistered ? 'ORACLE-REGISTERED' : 'NOT IN ORACLE'}
                     </span>
                   </div>
                   <div className="text-[11px] font-mono text-[var(--text-secondary,#8b949e)]">
-                    Token ID: {a.erc8004Token}
+                    Controller: {a.controller || 'Not reported'}
                   </div>
                   <div className="text-[10px] font-mono text-[var(--text-secondary,#8b949e)] truncate">
                     Signer: {a.did}

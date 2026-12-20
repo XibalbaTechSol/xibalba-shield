@@ -1,5 +1,3 @@
-import { DEMO_MODE } from './demoMode.js'
-
 export const DEFAULT_ORACLE_URL = 'https://integrity-oracle-arx5e7ap3q-uc.a.run.app'
 export const DEFAULT_BCC_MIDDLEWARE_URL = 'https://bcc-middleware-arx5e7ap3q-uc.a.run.app'
 export const DEFAULT_SUPER_CORTEX_URL = 'http://127.0.0.1:4174'
@@ -294,202 +292,67 @@ export class ShieldApi {
   }
 
   /**
-   * Fetches unified agent fleet across all three live planes:
-   * 1. GCloud Oracle (Source of cryptographic identity and XNS handle claims)
-   * 2. Super-Cortex (Cognitive memory fabric scopes and provenance counts)
-   * 3. Shield Host (Real Linux /proc process discovery, PIDs, and local egress profiles)
+   * Account fleet enriched from live planes. The base roster is ONLY this
+   * account's fleet projection (/api/shield/agents: tenant enrollment +
+   * ontology memberships, Oracle-enriched by DID server-side). Local cockpit
+   * discoveries and Super-Cortex scope counts enrich fleet agents matched by
+   * DID/handle; they never add agents the account is not associated with,
+   * and no demo catalog is merged in.
    */
   async fetchHybridAgentFleet(localToken = '') {
-    const [oracleAgents, cortexStatus, cortexScopes, localAgents, backendAgentsRes] = await Promise.all([
-      this.fetchOracleAgents(),
+    const [projection, cortexStatus, cortexScopes, localAgents] = await Promise.all([
+      this.agents().catch(() => ({ agents: [] })),
       this.fetchSuperCortexStatus(),
       this.fetchSuperCortexScopes(),
       this.fetchLocalCockpitAgents(localToken),
-      this.agents().catch(() => ({ agents: [] })),
     ])
 
-    const backendAgents = (backendAgentsRes && backendAgentsRes.agents) || []
+    const agents = (Array.isArray(projection?.agents) ? projection.agents : []).map((a) => ({
+      id: a.agent_id,
+      did: a.did || a.agent_id,
+      handle: a.handle || '',
+      name: a.display_name || a.name || a.handle || a.agent_id,
+      registrationStatus: a.registration_status || '',
+      membershipState: a.membership_state || '',
+      oracleRegistered: Boolean(a.oracle_registered),
+      controller: a.controller || a.wallet_address || '',
+      deploymentScope: a.deployment_scope || 'TenantSoftware',
+      devices: a.devices || [],
+      hosts: a.hosts || [],
+      sources: a.sources || [],
+      synthetic: Boolean(a.synthetic),
+      pid: 0,
+      quarantined: false,
+      isShadow: false,
+      egress: 'Not reported',
+      cortexMemories: null,
+      cortexScope: null,
+    }))
+    const byDid = new Map(agents.map((a) => [a.did, a]))
 
-    const KNOWN_MAP = {
-      'did:integrity:2ea17967f7a65589d570ca7e800844701fb36e6aa7374243e8766de8651f6bc4': {
-        handle: 'shield.local',
-        name: 'Xibalba Shield Local Cockpit',
-        role: 'Single-Device Security Boundary & Break-Glass Cockpit',
-        worktree: 'xibalba-shield',
-        tier: 'Tier 1 (High Trust / Ed25519)',
-        erc8004Token: '0x72e21e44AdD6d6e7CAa02eaedF078630afC40819 (Token #0)',
-      },
-      'did:integrity:228c2bfa6b1fde21e026115b38f249a492b668125b2efe816d15340e62dc7afa': {
-        handle: 'shield.cloud',
-        name: 'Xibalba Shield Cloud Node',
-        role: 'Cloud Security Node & Fleet EDR Controller',
-        worktree: 'xibalba-shield',
-        tier: 'Tier 1 (High Trust / Ed25519)',
-        erc8004Token: '0x72e21e44AdD6d6e7CAa02eaedF078630afC40819 (Token #5)',
-      },
-      'did:integrity:68fed1331613937555a59398223e8e87520a87dd0305aac4fd7ecdc32a14a861': {
-        handle: 'xibalba.integrity',
-        name: 'Hermes Global Orchestrator (Xibalba)',
-        role: 'Executive COO/CTO & Quantitative Control Systems Engineer',
-        worktree: 'xibalba-agent',
-        tier: 'Tier 1 (High Trust / Ed25519)',
-        erc8004Token: '0x72e21e44AdD6d6e7CAa02eaedF078630afC40819 (Token #0)',
-      },
-      'did:integrity:b1a72980e8e45e97c7b92982a89b1963e470b45fa955c9bd245f046e1e32e39a': {
-        handle: 'agy',
-        name: 'Antigravity Orchestrator (AGY)',
-        role: 'Executive COO / Project Dispatcher',
-        worktree: 'integrity-core',
-        tier: 'Tier 1 (High Trust / Ed25519)',
-        erc8004Token: '0x72e21e44AdD6d6e7CAa02eaedF078630afC40819 (Token #4)',
-      },
-      'did:integrity:f07438ae1fb67f6ab1a21df87fb4771bead162c502c6e98cfa0bbdd7020a7e75': {
-        handle: 'claude',
-        name: 'Claude Code Engineer',
-        role: 'Core Systems Developer & Security Auditor',
-        worktree: 'ui-cloud-shell',
-        tier: 'Tier 2 (Developer / Ed25519)',
-        erc8004Token: '0x72e21e44AdD6d6e7CAa02eaedF078630afC40819 (Token #2)',
-      },
-      'did:integrity:d73b98dd869948c27c7cc16d53683779a23c46daf3020e221955d67d1a8723c5': {
-        handle: 'codex',
-        name: 'Codex AI Dev',
-        role: 'Backend Microservices Developer',
-        worktree: 'xibalba-cortex',
-        tier: 'Tier 2 (Developer / Ed25519)',
-        erc8004Token: '0x72e21e44AdD6d6e7CAa02eaedF078630afC40819 (Token #3)',
-      },
-      'did:integrity:b812b3dbc5fbbe922ce240c1e48f5852bf4411016c4f708803f3dc550fc50346': {
-        handle: 'nurse-rachel',
-        name: 'Nurse Rachel (Personal Care Agency OS)',
-        role: 'Clinical Care Coordinator (Heritage Health Services)',
-        worktree: 'openui-gaia',
-        tier: 'Tier 1 (High Trust / Ed25519)',
-        erc8004Token: '0x72e21e44AdD6d6e7CAa02eaedF078630afC40819 (Token #1)',
-      },
-    }
-
-    const merged = new Map()
-
-    // 1. Known-agent catalog is demo fixture data only. In production the
-    // roster contains only agents a live plane actually returned.
-    for (const [did, meta] of DEMO_MODE ? Object.entries(KNOWN_MAP) : []) {
-      merged.set(did, {
-        id: `agent-${did.slice(15, 23)}`,
-        did,
-        handle: meta.handle,
-        name: meta.name,
-        role: meta.role,
-        worktree: meta.worktree,
-        tier: meta.tier,
-        erc8004Token: meta.erc8004Token,
-        status: 'STANDBY',
-        quarantined: false,
-        isShadow: false,
-        egress: 'Strict',
-        pid: 0,
-        lastActive: 'Standby (demo)',
-        oracleVerified: false,
-        cortexMemories: null,
-        source: 'demo',
-        synthetic: true,
-        plane: 'Demo fixture',
-      })
-    }
-
-    // 2. Merge live Oracle agents
-    for (const oa of oracleAgents) {
-      const did = oa.id || oa.did
-      if (!did) continue
-      const existing = merged.get(did) || {
-        id: `oracle-${did.slice(15, 23)}`,
-        did,
-        handle: oa.handle || did.slice(15, 27),
-        name: oa.name || (oa.handle ? `@${oa.handle}` : did.slice(0, 24)),
-        role: 'GCloud Oracle Registered Agent',
-        worktree: 'gcloud-oracle',
-        tier: oa.verification_tier != null ? `Tier ${oa.verification_tier} (Oracle)` : 'Tier unknown (Oracle)',
-        erc8004Token: oa.erc8004_binding_status || 'Unknown',
-        status: 'REGISTERED',
-        quarantined: false,
-        isShadow: false,
-        egress: 'Unknown',
-        pid: 0,
-        lastActive: 'Oracle registry (no liveness)',
-        oracleVerified: true,
-        cortexMemories: null,
-        source: 'oracle',
-        synthetic: false,
-        plane: 'Integrity GCloud',
-      }
-      if (oa.handle) existing.handle = oa.handle
-      existing.oracleVerified = true
-      existing.source = 'oracle'
-      existing.synthetic = false
-      if (!existing.pid) existing.status = 'REGISTERED'
-      merged.set(did, existing)
-    }
-
-    // 3. Merge host local agents (/proc discoveries)
     for (const la of localAgents) {
-      const did = la.agent_id
-      if (!did) continue
-      const item = merged.get(did)
-      if (item) {
-        if (la.handle) item.handle = la.handle
-        if (la.name) item.name = la.name
-        if (la.pid) {
-          item.pid = la.pid
-          item.status = 'ACTIVE'
-          item.lastActive = `Live PID ${la.pid}`
-        }
-        if (la.status === 'quarantined') {
-          item.quarantined = true
-          item.status = 'QUARANTINED'
-        }
-        if (la.egress_profile) {
-          item.egress = la.egress_profile === 'llm_apis_only' ? 'Strict' : la.egress_profile
-        }
-      } else {
-        merged.set(did, {
-          id: `local-${did.slice(0, 8)}`,
-          did,
-          handle: la.handle || did.slice(0, 12),
-          name: la.name || (la.handle ? `@${la.handle}` : did),
-          role: la.role || 'Host Discovered Process',
-          worktree: la.worktree || 'host-local',
-          tier: la.tier || 'Tier 0 (Host Process)',
-          erc8004Token: la.erc8004_token || 'Unlinked',
-          status: la.status ? la.status.toUpperCase() : 'UNKNOWN',
-          source: la.source || 'local_cockpit',
-          synthetic: Boolean(la.synthetic),
-          quarantined: la.status === 'quarantined',
-          isShadow: la.status === 'shadow_unregistered',
-          egress: la.egress_profile || 'Strict',
-          pid: la.pid || 0,
-          lastActive: la.pid ? `Live PID ${la.pid}` : 'Host Process',
-          oracleVerified: Boolean(la.oracle_verified),
-          cortexMemories: la.cortex_memories ?? null,
-          plane: 'Shield Host Loopback',
-        })
-      }
+      const item = byDid.get(la.agent_id)
+      if (!item) continue
+      if (la.pid) item.pid = la.pid
+      if (la.status === 'quarantined') item.quarantined = true
+      if (la.egress_profile) item.egress = la.egress_profile
     }
 
-    // 4. Enrich with Super-Cortex scope counts
     for (const sc of cortexScopes) {
-      const agentKey = sc.agent_id || ''
-      for (const [, item] of merged.entries()) {
-        if (item.handle === agentKey || item.handle.toLowerCase().includes(agentKey) || (agentKey && item.name.toLowerCase().includes(agentKey))) {
-          item.cortexMemories = sc.memory_count || 0
-          item.cortexScope = sc.scope_id
+      const agentKey = String(sc.agent_id || '').toLowerCase()
+      if (!agentKey) continue
+      for (const item of agents) {
+        if ((item.handle || '').toLowerCase() === agentKey) {
+          item.cortexMemories = sc.memory_count ?? null
+          item.cortexScope = sc.scope_id || null
         }
       }
     }
 
     return {
-      agents: Array.from(merged.values()),
+      agents,
       planeStatus: {
-        oracle: { online: oracleAgents.length > 0, source: oracleAgents.length ? 'oracle' : 'unavailable', url: DEFAULT_ORACLE_URL, count: oracleAgents.length },
+        backend: { online: Array.isArray(projection?.agents), source: 'fleet_projection', count: agents.length },
         cortex: { online: cortexStatus.status === 'online', source: cortexStatus.status === 'online' ? 'super_cortex' : 'unavailable', url: DEFAULT_SUPER_CORTEX_URL, events: cortexStatus.event_count ?? null, memories: cortexStatus.memories ?? null },
         host: { online: localAgents.length > 0, source: localAgents.length ? 'local_cockpit' : 'unavailable', url: DEFAULT_LOCAL_COCKPIT_URL, count: localAgents.length },
       },

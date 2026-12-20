@@ -29,6 +29,12 @@ services:
         generateValue: true
       - key: SHIELD_PUBLIC_BASE_URL
         sync: false
+      # Ontology fleet snapshot (TTL of xb:FleetMembership triples) behind
+      # /api/shield/agents; produce with `python -m shield.build_fleet_snapshot`
+      # and deliver as a Render secret file, e.g. /etc/secrets/fleet.ttl.
+      # Unset: the fleet projection reports enrollment-only memberships.
+      - key: SHIELD_FLEET_SNAPSHOT_FILE
+        sync: false
       - key: AUTH0_DOMAIN
         value: dev-17fzdbemoh2eupfy.us.auth0.com
       - key: AUTH0_CLIENT_ID

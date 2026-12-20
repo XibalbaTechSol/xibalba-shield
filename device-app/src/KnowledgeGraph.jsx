@@ -1,80 +1,70 @@
-import { useState, useMemo, useRef } from 'react'
+import { useState, useMemo, useRef, useEffect } from 'react'
 import {
   Search,
   RotateCcw,
   Zap,
   ExternalLink,
 } from 'lucide-react'
-import { DEMO_MODE, demoSeed } from './demoMode'
+import { resolveBridge } from './bridge'
 
-const INITIAL_NODES = [
-  // Agents
-  { id: 'agent-rachel', type: 'agent', label: 'Nurse Rachel', sub: 'Clinical OS (did:integrity:b812...)', x: 260, y: 160, status: 'protected', threat: 'none' },
-  { id: 'agent-agy', type: 'agent', label: 'AGY Antigravity', sub: 'Operator (did:integrity:b1a7...)', x: 440, y: 130, status: 'protected', threat: 'none', token: '#10774' },
-  { id: 'agent-claude', type: 'agent', label: 'Claude Code', sub: 'Auditor (did:integrity:f074...)', x: 620, y: 160, status: 'protected', threat: 'none' },
-  { id: 'agent-shield-local', type: 'agent', label: 'shield.local', sub: 'Edge JEV Daemon (did:integrity:68fe...)', x: 200, y: 290, status: 'protected', threat: 'none' },
-  { id: 'agent-shield-cloud', type: 'agent', label: 'shield.cloud', sub: 'Fleet Defense (did:integrity:2ea1...)', x: 700, y: 290, status: 'protected', threat: 'none' },
-  { id: 'agent-shadow', type: 'agent', label: 'Shadow Agent', sub: 'Unregistered Process (PID: 4192)', x: 440, y: 460, status: 'critical', threat: 'high' },
 
-  // Endpoints / Hosts
-  { id: 'host-workstation', type: 'host', label: 'xibalba-workstation', sub: 'Linux 6.8 · POSIX 0600', x: 120, y: 210, status: 'protected', threat: 'none' },
-  { id: 'host-prod-node', type: 'host', label: 'linux-prod-node-01', sub: 'Cluster Gateway · eBPF Ring 0', x: 790, y: 210, status: 'protected', threat: 'none' },
 
-  // MCP Tools
-  { id: 'tool-bash', type: 'tool', label: 'mcp_bash_exec', sub: 'Shell Execution Tool', x: 340, y: 320, status: 'guarded', threat: 'medium' },
-  { id: 'tool-fs', type: 'tool', label: 'mcp_fs_write', sub: 'Filesystem Access Tool', x: 480, y: 250, status: 'guarded', threat: 'none' },
-  { id: 'tool-cortex', type: 'tool', label: 'super_cortex', sub: 'Cognitive Memory Fabric', x: 520, y: 350, status: 'protected', threat: 'none' },
-  { id: 'tool-wallet', type: 'tool', label: 'solana_actor_wallet', sub: 'Web3 Actor 0x388D...', x: 380, y: 200, status: 'protected', threat: 'none' },
-
-  // OPA Rego Policies
-  { id: 'policy-firewall', type: 'policy', label: 'mcp_firewall.rego', sub: 'OPA Tool Call Guardrail', x: 280, y: 420, status: 'enforced', threat: 'none' },
-  { id: 'policy-hipaa', type: 'policy', label: 'hipaa_phi_confinement', sub: 'HIPAA §164.312 Safeguard', x: 180, y: 90, status: 'enforced', threat: 'none' },
-  { id: 'policy-breaker', type: 'policy', label: 'wallet_breaker.rego', sub: 'Budget & Gas Breaker', x: 560, y: 70, status: 'enforced', threat: 'none' },
-  { id: 'policy-egress', type: 'policy', label: 'network_egress.rego', sub: 'Domain & Socket Allowlist', x: 640, y: 420, status: 'enforced', threat: 'none' },
-
-  // Network Destinations
-  { id: 'net-openai', type: 'network', label: 'api.openai.com', sub: 'Authorized HTTPS 443', x: 760, y: 90, status: 'allowed', threat: 'none' },
-  { id: 'net-base', type: 'network', label: 'sepolia.base.org', sub: 'Base Sepolia RPC 8545', x: 460, y: 20, status: 'allowed', threat: 'none' },
-  { id: 'net-c2', type: 'network', label: 'c2-malicious.xyz', sub: 'TCP 4444 (BLOCKED)', x: 580, y: 520, status: 'blocked', threat: 'critical' },
-
-  // Incident
-  { id: 'inc-exfil', type: 'threat', label: 'Exfil Blocked #104', sub: 'Blocked unauthorized egress', x: 720, y: 480, status: 'contained', threat: 'critical' },
-]
-
-const INITIAL_EDGES = [
-  // Agents to hosts
-  { source: 'agent-rachel', target: 'host-workstation', label: 'runs_on' },
-  { source: 'agent-shield-local', target: 'host-workstation', label: 'runs_on' },
-  { source: 'agent-agy', target: 'host-workstation', label: 'runs_on' },
-  { source: 'agent-claude', target: 'host-prod-node', label: 'runs_on' },
-  { source: 'agent-shield-cloud', target: 'host-prod-node', label: 'runs_on' },
-  { source: 'agent-shadow', target: 'host-workstation', label: 'unregistered_run' },
-
-  // Agents to tools
-  { source: 'agent-rachel', target: 'tool-fs', label: 'accesses' },
-  { source: 'agent-agy', target: 'tool-bash', label: 'invokes' },
-  { source: 'agent-agy', target: 'tool-wallet', label: 'signs_with' },
-  { source: 'agent-agy', target: 'tool-cortex', label: 'memories' },
-  { source: 'agent-claude', target: 'tool-cortex', label: 'audits' },
-  { source: 'agent-shadow', target: 'tool-bash', label: 'unauthorized_call' },
-
-  // Policies enforcing tools and agents
-  { source: 'policy-hipaa', target: 'agent-rachel', label: 'governs' },
-  { source: 'policy-breaker', target: 'tool-wallet', label: 'caps_budget' },
-  { source: 'policy-firewall', target: 'tool-bash', label: 'filters_calls' },
-  { source: 'policy-egress', target: 'agent-shield-local', label: 'enforces' },
-
-  // Tools/Agents to network
-  { source: 'agent-shield-cloud', target: 'net-openai', label: 'inference' },
-  { source: 'tool-wallet', target: 'net-base', label: 'erc8004_tx' },
-  { source: 'agent-shadow', target: 'net-c2', label: 'exfil_attempt' },
-  { source: 'policy-egress', target: 'net-c2', label: 'blocks_flow' },
-  { source: 'net-c2', target: 'inc-exfil', label: 'generated_event' },
-]
+// This device's graph, from the local cockpit bridge (/local/agents via
+// bridge.overview()): agents actually discovered/registered on THIS host,
+// all running on this one endpoint. A dedicated per-endpoint enforcer
+// (shield.local.<endpoint>) is minted and bound on its own device, so it
+// appears here only on that device. The shared cloud adjudicator is shown
+// in the cloud console's account fleet, not invented on the endpoint.
+function buildLocalGraph(agents, deviceLabel) {
+  const nodes = [{
+    id: 'host:this-device', type: 'host',
+    label: deviceLabel || 'This device', sub: 'Local endpoint',
+    x: 480, y: 430, status: 'guarded', threat: 'unknown',
+  }];
+  const edges = [];
+  (agents || []).forEach((a, i) => {
+    const agentId = a.agent_id || a.id || a.did || '';
+    if (!agentId) return;
+    const perRow = 4;
+    const x = 140 + (i % perRow) * 230;
+    const y = 170 + Math.floor(i / perRow) * 150;
+    const shadow = a.status === 'shadow_unregistered';
+    const quarantined = a.status === 'quarantined';
+    nodes.push({
+      id: `agent:${agentId}`,
+      type: 'agent',
+      label: a.handle || a.name || agentId,
+      sub: agentId,
+      x, y,
+      status: shadow ? 'critical' : quarantined ? 'contained' : (a.oracle_verified ? 'protected' : 'guarded'),
+      threat: shadow ? 'high' : quarantined ? 'medium' : 'unknown',
+    });
+    edges.push({ source: `agent:${agentId}`, target: 'host:this-device', label: 'runs_on' });
+  });
+  return { nodes, edges };
+}
 
 export function KnowledgeGraph({ cloudConsoleUrl = 'https://xibalba-shield.onrender.com' }) {
-  const [nodes] = useState(() => demoSeed(INITIAL_NODES, []))
-  const [edges] = useState(() => demoSeed(INITIAL_EDGES, []))
+  const [nodes, setNodes] = useState([])
+  const [edges, setEdges] = useState([])
+  const [loadError, setLoadError] = useState('')
+  useEffect(() => {
+    let cancelled = false;
+    const bridge = resolveBridge();
+    if (!bridge?.overview) {
+      setLoadError('No local cockpit bridge connected. Open this graph from the device cockpit to see agents discovered on this endpoint.');
+      return;
+    }
+    bridge.overview()
+      .then((data) => {
+        if (cancelled) return;
+        const { nodes: n, edges: e } = buildLocalGraph(data?.agents || [], data?.status?.device_id || '');
+        setNodes(n);
+        setEdges(e);
+      })
+      .catch((err) => { if (!cancelled) setLoadError(String(err?.message || err)); });
+    return () => { cancelled = true; }
+  }, [])
   const [selectedNode, setSelectedNode] = useState(null)
   const [blastRadiusMode, setBlastRadiusMode] = useState(false)
   const [filterType, setFilterType] = useState('ALL')
@@ -169,14 +159,14 @@ export function KnowledgeGraph({ cloudConsoleUrl = 'https://xibalba-shield.onren
 
   return (
     <div className="kg-view-container">
-      {DEMO_MODE ? <p role="note"><b>DEMO MODE</b>: simulated topology fixture (source: demo), not observed telemetry.</p> : nodes.length === 0 ? <p role="note">Topology unavailable: no live graph source is connected. Enable VITE_SHIELD_DEMO_MODE=1 for the labeled demo graph.</p> : null}
+      {loadError ? <p role="alert">{loadError}</p> : nodes.length <= 1 ? <p role="note">No agents have been discovered on this device yet.</p> : null}
       {/* Control Bar */}
       <div className="kg-toolbar">
         <div className="kg-search-wrap">
           <Search size={14} className="kg-search-icon" />
           <input
             type="search"
-            placeholder="Search agents, tools, policies, hosts..."
+            placeholder="Search agents or hosts..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="kg-search-input"
@@ -184,26 +174,14 @@ export function KnowledgeGraph({ cloudConsoleUrl = 'https://xibalba-shield.onren
         </div>
 
         <div className="kg-filter-group" role="radiogroup" aria-label="Filter entity type">
-          {['ALL', 'agent', 'host', 'tool', 'policy', 'network', 'threat'].map((type) => (
+          {['ALL', 'agent', 'host'].map((type) => (
             <button
               key={type}
               type="button"
               className={`kg-filter-btn ${filterType === type ? 'active' : ''}`}
               onClick={() => setFilterType(type)}
             >
-              {type === 'ALL'
-                ? 'All'
-                : type === 'agent'
-                ? 'Agents'
-                : type === 'host'
-                ? 'Hosts'
-                : type === 'tool'
-                ? 'Tools'
-                : type === 'policy'
-                ? 'Policies'
-                : type === 'network'
-                ? 'Network'
-                : 'Threats'}
+              {type === 'ALL' ? 'All' : type === 'agent' ? 'Agents' : 'Hosts'}
             </button>
           ))}
         </div>
@@ -429,10 +407,7 @@ export function KnowledgeGraph({ cloudConsoleUrl = 'https://xibalba-shield.onren
           <div className="kg-legend-items">
             <span className="kg-legend-item"><i style={{ background: '#38bdf8' }} /> Agent</span>
             <span className="kg-legend-item"><i style={{ background: '#a855f7' }} /> Host</span>
-            <span className="kg-legend-item"><i style={{ background: '#f97316' }} /> MCP Tool</span>
-            <span className="kg-legend-item"><i style={{ background: '#10b981' }} /> OPA Policy</span>
-            <span className="kg-legend-item"><i style={{ background: '#06b6d4' }} /> Network</span>
-            <span className="kg-legend-item"><i style={{ background: '#ef4444' }} /> High Threat</span>
+            <span className="kg-legend-item"><i style={{ background: '#ef4444' }} /> Unregistered / High Threat</span>
           </div>
         </div>
 
@@ -500,33 +475,30 @@ export function KnowledgeGraph({ cloudConsoleUrl = 'https://xibalba-shield.onren
               </div>
 
               <div className="kg-drawer-actions">
-                {selectedNode.type === 'agent' && (
-                  <button
-                    type="button"
-                    className="btn btn-danger"
-                    onClick={() => alert(`Quarantine triggered for ${selectedNode.label}`)}
-                  >
-                    Quarantine Agent
-                  </button>
-                )}
-                {selectedNode.type === 'tool' && (
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    onClick={() => alert(`Rego firewall rule generated for ${selectedNode.label}`)}
-                  >
-                    Create OPA Guardrail
-                  </button>
-                )}
-                {selectedNode.type === 'network' && selectedNode.status !== 'blocked' && (
-                  <button
-                    type="button"
-                    className="btn btn-danger"
-                    onClick={() => alert(`Blocked network traffic to ${selectedNode.label}`)}
-                  >
-                    Block Flow (nftables)
-                  </button>
-                )}
+                {selectedNode.type === 'agent' && (() => {
+                  const bridge = resolveBridge();
+                  const agentId = selectedNode.sub;
+                  if (!bridge?.quarantineAgent) {
+                    return <button type="button" className="btn btn-secondary" disabled title="Per-agent quarantine is not wired on this transport">Quarantine not wired on this transport</button>;
+                  }
+                  return (
+                    <button
+                      type="button"
+                      className="btn btn-danger"
+                      onClick={async () => {
+                        try {
+                          await bridge.quarantineAgent(agentId, 'kg_operator_action');
+                          setNodes((prev) => prev.map((n) => (n.id === selectedNode.id ? { ...n, status: 'contained', threat: 'medium' } : n)));
+                          setSelectedNode((prev) => (prev ? { ...prev, status: 'contained', threat: 'medium' } : prev));
+                        } catch (err) {
+                          setLoadError(String(err?.message || err));
+                        }
+                      }}
+                    >
+                      Quarantine Agent
+                    </button>
+                  );
+                })()}
                 <button
                   type="button"
                   className="btn btn-secondary"

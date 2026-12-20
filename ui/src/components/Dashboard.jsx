@@ -162,14 +162,11 @@ export const PAGE_SUBTABS = {
     ],
   },
   graph: {
-    placeholder: 'Search nodes by DID, tool, policy, or host…',
+    placeholder: 'Search nodes by DID or host…',
     tabs: [
       { id: 'ALL', label: 'All Entities' },
       { id: 'agent', label: 'Agents' },
       { id: 'host', label: 'Hosts' },
-      { id: 'tool', label: 'MCP Tools' },
-      { id: 'policy', label: 'OPA Policies' },
-      { id: 'threat', label: 'Threat Paths' },
     ],
   },
   policies: {
