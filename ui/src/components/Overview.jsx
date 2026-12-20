@@ -45,49 +45,6 @@ const RESPONDER_DEFINITIONS = [
   { key: 'block_flow', label: 'Block network flow', description: 'Install a scoped network block after kernel runtime proof.' },
 ]
 
-// Demo-only monitored-agent fixtures (seeded only in VITE_SHIELD_DEMO_MODE).
-const DEFAULT_MONITORED_AGENTS = [
-  {
-    id: 'agent:integrity-core',
-    name: 'Integrity Core Daemon',
-    role: 'Autonomous Transaction Sentinel',
-    did: 'did:integrity:b1a72980e8e45e97c7b92982a89b1963e470b45fa955c9bd245f046e1e32e39a',
-    status: 'ACTIVE',
-    confinement: 'Enforced (eBPF)',
-    egress: 'Whitelisted API Only',
-    quarantined: false,
-  },
-  {
-    id: 'agent:claude-code',
-    name: 'Claude Code Harness',
-    role: 'Developer Agent Harness',
-    did: 'did:integrity:f07438ae1fb67f6ab1a21df87fb4771bead162c502c6e98cfa0bbdd7020a7e75',
-    status: 'ACTIVE',
-    confinement: 'Enforced (POSIX)',
-    egress: 'Localhost + Anthropic API',
-    quarantined: false,
-  },
-  {
-    id: 'agent:hermes-orchestrator',
-    name: 'Hermes Fleet Orchestrator',
-    role: 'Distributed Cloud Sentinel',
-    did: 'did:integrity:68fed1331613937555a59398223e8e87520a87dd0305aac4fd7ecdc32a14a861',
-    status: 'ACTIVE',
-    confinement: 'Enforced (Cgroup v2)',
-    egress: 'A2A Gateway Encrypted',
-    quarantined: false,
-  },
-  {
-    id: 'agent:shadow-unknown',
-    name: 'Unregistered Python Worker',
-    role: 'Shadow AI Detection (Unverified DID)',
-    did: 'did:unknown:unverified-process-94301',
-    status: 'DETECTED',
-    confinement: 'Strictly Gated',
-    egress: 'BLOCKED (SIGSTOP)',
-    quarantined: true,
-  },
-]
 
 // Professional SVG Graph Component with Polygon Fills & Gridlines
 function ActivityGraph({ title, eyebrow, buckets, series, maxOverride = null, unit = '', badgeText = '' }) {
@@ -189,8 +146,25 @@ export function Overview({ data, protectedCount, openView, preview: _preview = f
   const [isDiskEncryption, setIsDiskEncryption] = useState(() => demoSeed(true, null))
   const [isTpm, setIsTpm] = useState(() => demoSeed(true, null))
 
-  // Monitored Agents / Shadow AI roster state
-  const [agentList, setAgentList] = useState(() => demoSeed(DEFAULT_MONITORED_AGENTS, []))
+  // Monitored agents = this account's fleet projection (Dashboard data.agents,
+  // from /api/shield/agents). No demo roster is seeded for agents.
+  const agentList = (data.agents || []).map((a) => ({
+    id: a.agent_id,
+    name: a.display_name || a.name || a.handle || a.agent_id,
+    did: a.did || a.agent_id || '',
+    status:
+      a.registration_status === 'registered' || a.membership_state === 'Registered'
+        ? 'REGISTERED'
+        : String(a.registration_status || a.membership_state || 'UNREGISTERED').toUpperCase(),
+    oracleRegistered: Boolean(a.oracle_registered),
+    scope: a.deployment_scope || 'TenantSoftware',
+    placement:
+      (a.devices || []).map((d) => d.device_id).join(', ') ||
+      (a.hosts || []).map((h) => h.host_name || h.host).join(', ') ||
+      'Not device-bound',
+    sources: (a.sources || []).map((s) => (s === 'enrolled_device' ? 'device enrollment' : 'fleet membership')).join(' + ') || 'Not reported',
+    quarantined: false,
+  }))
 
   // Avira Threat Scan Modal State
   const [aviraModalOpen, setAviraModalOpen] = useState(false)
@@ -418,22 +392,6 @@ export function Overview({ data, protectedCount, openView, preview: _preview = f
     a.click()
     document.body.removeChild(a)
     URL.revokeObjectURL(url)
-  }
-
-  // Toggle Agent Quarantine Handler
-  const toggleAgentQuarantine = (agentId) => {
-    setAgentList((prev) =>
-      prev.map((agent) =>
-        agent.id === agentId
-          ? {
-              ...agent,
-              quarantined: !agent.quarantined,
-              status: !agent.quarantined ? 'QUARANTINED' : 'ACTIVE',
-              confinement: !agent.quarantined ? 'SIGSTOP Frozen' : 'Enforced',
-            }
-          : agent
-      )
-    )
   }
 
   return (
@@ -948,17 +906,17 @@ export function Overview({ data, protectedCount, openView, preview: _preview = f
             <thead>
               <tr>
                 <th>Agent Identity</th>
-                <th>Role / Assignment</th>
+                <th>Scope / Placement</th>
                 <th>Cryptographic DID</th>
                 <th>Status</th>
-                <th>Confinement</th>
-                <th>Network Egress</th>
-                <th>Actions</th>
+                <th>Oracle</th>
+                <th>Sources</th>
+                <th>Containment</th>
               </tr>
             </thead>
             <tbody>
               {agentList.length === 0 && (
-                <tr><td colSpan={7}>No monitored agents reported. Demo roster requires VITE_SHIELD_DEMO_MODE=1.</td></tr>
+                <tr><td colSpan={7}>No agents associated with this account are reported by the fleet projection.</td></tr>
               )}
               {agentList.map((agent) => (
                 <tr key={agent.id} style={{ background: agent.quarantined ? 'rgba(216, 131, 131, 0.08)' : 'transparent' }}>
@@ -966,37 +924,27 @@ export function Overview({ data, protectedCount, openView, preview: _preview = f
                     <b>{agent.name}</b>
                     <div className="mono" style={{ fontSize: 10, color: 'var(--ink-muted)' }}>{agent.id}</div>
                   </td>
-                  <td>{agent.role}</td>
+                  <td>{agent.scope}<div className="mono" style={{ fontSize: 10, color: 'var(--ink-muted)' }}>{agent.placement}</div></td>
                   <td className="mono" style={{ fontSize: 11 }}>
                     {agent.did.slice(0, 22)}…
                   </td>
                   <td>
-                    <span className={`chip ${agent.status === 'ACTIVE' ? 'ready' : 'danger'}`}>
+                    <span className={`chip ${agent.status === 'REGISTERED' ? 'ready' : 'danger'}`}>
                       {agent.status}
                     </span>
                   </td>
                   <td>
-                    <span className="mono" style={{ fontSize: 11 }}>{agent.confinement}</span>
+                    <span className="mono" style={{ fontSize: 11 }}>{agent.oracleRegistered ? 'Registered' : 'Not found'}</span>
                   </td>
                   <td>
-                    <span className="mono" style={{ fontSize: 11, color: agent.quarantined ? 'var(--danger)' : 'var(--accent)' }}>
-                      {agent.egress}
+                    <span className="mono" style={{ fontSize: 11, color: 'var(--accent)' }}>
+                      {agent.sources}
                     </span>
                   </td>
-                  <td>
-                    <button
-                      type="button"
-                      onClick={() => toggleAgentQuarantine(agent.id)}
-                      style={{
-                        padding: '2px 8px',
-                        fontSize: 10,
-                        borderColor: agent.quarantined ? 'var(--success)' : 'var(--danger)',
-                        color: agent.quarantined ? 'var(--success)' : 'var(--danger)',
-                        background: agent.quarantined ? 'var(--success-wash)' : 'var(--danger-wash)',
-                      }}
-                    >
-                      {agent.quarantined ? 'Un-Quarantine' : 'Quarantine'}
-                    </button>
+<td>
+                    <span className="mono" style={{ fontSize: 10, color: 'var(--ink-muted)' }} title="Per-agent containment is not wired to a control-plane endpoint in this view">
+                      Not wired
+                    </span>
                   </td>
                 </tr>
               ))}
