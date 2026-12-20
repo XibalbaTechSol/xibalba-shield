@@ -35,6 +35,9 @@ dependencies = [
     "jsonschema>=4.23.0",
     "psycopg[binary]>=3.1.0",
     "requests>=2.34.2",
+    # shield/backend/fleet_projection.py: parses the ops-produced xb:FleetMembership
+    # TTL snapshot (SHIELD_FLEET_SNAPSHOT_FILE) behind /api/shield/agents.
+    "rdflib>=7,<8",
     # The one shared Auth0 implementation (see [tool.uv.sources] pin below).
     "xibalba-auth0",
 ]
