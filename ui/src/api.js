@@ -1,5 +1,5 @@
 export const DEFAULT_ORACLE_URL = 'https://integrity-oracle.onrender.com'
-export const DEFAULT_BCC_MIDDLEWARE_URL = 'https://bcc-middleware-arx5e7ap3q-uc.a.run.app'
+export const DEFAULT_BCC_MIDDLEWARE_URL = 'https://bcc-middleware.onrender.com'
 export const DEFAULT_SUPER_CORTEX_URL = 'http://127.0.0.1:4174'
 export const DEFAULT_LOCAL_COCKPIT_URL = 'http://127.0.0.1:8788'
 

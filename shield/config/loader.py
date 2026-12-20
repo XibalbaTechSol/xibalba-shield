@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 DEFAULT_BCC_MIDDLEWARE_URL = os.environ.get(
-    "BCC_MIDDLEWARE_URL", "https://bcc-middleware-arx5e7ap3q-uc.a.run.app"
+    "BCC_MIDDLEWARE_URL", "https://bcc-middleware.onrender.com"
 )
 DEFAULT_ORACLE_URL = (
     os.environ.get("XIBALBA_ORACLE_URL")
