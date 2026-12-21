@@ -78,13 +78,18 @@ def test_fleet_membership_uses_did_identity():
         liveness_state="enforcing",
     )
     ttl = to_turtle(triples)
-    assert f'<{_DID}> <{XB}did> "{_DID}"' in ttl
-    assert f"<{XB}SoftwareAgent>" in ttl
-    assert f"<{XB}withinTenant> <{XBI}tenant/tenant-a>" in ttl
+    assert f'<{XB}currentDid> "{_DID}"' in ttl
+    assert f"<{XB}Agent>" in ttl
+    assert f"<{XB}hasSubject>" in ttl
+    assert f"<{XB}activeIdentity>" in ttl
+    assert f'<{XB}identityDid> "{_DID}"' in ttl
+    assert f"<{XB}didClass> <{XB}LegacyKeyId>" in ttl
     assert f"<{XB}memberOf> <{XBI}tenant/tenant-a>" in ttl
     assert f'<{XB}observedOn> "shield"' in ttl
     assert f'<{XB}assertedBy> "oracle-directory"' in ttl
     assert f"<{XB}livenessState> <{XB}LivenessEnforcing>" in ttl
+    # The instance, not the durable agent, carries placement.
+    assert f"<{XB}instanceOf> <{_DID}>" in ttl
     assert f"<{XB}deploymentScope> <{XB}DedicatedLocal>" in ttl
     assert f"<{XB}runsOn> <{XBI}host/workstation-1>" in ttl
     with pytest.raises(ValueError):

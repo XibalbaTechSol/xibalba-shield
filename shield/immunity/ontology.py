@@ -1,13 +1,19 @@
-"""Projection of Shield Mesh records onto the unified Xibalba ontology (``xb:`` v0.5).
+"""Projection of Shield Mesh records onto the unified Xibalba ontology (``xb:`` v0.6).
 
 The ontology is owned by ``xibalba-ontology``; Shield must not mint new ``xb:`` terms.
 This module only *reuses* existing terms:
 
-- identity and control (v0.5 fleet/control axis): ``xb:Agent``/``xb:SoftwareAgent``,
-  ``xb:Tenant``, ``xb:Host``, ``xb:FleetMembership``, ``xb:did``, ``xb:didClass``
-  (``xb:SubjectId`` / ``xb:LegacyKeyId``), ``xb:withinTenant``, ``xb:runsOn``,
-  ``xb:deploymentScope``, ``xb:registrationState``, ``xb:observedOn``,
-  ``xb:assertedBy``, ``xb:livenessState``, ``xb:memberAgent``, ``xb:memberOf``;
+- subject/identity (v0.6): ``xb:Agent``, ``xb:Subject``, ``xb:Identity``,
+  ``xb:hasSubject``, ``xb:activeIdentity``, ``xb:identityDid``, ``xb:currentDid``,
+  ``xb:didClass`` (``xb:SubjectId`` / ``xb:LegacyKeyId``);
+- principal/control: ``xb:Principal``, ``xb:controlledBy``, ``xb:actsFor``;
+- instance and placement: ``xb:AgentInstance``, ``xb:instanceOf``, ``xb:runsOn``,
+  ``xb:deploymentScope``, ``xb:Host``;
+- fleet membership: ``xb:FleetMembership``, ``xb:memberAgent``, ``xb:memberOf``,
+  ``xb:registrationState``, ``xb:observedOn``, ``xb:assertedBy``, ``xb:livenessState``;
+- account/workspace: ``xb:Account``, ``xb:represents``, ``xb:AccountMembership``,
+  ``xb:membershipAccount``, ``xb:membershipTenant``, ``xb:membershipRole``,
+  ``xb:Workspace``, ``xb:workspaceOf``;
 - the antibody record as an episodic memory with the five axes:
   ``xb:EpisodicMemory``, ``xb:ownedBy``, ``xb:epistemicClass``,
   ``xb:lifecycleStatus``, ``xb:visibilityScope``, ``xb:contentHash``,
@@ -47,12 +53,21 @@ TERMS: frozenset[str] = frozenset(
         "Tenant",
         "Host",
         "FleetMembership",
-        "did",
+        "Subject",
+        "Identity",
+        "hasSubject",
+        "activeIdentity",
+        "identityDid",
+        "currentDid",
+        "Principal",
+        "controlledBy",
+        "actsFor",
+        "AgentInstance",
+        "instanceOf",
         "didClass",
         "DidClass",
         "SubjectId",
         "LegacyKeyId",
-        "withinTenant",
         "runsOn",
         "deploymentScope",
         "DedicatedLocal",
@@ -71,6 +86,16 @@ TERMS: frozenset[str] = frozenset(
         "memberOf",
         "Registered",
         "hostName",
+        # account / workspace
+        "Account",
+        "represents",
+        "AccountMembership",
+        "membershipAccount",
+        "membershipTenant",
+        "membershipRole",
+        "OperatorRole",
+        "Workspace",
+        "workspaceOf",
         # memory record and axes
         "EpisodicMemory",
         "ownedBy",
@@ -164,7 +189,7 @@ def tenant_iri(tenant_id: str) -> str:
 
 
 def did_class_for(did: str) -> str:
-    """v0.5 DID trust model: durable subject vs legacy key pointer.
+    """v0.6 DID trust model: durable subject vs key pointer.
 
     ``did:integrity:agent:<base32>`` is a subject that survives rotation;
     ``did:integrity:<hex>`` is a key pointer and is never silently promoted.
@@ -239,11 +264,19 @@ def fleet_membership_triples(
 
     tenant = tenant_iri(tenant_id)
     membership = f"{XBI}membership/{surface}/{hashlib.sha256(did.encode('utf-8')).hexdigest()[:16]}"
+    tail = hashlib.sha256(did.encode("utf-8")).hexdigest()[:16]
+    subject = f"{XBI}subject/{tail}"
+    identity = f"{XBI}identity/{tail}"
     triples = [
-        Triple(did, RDF_TYPE, xb("SoftwareAgent")),
-        Triple(did, xb("did"), did, object_is_literal=True),
-        Triple(did, xb("didClass"), resolved_class),
-        Triple(did, xb("withinTenant"), tenant),
+        Triple(did, RDF_TYPE, xb("Agent")),
+        Triple(subject, RDF_TYPE, xb("Subject")),
+        Triple(did, xb("hasSubject"), subject),
+        Triple(identity, RDF_TYPE, xb("Identity")),
+        Triple(identity, xb("hasSubject"), subject),
+        Triple(identity, xb("identityDid"), did, object_is_literal=True),
+        Triple(identity, xb("didClass"), resolved_class),
+        Triple(did, xb("activeIdentity"), identity),
+        Triple(did, xb("currentDid"), did, object_is_literal=True),
         Triple(membership, RDF_TYPE, xb("FleetMembership")),
         Triple(membership, xb("memberAgent"), did),
         Triple(membership, xb("memberOf"), tenant),
@@ -255,14 +288,21 @@ def fleet_membership_triples(
         triples.append(Triple(membership, xb("livenessState"), xb(_LIVENESS_STATES[liveness_state])))
     if host_name:
         host = f"{XBI}host/{str(host_name).strip().replace(' ', '-').lower()}"
+        instance = f"{XBI}instance/{tail}"
         triples.extend(
             [
                 Triple(host, RDF_TYPE, xb("Host")),
                 Triple(host, xb("hostName"), str(host_name), object_is_literal=True),
-                Triple(did, xb("runsOn"), host),
+                Triple(instance, RDF_TYPE, xb("AgentInstance")),
+                Triple(instance, xb("instanceOf"), did),
+                Triple(instance, xb("runsOn"), host),
             ]
         )
-    if deployment_scope:
+        if deployment_scope:
+            triples.append(Triple(instance, xb("deploymentScope"), xb(deployment_scope)))
+    elif deployment_scope:
+        # deploymentScope is also allowed on the durable agent when no
+        # running instance is known.
         triples.append(Triple(did, xb("deploymentScope"), xb(deployment_scope)))
     return triples
 
@@ -276,7 +316,7 @@ def memory_record_triples(
 ) -> list[Triple]:
     """Project an antibody as an ``xb:EpisodicMemory`` with the five axes.
 
-    Deliberately asserts no ``xb:did``: ``reporter_id`` is a keyed pseudonym and the
+    Deliberately asserts no agent DID: ``reporter_id`` is a keyed pseudonym and the
     DID binding stays on the endpoint.
     """
     record = record_iri or f"{XBI}shield/mesh/antibody/{antibody.antibody_id()}"

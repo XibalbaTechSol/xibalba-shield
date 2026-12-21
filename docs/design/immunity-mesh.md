@@ -128,26 +128,26 @@ defence and runs on every shareable object.
 ### 5.1 Unified ontology alignment
 
 `shield/immunity/ontology.py` projects mesh records onto the shared Xibalba
-ontology (`xb:` v0.5, owned by `xibalba-ontology`). Shield **mints no new `xb:`
+ontology (`xb:` v0.6, owned by `xibalba-ontology`). Shield **mints no new `xb:`
 terms**; mesh-specific vocabulary (behavior classes, capability classes, bundle
 rules) stays Shield-internal until the ontology owner extends the shared model.
 
 | Mesh concept | Unified-ontology term(s) | Notes |
 |---|---|---|
-| Endpoint agent | `xb:Agent` → `xb:SoftwareAgent` (or `xb:Device`) | Identity is `xb:did` (functional). |
+| Endpoint agent | `xb:Agent` (a `xb:Subject`) + `xb:activeIdentity` → `xb:Identity` | The DID belongs to the credential (`xb:identityDid`), mirrored by `xb:currentDid`. |
 | Tenant | `xb:Tenant` at `xbi:tenant/<tenant_id>` | Same IRI shape as `build_fleet_snapshot.py`. |
 | Host | `xb:Host` via `xb:runsOn` | |
 | Agent↔tenant association | `xb:FleetMembership` (`memberAgent`, `memberOf`, `registrationState`, `observedOn`) | Fleet projection remains the authority. |
 | DID trust model | `xb:didClass` `SubjectId` / `LegacyKeyId` | A legacy key pointer is never silently promoted to a subject. |
 | Membership evidence | `xb:assertedBy` (evidence source) + `xb:observedOn` (UI surface) | The two are deliberately distinct. |
-| Account administration | `xb:Account` + `xb:accountOf` → `xb:Tenant` | Exposed as `account_scope` on `/api/shield/auth/me`; administration is not identity or fleet service. |
+| Account administration | `xb:Account` → `xb:represents` → `xb:Principal`; `xb:AccountMembership` → `xb:membershipTenant` + `xb:membershipRole` | Exposed as `account_scope` on `/api/shield/auth/me`; an account is not a tenant or an agent. |
 | Harness / role | `xb:harness` + `xb:agentRole` | Display classification derived from producer labels; grants nothing. |
 | Instance identity | `xb:runsOn` + `xb:deploymentScope` + `xb:handle` | `instance_label` is `handle@host` (or `handle@shared-cloud`); a handle alone never identifies an agent. |
 | Shared-cloud reasoning scope | union of `xb:FleetMembership` | `reasoning_scope` is the derived tenant/host set a `SharedCloud` reasoner serves. |
 | Identity conflict | functional `xb:runsOn` | One DID claiming two hosts is flagged (`identity_conflict`), never silently merged. |
 
-These projections use only existing v0.5 terms. Formal `xb:` v0.6 terms for instance
-identity and reasoning scope are upstream ontology work; Shield does not mint them.
+These projections use existing v0.6 terms only. Shield does not mint `xb:` terms;
+when the shared model needs a new one, it changes in `xibalba-ontology` first.
 | Antibody record | `xb:EpisodicMemory` | `xb:ownedBy` tenant; `prov:wasAttributedTo` reporter. |
 | Label warrant | `xb:epistemicClass` `EpistemicObservation` / `EpistemicInference` | SLM-only evidence is an inference. |
 | Shareability | `xb:visibilityScope` `VisibilityPrivate` / `VisibilityTenant` / `VisibilityShared` | Maps `local_only` / `tenant_shared` / reserved global. |
@@ -155,7 +155,7 @@ identity and reasoning scope are upstream ontology work; Shield does not mint th
 | Rule action | `xb:ActionClass` `Read` / `Escalate` / `Execute` | `observe` / `escalate` / `contain`. |
 | Rule severity | `xb:ControlZone` `GreenZone` / `YellowZone` / `RedZone` | |
 
-The reporter is a keyed pseudonym: the mesh-side record never asserts `xb:did`,
+The reporter is a keyed pseudonym: the mesh-side record never asserts an agent DID,
 so the DID binding stays on the endpoint. Identity reuse also means the mesh does
 not invent a second agent taxonomy -- `agent.kind` is an internal Shield *role*,
 while the ontology actor class is always derived by `actor_class_for_agent_kind`.

@@ -37,6 +37,7 @@ DID) appears only under its endpoint's tenant.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import urllib.request
 from datetime import datetime, timezone
@@ -111,31 +112,46 @@ def build_snapshot_graph(
                 continue
             did = str(oracle.get("id") or oracle.get("did") or did)
             agent_node = URIRef(did)
+            tail = hashlib.sha256(did.encode("utf-8")).hexdigest()[:16]
+            subject_node = XBI[f"subject/{tail}"]
+            identity_node = XBI[f"identity/{tail}"]
+
             graph.add((agent_node, RDF.type, XB.Agent))
-            graph.add((agent_node, XB.did, Literal(did, datatype=XSD.string)))
+            graph.add((subject_node, RDF.type, XB.Subject))
+            graph.add((agent_node, XB.hasSubject, subject_node))
+            graph.add((identity_node, RDF.type, XB.Identity))
+            graph.add((identity_node, XB.hasSubject, subject_node))
+            graph.add((identity_node, XB.identityDid, Literal(did, datatype=XSD.string)))
             graph.add((
-                agent_node,
+                identity_node,
                 XB.didClass,
                 XB.SubjectId if did.startswith("did:integrity:agent:") else XB.LegacyKeyId,
             ))
+            graph.add((agent_node, XB.activeIdentity, identity_node))
+            graph.add((agent_node, XB.currentDid, Literal(did, datatype=XSD.string)))
             display = entry.get("display_name") or oracle.get("name") or oracle.get("handle")
             if display:
                 graph.add((agent_node, XB.displayName, Literal(str(display))))
-            graph.add((agent_node, XB.withinTenant, tenant_node))
             try:
                 scope = _scope_uri(entry.get("deployment_scope"))
             except ValueError as exc:
                 errors.append(f"tenant {tenant_id!r} agent {did}: {exc}")
                 continue
-            graph.add((agent_node, XB.deploymentScope, scope))
             host = entry.get("runs_on") or entry.get("host")
             if host:
                 host_node = XBI[f"host/{str(host).strip().replace(' ', '-').lower()}"]
+                instance_node = XBI[f"instance/{tail}"]
                 graph.add((host_node, RDF.type, XB.Host))
                 graph.add((host_node, XB.hostName, Literal(str(host))))
-                graph.add((agent_node, XB.runsOn, host_node))
+                graph.add((instance_node, RDF.type, XB.AgentInstance))
+                graph.add((instance_node, XB.instanceOf, agent_node))
+                graph.add((instance_node, XB.runsOn, host_node))
+                graph.add((instance_node, XB.deploymentScope, scope))
+            else:
+                # No running instance is known; deploymentScope is also allowed
+                # on the durable agent.
+                graph.add((agent_node, XB.deploymentScope, scope))
 
-            tail = did.rsplit(":", 1)[-1][:24]
             membership = XBI[f"membership/{surface}/{counter}-{tail}"]
             counter += 1
             graph.add((membership, RDF.type, XB.FleetMembership))

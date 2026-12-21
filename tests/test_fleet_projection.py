@@ -155,6 +155,43 @@ def test_snapshot_scopes_shared_cloud_and_dedicated_local(tmp_path):
         store.close()
 
 
+def _snapshot_v06_ttl() -> str:
+    return f"""
+@prefix xb: <https://ontology.xibalba.solutions/ns#> .
+@prefix xbi: <https://ontology.xibalba.solutions/instances#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+
+<{PC_DID}> a xb:Agent ; xb:currentDid "{PC_DID}" ;
+    xb:hasSubject <xbi:subject/s1> ; xb:activeIdentity <xbi:identity/i1> .
+<xbi:subject/s1> a xb:Subject .
+<xbi:identity/i1> a xb:Identity ; xb:hasSubject <xbi:subject/s1> ;
+    xb:identityDid "{PC_DID}" ; xb:didClass xb:LegacyKeyId .
+<xbi:instance/run1> a xb:AgentInstance ; xb:instanceOf <{PC_DID}> ;
+    xb:runsOn <xbi:host/ws-1> ; xb:deploymentScope xb:DedicatedLocal .
+<xbi:host/ws-1> a xb:Host ; xb:hostName "ws-1" .
+<xbi:membership/shield/m1> a xb:FleetMembership ; xb:memberAgent <{PC_DID}> ;
+    xb:memberOf <xbi:tenant/tenant-a> ; xb:registrationState xb:Registered ;
+    xb:observedOn "shield" ; xb:assertedBy "oracle-directory" .
+"""
+
+
+def test_v06_snapshot_reads_credential_and_instance(tmp_path):
+    store = _store(tmp_path)
+    try:
+        path = tmp_path / "fleet-v06.ttl"
+        path.write_text(_snapshot_v06_ttl())
+        memberships, status = load_snapshot_memberships(str(path))
+        assert status["available"] is True
+        membership = memberships[0]
+        assert membership["agent_id"] == PC_DID
+        assert membership["did_class"] == "LegacyKeyId"
+        assert membership["host_name"] == "ws-1"
+        assert membership["deployment_scope"] == "DedicatedLocal"
+        assert membership["asserted_by"] == "oracle-directory"
+    finally:
+        store.close()
+
+
 def test_missing_snapshot_is_reported_not_fatal(tmp_path):
     memberships, status = load_snapshot_memberships(None)
     assert memberships == [] and status["configured"] is False
