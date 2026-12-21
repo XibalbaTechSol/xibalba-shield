@@ -199,10 +199,13 @@ def test_matched_rule_still_cannot_allow(policy):
 @requires_opa
 def test_provider_returns_the_typed_rule_with_provenance(policy):
     installed = rule(rule_id="mesh-r-aaaa")
-    policy.install([bundle(rules=(installed,))])
+    installed_bundle = bundle(rules=(installed,))
+    policy.install([installed_bundle])
     provider = MeshRuleProvider(policy, lambda _event: descriptor().to_dict())
-    assert provider(object()) == installed
-    assert provider(object()).provenance == installed.provenance
+    matched = provider(object())
+    assert matched is not None and matched.rule == installed
+    assert matched.rule.provenance == installed.provenance
+    assert matched.context is not None and matched.context.bundle_id == installed_bundle.bundle_id
 
 
 @requires_opa

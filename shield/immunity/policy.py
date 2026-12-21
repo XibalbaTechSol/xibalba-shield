@@ -20,10 +20,11 @@ from __future__ import annotations
 
 import re
 from copy import deepcopy
+from dataclasses import dataclass
 from typing import Any
 
 from ..schemas.antibody import BundleRule, ImmunityBundle
-from ..schemas.events import PolicyDecision
+from ..schemas.events import MeshContext, PolicyDecision
 
 _DECISION_SEVERITY_RANK = {"low": 0, "medium": 1, "high": 2, "critical": 3}
 _SEVERITY_TO_DECISION = {
@@ -62,6 +63,52 @@ def bundle_facts(bundle: ImmunityBundle) -> dict[str, Any]:
             for rule in bundle.rules
         },
     }
+
+
+@dataclass(frozen=True)
+class MeshRuleMatch:
+    """A matched mesh rule plus the content-free context a Tier-3 escalation may carry.
+
+    ``EventRouter(mesh_rule_provider=...)`` accepts either this or a bare
+    :class:`BundleRule`; a bare rule is annotated with whatever context can be
+    derived from the rule alone (no bundle id, unknown cluster mode).
+    """
+
+    rule: BundleRule
+    context: MeshContext | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.rule, BundleRule):
+            raise TypeError("mesh match rule must be a BundleRule")
+        if self.context is not None and not isinstance(self.context, MeshContext):
+            raise TypeError("mesh match context must be a MeshContext or None")
+
+
+def mesh_context_for_rule(
+    rule: BundleRule,
+    *,
+    bundle_id: str | None = None,
+    cluster_mode: str = "unknown",
+    bundle_retracted: bool = False,
+    bundle_expired: bool = False,
+) -> MeshContext:
+    """Project one typed rule onto the content-free context vocabulary.
+
+    Only fields already present on the bundle rule are read -- match classes and
+    provenance counts -- so no event, process, agent or path data can reach it.
+    """
+    behavior_class = rule.match.get("behavior_class")
+    return MeshContext(
+        bundle_id=bundle_id,
+        rule_id=rule.rule_id,
+        behavior_class=behavior_class if isinstance(behavior_class, str) else None,
+        reporter_count=int(rule.provenance.reporter_count),
+        tenant_count=int(rule.provenance.tenants),
+        sources=tuple(rule.provenance.sources),
+        cluster_mode=cluster_mode,
+        bundle_retracted=bundle_retracted,
+        bundle_expired=bundle_expired,
+    )
 
 
 def bundle_exemplars(bundle: ImmunityBundle, *, limit: int = 6) -> tuple[str, ...]:
@@ -120,4 +167,11 @@ def mesh_overlay(base: PolicyDecision, rule: BundleRule) -> PolicyDecision:
     return out
 
 
-__all__ = ["bundle_exemplars", "bundle_facts", "mesh_namespace", "mesh_overlay"]
+__all__ = [
+    "MeshRuleMatch",
+    "bundle_exemplars",
+    "bundle_facts",
+    "mesh_context_for_rule",
+    "mesh_namespace",
+    "mesh_overlay",
+]

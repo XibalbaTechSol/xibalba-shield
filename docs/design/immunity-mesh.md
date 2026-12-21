@@ -166,6 +166,39 @@ so the DID binding stays on the endpoint. Identity reuse also means the mesh doe
 not invent a second agent taxonomy -- `agent.kind` is an internal Shield *role*,
 while the ontology actor class is always derived by `actor_class_for_agent_kind`.
 
+### 5.2 Mesh-informed Tier 3 context
+
+When a mesh rule matches, the router may attach a `MeshContext` to the escalation
+envelope (`EscalationRequest.mesh_context` in `shield/schemas/events.py`). It is
+`None` whenever the mesh is disabled or no rule matched. The block is content-free:
+it carries classes and counts already present in the verified bundle, never event
+telemetry, identifiers or free text.
+
+| Field | Meaning |
+|---|---|
+| `bundle_id` | Canonical id of the accepted bundle the rule came from (absent for a bare rule). |
+| `rule_id` | The matched `mesh-r-...` rule. |
+| `behavior_class` | The rule's declared behavior class, if any. |
+| `reporter_count` / `tenant_count` / `sources` | Corroboration summary from the rule's typed provenance. |
+| `cluster_mode` | `exact` (descriptor-hash clustering, v1 OPA path), `fuzzy` (opt-in token similarity), or `unknown`. |
+| `bundle_retracted` / `bundle_expired` | Whether the source bundle is no longer authoritative or is past `expires_at`. |
+
+`MeshOpaPolicy.context_for()` builds it from the installed bundle document and the
+typed rule; `mesh_context_for_rule()` builds a reduced block from a bare
+`BundleRule`. `build_evidence()` forwards it through the same fixed-key allowlist
+as the rest of the evidence, and drops the block entirely if it ever trips the
+raw-content scanner.
+
+Authority invariants (test-enforced in `tests/test_mesh_tier3_context.py`):
+
+- The context is annotation only. It is never an input to `Tier3Consumer`, so it
+  cannot change release/confirm authority, the action cap, the kill switch, process
+  identity checks, or the `shadow`/`enforce` mode.
+- It cannot change the local `PolicyDecision`: the mesh overlay still only
+  escalates/observes, and the context is attached after that decision is made.
+- A broken mesh provider or context builder annotates nothing and leaves the
+  Tier-1 decision intact.
+
 ## 6. Privacy boundary
 
 What may never leave an endpoint in a descriptor or antibody (test-enforced):
