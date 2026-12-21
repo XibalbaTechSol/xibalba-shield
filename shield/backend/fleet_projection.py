@@ -118,11 +118,13 @@ def load_snapshot_memberships(path: str | None) -> tuple[list[dict[str, Any]], d
         asserted_by = graph.value(membership, term("assertedBy"))
         observed_on = graph.value(membership, term("observedOn"))
         liveness_ref = graph.value(membership, term("livenessState"))
+        handle_ref = graph.value(agent_ref, term("handle"))
         memberships.append(
             {
                 "agent_id": did_text,
                 "tenant_ref": str(tenant_ref),
                 "display_name": (str(graph.value(agent_ref, term("displayName")) or "") or None),
+                "handle": str(handle_ref) if handle_ref else None,
                 "registration_state": _tail(state_ref) if state_ref else None,
                 "enrolled_at": (str(graph.value(membership, term("enrolledAt")) or "") or None),
                 "last_seen_at": (str(graph.value(membership, term("lastSeenAt")) or "") or None),
@@ -278,6 +280,7 @@ def build_fleet_projection(
             entry["sources"].append("ontology_snapshot")
         entry["membership_state"] = m.get("registration_state")
         entry["snapshot_display_name"] = m.get("display_name")
+        entry["snapshot_handle"] = m.get("handle")
         entry["enrolled_at"] = m.get("enrolled_at")
         if m.get("host") and not any(d.get("host") == m["host"] for d in entry["devices"]):
             entry.setdefault("hosts", []).append({"host": m["host"], "host_name": m.get("host_name")})
@@ -353,9 +356,9 @@ def build_fleet_projection(
             {
                 "agent_id": agent_id,
                 "did": agent_id,
-                "handle": identity.get("handle"),
-                "name": identity.get("name") or entry.get("snapshot_display_name") or identity.get("handle"),
-                "display_name": identity.get("display_name") or entry.get("snapshot_display_name") or identity.get("handle") or agent_id,
+                "handle": identity.get("handle") or entry.get("snapshot_handle"),
+                "name": identity.get("name") or entry.get("snapshot_display_name") or entry.get("snapshot_handle") or identity.get("handle"),
+                "display_name": identity.get("display_name") or entry.get("snapshot_display_name") or entry.get("snapshot_handle") or identity.get("handle") or agent_id,
                 # `shield.local` alone is a product name. The instance label binds it to
                 # the host/device it actually runs on; `shield.cloud` is bound to the
                 # shared-cloud reasoner. `identity_conflict` is true when one DID claims
