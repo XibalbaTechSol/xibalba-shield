@@ -37,8 +37,9 @@ Non-goals for v1:
 - Cross-tenant or global sharing (`global_anonymized` is reserved vocabulary and is
   rejected server-side).
 - macOS/Windows mesh coverage.
-- Automatic promotion, differential privacy, and behavior-hash clustering (opt-in
-  token-level fuzzy matching is implemented but off by default).
+- Automatic promotion and differential privacy. Behavior-hash clustering is a
+  setting (`exact` by default; `fuzzy`/`adaptive` opt-in, with operator approval
+  required for promotion from a widened cluster).
 - Replacing EDR connectors, MDM posture, or the Integrity BCC path.
 
 ## 3. Position in the cascade (binding invariants)
@@ -78,7 +79,12 @@ Endpoint node                         Mesh control plane                  Endpoi
    antibody when scope is `local_only`.
 5. The antibody is signed with the device key and contributed best-effort through a
    spool.
-6. The mesh verifies, dedupes by descriptor hash, and increments corroboration.
+6. The mesh verifies, dedupes by descriptor hash, projects each antibody onto a
+   behavior hash (behavior fields only: no privacy salt, no SLM evidence), and
+   increments corroboration per behavior cluster. Clustering is a setting: `exact`
+   (default) groups identical behavior projections; `fuzzy` and `adaptive` widen a
+   cluster by bounded descriptor similarity, and any rule promoted from a widened
+   cluster requires operator approval.
 7. At quorum, the bundle compiler emits and signs an `ImmunityBundle`.
 8. Endpoints fetch, verify, hot-reload, and match future events.
 9. Operator confirmations and Tier 3 adjudications feed back as labels.
@@ -272,5 +278,7 @@ labels.
 2. Class-only descriptors reduce but do not eliminate fingerprinting.
 3. Zero-shot SLM descriptor quality is unmeasured until Phase 1 fixtures run.
 4. The mesh signer is a high-value key; its operational custody is not yet specified.
-5. Exact-match rules may be too narrow to catch variants; opt-in weighted-token fuzzy
-   matching mitigates this, but behavior-hash clustering remains post-v1.
+5. Exact-match rules may be too narrow to catch variants. Behavior clustering
+   (`exact`/`fuzzy`/`adaptive`) mitigates this, but a widened cluster is only
+   promotable with operator approval, and an adaptive threshold is bounded by an
+   operator-set floor precisely because a pool can be shaped.
