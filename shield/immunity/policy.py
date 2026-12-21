@@ -64,6 +64,32 @@ def bundle_facts(bundle: ImmunityBundle) -> dict[str, Any]:
     }
 
 
+def bundle_exemplars(bundle: ImmunityBundle, *, limit: int = 6) -> tuple[str, ...]:
+    """Class-level one-line examples for the Tier-2 SLM prompt, from one bundle.
+
+    Every value comes from a schema-validated enum (``BundleRule.match``), so a line
+    can never carry telemetry text. Sorted by rule id and capped: the same bundle
+    always renders the same prompt fragments, and a huge bundle cannot flood the
+    model's context.
+    """
+    lines: list[str] = []
+    for rule in sorted(bundle.rules, key=lambda item: item.rule_id):
+        match = rule.match
+        parts: list[str] = []
+        if "behavior_class" in match:
+            parts.append(f"behavior_class={match['behavior_class']}")
+        for key in ("capabilities_all", "target_classes_all"):
+            if key in match:
+                parts.append(f"{key}={','.join(str(value) for value in match[key])}")
+        for key in ("agent_kind", "tool_class", "taint_source", "taint_sink", "dest_class"):
+            if key in match:
+                parts.append(f"{key}={match[key]}")
+        parts.append(f"action={rule.action}")
+        parts.append(f"severity={rule.severity}")
+        lines.append("; ".join(parts))
+    return tuple(lines[: max(0, int(limit))])
+
+
 def mesh_overlay(base: PolicyDecision, rule: BundleRule) -> PolicyDecision:
     """Return a copy of ``base`` adjusted by one mesh rule, never weakened.
 
@@ -94,4 +120,4 @@ def mesh_overlay(base: PolicyDecision, rule: BundleRule) -> PolicyDecision:
     return out
 
 
-__all__ = ["bundle_facts", "mesh_namespace", "mesh_overlay"]
+__all__ = ["bundle_exemplars", "bundle_facts", "mesh_namespace", "mesh_overlay"]
