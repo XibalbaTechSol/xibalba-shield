@@ -28,6 +28,61 @@ Tenant-only endpoint and agent immunity. Architecture authority:
 The bundle signer must **not** reuse the policy or release keys. Signer custody
 (HSM/offline root) is `[PLANNED]`; v1 uses an operator-held key.
 
+### Signer keyring and rotation
+
+Bundle verification accepts either the flat `--trusted-key KEY_ID=BASE64_PUBKEY`
+mapping or a JSON keyring. Point at it with `--keyring` or
+`SHIELD_MESH_KEYRING=/etc/shield/mesh-keyring.json`.
+
+Key states:
+
+- `active` — authorized to sign; trusted to verify.
+- `next` — staged successor; trusted to verify during the overlap, not yet the
+  signing key.
+- `retired` — withdrawn (rotation complete or suspected compromise). Always
+  rejected, whatever its window says. This is the revocation path.
+
+Each entry may also carry `not_before` / `not_after`. An entry is trusted only
+when its state is `active` or `next` **and** the reference time is inside that
+window. A bundle is checked at its signed `created_at`; undated material is
+checked at verification time. Expiry is evaluated at that reference time, and
+`retired` wins over every window. Unknown key ids and malformed keyrings fail
+closed.
+
+```json
+{
+  "schema": "shield.mesh_keyring/v1",
+  "keys": [
+    {"key_id": "mesh-root-1", "public_key": "<base64>", "state": "active",
+     "not_before": "2026-01-01T00:00:00Z", "not_after": "2027-01-01T00:00:00Z"},
+    {"key_id": "mesh-root-2", "public_key": "<base64>", "state": "next",
+     "not_before": "2026-12-01T00:00:00Z"}
+  ]
+}
+```
+
+Rotation procedure:
+
+1. Add the successor as `next` (with a `not_before` at or before the planned
+   switch) while the old key stays `active`. Both verify during the overlap.
+2. Distribute the keyring to every endpoint and the backend.
+3. Switch the signer to the new key id. Keep the old key non-retired until every
+   endpoint has the new keyring and old bundles have expired.
+4. Mark the old key `retired` once nothing valid depends on it. If a key is
+   suspected compromised, retire it immediately: its bundles are rejected even
+   inside the overlap.
+
+Inspect states with the helper:
+
+```bash
+shield mesh keyring --keyring /etc/shield/mesh-keyring.json
+# or, with SHIELD_MESH_KEYRING exported:
+shield mesh keyring
+```
+
+It prints each key id with its declared state, effective state
+(`active`/`next`/`retired`/`expired`/`not_yet_valid`) and validity window.
+
 ## Endpoint operations
 
 All commands are `shield mesh ...`.
@@ -40,6 +95,8 @@ shield mesh list   --bundle-dir ~/.config/shield/mesh --tenant-id tenant-a
 # Verify a bundle file before trusting it
 shield mesh verify --bundle bundle.json \
   --trusted-key mesh-root-1=<base64-ed25519-public-key>
+# ...or against a rotating keyring (also reads $SHIELD_MESH_KEYRING):
+shield mesh verify --bundle bundle.json --keyring /etc/shield/mesh-keyring.json
 
 # Fetch, verify and atomically install the latest tenant bundle
 shield mesh fetch \
@@ -152,7 +209,7 @@ it measures the loop, not real-world detection quality.
 - Cross-tenant/global sharing and differential privacy.
 - Tier-2 exemplar injection from bundles.
 - macOS/Windows mesh coverage.
-- Signer key custody and rotation.
+- Signer key custody (HSM/offline root); rotation itself is keyring-based.
 - UI promotion queue (CLI/API only today).
 
 ## Do not

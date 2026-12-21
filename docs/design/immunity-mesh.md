@@ -225,6 +225,17 @@ open risks.
   Bundle signature covers the canonical bundle body excluding `signature`.
 - Verification is a total function that returns a result value, never raises on
   untrusted input (matching `shield/a2a/envelope.py`).
+- Mesh bundle signer trust is a **keyring**, not a single pinned key. Entries are
+  `active` (signs and verifies), `next` (staged successor, verifies only) or
+  `retired` (withdrawn; always rejected), each with an optional validity window.
+  Overlap is simply two non-retired entries whose windows both contain the
+  reference time, so no separate overlap field exists.
+- A dated bundle is evaluated at its signed `created_at`; undated material is
+  evaluated at verification time. Verification fails closed on unknown, retired,
+  expired or not-yet-valid keys. A flat `{key_id: public_key}` mapping remains
+  accepted for backward compatibility (see `shield/immunity/keyring.py`).
+- The keyring is Shield-internal vocabulary. It mints no new `xb:` term; the
+  ontology projection in §5.1 is unchanged.
 - Phase 0 defines shapes only; actual signing and verification land in Phases 2-3.
 
 ## 10. Failure posture
