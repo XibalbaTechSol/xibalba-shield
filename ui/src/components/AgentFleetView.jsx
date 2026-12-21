@@ -262,7 +262,17 @@ export default function AgentFleetView({
                     </td>
                     <td style={{ padding: '16px 18px' }}>
                       <div className="font-bold text-[#f1f5f9] text-sm">{agent.name}</div>
-                      <div className="text-[11px] text-[#94a3b8] mt-0.5">{agent.handle ? `@${agent.handle}` : 'No handle reported'}{agent.controller ? <> · controller <span className="text-[#38bdf8] font-mono">{agent.controller}</span></> : ''}</div>
+                      {agent.identityConflict && (
+                        <div className="text-[10px] font-bold text-red-400 mt-0.5">
+                          IDENTITY CONFLICT · one DID claims multiple hosts
+                        </div>
+                      )}
+                      <div className="text-[11px] text-[#94a3b8] mt-0.5">
+                        {agent.instanceLabel
+                          ? <span className="font-mono text-[#38bdf8]">{agent.instanceLabel}</span>
+                          : (agent.handle ? `@${agent.handle}` : 'No handle reported')}
+                        {agent.controller ? <> · controller <span className="text-[#38bdf8] font-mono">{agent.controller}</span></> : ''}
+                      </div>
                     </td>
                     <td style={{ padding: '16px 18px' }} className="text-[#94a3b8]">
                       <div className="font-mono text-xs bg-[#080c14] px-2.5 py-1 border border-[#1e293b] inline-block text-[#38bdf8] max-w-sm truncate" title={agent.did}>
@@ -287,7 +297,10 @@ export default function AgentFleetView({
                           </span>
                         ))}
                       </div>
-                      <div className="text-[10px] text-[#94a3b8] mt-1">{agent.deploymentScope}</div>
+                      <div className="text-[10px] text-[#94a3b8] mt-1">
+                        {agent.deploymentScope}
+                        {agent.reasoningScope ? ` · reasons over ${agent.reasoningScope.tenants.length} tenant(s)` : ''}
+                      </div>
                     </td>
                     <td style={{ padding: '16px 18px' }} className="text-right">
                       <div className="flex flex-wrap gap-1.5 justify-end max-w-xs ml-auto">

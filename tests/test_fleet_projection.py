@@ -189,3 +189,94 @@ def test_agents_endpoint_empty_tenant_gets_empty_roster(tmp_path, monkeypatch):
         server.shutdown()
         server.server_close()
         store.close()
+
+
+def test_same_handle_on_two_devices_is_two_instances(tmp_path):
+    store = ShieldStore(tmp_path / "shield.sqlite3")
+    try:
+        store.enroll_device(tenant_id="tenant-a", device_id="pc-1", device_role="workstation", base_url="http://test")
+        store.bind_integrity_agent(tenant_id="tenant-a", device_id="pc-1", agent_id=PC_DID, registration_status="registered")
+        store.enroll_device(tenant_id="tenant-a", device_id="rachel-1", device_role="nurse-rachel", base_url="http://test")
+        store.bind_integrity_agent(tenant_id="tenant-a", device_id="rachel-1", agent_id=RACHEL_OP_DID, registration_status="registered")
+        identities = {
+            PC_DID: {"did": PC_DID, "handle": "shield.local", "display_name": "shield.local"},
+            RACHEL_OP_DID: {"did": RACHEL_OP_DID, "handle": "shield.local", "display_name": "shield.local"},
+        }
+        projection = build_fleet_projection(store, tenant_id="tenant-a", identities=identities)
+        by_did = {agent["agent_id"]: agent for agent in projection["agents"]}
+        # Same product handle, different instances: identity is the DID + host, not the name.
+        assert by_did[PC_DID]["instance_label"] == "shield.local@pc-1"
+        assert by_did[RACHEL_OP_DID]["instance_label"] == "shield.local@rachel-1"
+        assert by_did[PC_DID]["harness"] == "DaemonHarness"
+        assert by_did[RACHEL_OP_DID]["harness"] == "CustomHarness"
+        assert all(agent["identity_conflict"] is False for agent in projection["agents"])
+    finally:
+        store.close()
+
+
+def test_one_did_on_two_hosts_is_an_identity_conflict(tmp_path):
+    store = _store(tmp_path)
+    try:
+        path = tmp_path / "duplicate-hosts.ttl"
+        path.write_text(f"""
+@prefix xb: <https://ontology.xibalba.solutions/ns#> .
+@prefix xbi: <https://ontology.xibalba.solutions/instances#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+
+<{PC_DID}> a xb:Agent ; xb:did "{PC_DID}" ;
+    xb:runsOn <xbi:host/host-1>, <xbi:host/host-2> .
+<xbi:host/host-1> a xb:Host ; xb:hostName "host-1" .
+<xbi:host/host-2> a xb:Host ; xb:hostName "host-2" .
+<xbi:membership/shield/m1> a xb:FleetMembership ; xb:memberAgent <{PC_DID}> ;
+    xb:memberOf <xbi:tenant/tenant-a> ; xb:registrationState xb:Registered ;
+    xb:observedOn "shield" ; xb:assertedBy "oracle-directory" .
+<xbi:membership/shield/m2> a xb:FleetMembership ; xb:memberAgent <{PC_DID}> ;
+    xb:memberOf <xbi:tenant/tenant-b> ; xb:registrationState xb:Registered ;
+    xb:observedOn "shield" ; xb:assertedBy "oracle-directory" .
+""")
+        memberships, status = load_snapshot_memberships(str(path))
+        assert status["available"] is True
+        projection = build_fleet_projection(
+            store, tenant_id="tenant-a", memberships=memberships, snapshot_status=status
+        )
+        agent = next(item for item in projection["agents"] if item["agent_id"] == PC_DID)
+        # runsOn is functional in the ontology: two hosts for one DID is a defect, not a merge.
+        assert agent["identity_conflict"] is True
+        assert {host["host_name"] for host in agent["hosts"]} == {"host-1", "host-2"}
+    finally:
+        store.close()
+
+
+def test_shared_cloud_reasoning_scope_spans_member_tenants(tmp_path):
+    store = _store(tmp_path)
+    try:
+        path = tmp_path / "fleet.ttl"
+        path.write_text(_snapshot_ttl())
+        memberships, status = load_snapshot_memberships(str(path))
+        projection = build_fleet_projection(
+            store, tenant_id="tenant-a", identities=_identities(),
+            memberships=memberships, snapshot_status=status,
+        )
+        cloud = {agent["agent_id"]: agent for agent in projection["agents"]}[CLOUD_DID]
+        assert cloud["deployment_scope"] == "SharedCloud"
+        assert cloud["instance_label"] == "shield.cloud@shared-cloud"
+        assert cloud["reasoning_scope"]["tenants"] == ["tenant-a", "tenant-rachel"]
+        assert cloud["reasoning_scope"]["derived"] is True
+    finally:
+        store.close()
+
+
+def test_dedicated_local_instance_label_uses_snapshot_host(tmp_path):
+    store = _store(tmp_path)
+    try:
+        path = tmp_path / "fleet.ttl"
+        path.write_text(_snapshot_ttl())
+        memberships, status = load_snapshot_memberships(str(path))
+        projection = build_fleet_projection(
+            store, tenant_id="tenant-a", identities=_identities(),
+            memberships=memberships, snapshot_status=status,
+        )
+        pc = {agent["agent_id"]: agent for agent in projection["agents"]}[PC_DID]
+        assert pc["instance_label"] == "shield.local.pc@xibalba-workstation"
+    finally:
+        store.close()

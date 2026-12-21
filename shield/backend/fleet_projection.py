@@ -94,7 +94,12 @@ def load_snapshot_memberships(path: str | None) -> tuple[list[dict[str, Any]], d
             skipped += 1
             continue
         state_ref = graph.value(membership, term("registrationState"))
-        host_ref = graph.value(agent_ref, term("runsOn"))
+        host_refs = list(graph.objects(agent_ref, term("runsOn")))
+        host_ref = host_refs[0] if host_refs else None
+        host_bindings = [
+            {"host": str(ref), "host_name": (str(graph.value(ref, term("hostName")) or "") or None)}
+            for ref in host_refs
+        ]
         scope_ref = graph.value(agent_ref, term("deploymentScope"))
         did_class_ref = graph.value(agent_ref, term("didClass"))
         asserted_by = graph.value(membership, term("assertedBy"))
@@ -110,6 +115,9 @@ def load_snapshot_memberships(path: str | None) -> tuple[list[dict[str, Any]], d
                 "last_seen_at": (str(graph.value(membership, term("lastSeenAt")) or "") or None),
                 "host": (str(host_ref) if host_ref else None),
                 "host_name": (str(graph.value(host_ref, term("hostName")) or "") or None) if host_ref else None,
+                # Every declared host, so a DID claiming two of them is detectable
+                # instead of silently collapsed by graph.value().
+                "host_bindings": host_bindings,
                 "deployment_scope": _tail(scope_ref) if scope_ref else None,
                 "did_class": _tail(did_class_ref) if did_class_ref else None,
                 "asserted_by": str(asserted_by) if asserted_by else None,
@@ -136,14 +144,28 @@ _HARNESS_BY_LABEL: tuple[tuple[str, str], ...] = (
 )
 
 
-def _harness_for_label(label: Any) -> str | None:
-    text = str(label or "").lower()
+def _harness_for_label(label: Any, device_role: Any = "") -> str | None:
+    text = f"{label or ''} {device_role or ''}".lower().strip()
     if not text:
         return None
+    # A domain harness is more specific than the generic runtime label.
+    if "nurse" in text or "rachel" in text:
+        return "CustomHarness"
     for fragment, harness in _HARNESS_BY_LABEL:
         if fragment in text:
             return harness
     return "CustomHarness"
+
+
+def _instance_label(*, handle: Any, agent_id: str, deployment_scope: str, locations: list[str]) -> str:
+    """Human-readable instance identity: the handle alone is a product name, not an
+    identity. Two ``shield.local`` installs must never render as one agent."""
+    base = str(handle or agent_id)
+    if deployment_scope == "SharedCloud":
+        return f"{base}@shared-cloud"
+    if locations:
+        return f"{base}@{locations[0]}"
+    return base
 
 
 def _agent_role_for(*, handle: Any, device_role: Any = "") -> str | None:
@@ -225,8 +247,15 @@ def build_fleet_projection(
     agents: dict[str, dict[str, Any]] = _enrolled_agents(store, tenant_id)
 
     tenants_by_agent: dict[str, set[str]] = {}
+    hosts_by_agent: dict[str, set[str]] = {}
     for m in memberships:
         tenants_by_agent.setdefault(m["agent_id"], set()).add(_tail(m["tenant_ref"]) or m["tenant_ref"])
+        host = m.get("host_name") or m.get("host")
+        if host:
+            hosts_by_agent.setdefault(m["agent_id"], set()).add(str(host))
+        for binding in m.get("host_bindings") or []:
+            if binding.get("host"):
+                hosts_by_agent.setdefault(m["agent_id"], set()).add(str(binding["host"]))
 
     for m in memberships:
         if not _tenant_matches(m["tenant_ref"], tenant_id):
@@ -239,6 +268,9 @@ def build_fleet_projection(
         entry["enrolled_at"] = m.get("enrolled_at")
         if m.get("host") and not any(d.get("host") == m["host"] for d in entry["devices"]):
             entry.setdefault("hosts", []).append({"host": m["host"], "host_name": m.get("host_name")})
+        for binding in m.get("host_bindings") or []:
+            if binding.get("host") and not any(item.get("host") == binding["host"] for item in entry.get("hosts") or []):
+                entry.setdefault("hosts", []).append({"host": binding["host"], "host_name": binding.get("host_name")})
         if m.get("deployment_scope"):
             entry["snapshot_deployment_scope"] = m["deployment_scope"]
         if m.get("last_seen_at") and not entry.get("snapshot_last_seen_at"):
@@ -278,6 +310,32 @@ def build_fleet_projection(
                 found_id = str(found.get("agent_id") or "")
                 if found_id and found_id not in available:
                     available.append(found_id)
+
+        locations: list[str] = []
+        for item in entry.get("hosts") or []:
+            place = str(item.get("host_name") or item.get("host") or "")
+            if place and place not in locations:
+                locations.append(place)
+        for device in devices:
+            place = str(device.get("device_id") or "")
+            if place and place not in locations:
+                locations.append(place)
+
+        # A shared cloud reasoner's scope is the union of the memberships it
+        # holds, across tenants -- "all payloads from devices I run agents on".
+        reasoning_scope = None
+        if scope == "SharedCloud":
+            scoped = [m for m in memberships if m.get("agent_id") == agent_id]
+            reasoning_scope = {
+                "tenants": sorted({_tail(m["tenant_ref"]) or m["tenant_ref"] for m in scoped}),
+                "hosts": sorted(
+                    {str(m.get("host_name") or m.get("host")) for m in scoped if m.get("host_name") or m.get("host")}
+                ),
+                "surfaces": sorted({str(m.get("observed_on")) for m in scoped if m.get("observed_on")}),
+                "source": "ontology_snapshot",
+                "derived": True,
+            }
+
         projected.append(
             {
                 "agent_id": agent_id,
@@ -285,6 +343,15 @@ def build_fleet_projection(
                 "handle": identity.get("handle"),
                 "name": identity.get("name") or entry.get("snapshot_display_name") or identity.get("handle"),
                 "display_name": identity.get("display_name") or entry.get("snapshot_display_name") or identity.get("handle") or agent_id,
+                # `shield.local` alone is a product name. The instance label binds it to
+                # the host/device it actually runs on; `shield.cloud` is bound to the
+                # shared-cloud reasoner. `identity_conflict` is true when one DID claims
+                # two hosts, which is an identity defect (runsOn is functional).
+                "instance_label": _instance_label(
+                    handle=identity.get("handle"), agent_id=agent_id, deployment_scope=scope, locations=locations
+                ),
+                "identity_conflict": len(hosts_by_agent.get(agent_id, set())) > 1,
+                "reasoning_scope": reasoning_scope,
                 "wallet_address": identity.get("wallet_address"),
                 "controller": identity.get("wallet_address"),
                 "oracle_registered": bool(identity.get("on_chain")) if identity else False,
@@ -303,7 +370,8 @@ def build_fleet_projection(
                 "observed_on": entry.get("observed_on") or [],
                 "liveness_state": entry.get("liveness_state"),
                 "harness": _harness_for_label(
-                    next((d.get("agent_label") for d in devices if d.get("agent_label")), None)
+                    next((d.get("agent_label") for d in devices if d.get("agent_label")), None),
+                    next((d.get("device_role") for d in devices if d.get("device_role")), ""),
                 ),
                 "agent_role": _agent_role_for(
                     handle=identity.get("handle"),
