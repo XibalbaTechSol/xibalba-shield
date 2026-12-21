@@ -75,6 +75,7 @@ class MeshStore:
             CREATE TABLE IF NOT EXISTS mesh_promotions (
                 tenant_id TEXT NOT NULL,
                 descriptor_hash TEXT NOT NULL,
+                behavior_hash TEXT,
                 rule_id TEXT NOT NULL,
                 rule_json TEXT NOT NULL,
                 approved_by TEXT NOT NULL,
@@ -114,12 +115,31 @@ class MeshStore:
                 updated_at TEXT NOT NULL,
                 PRIMARY KEY (tenant_id, window_start)
             );
+
+            -- Measured outcomes for automatic promotion. One row per tenant and
+            -- behavior cluster; counts come from stored antibody labels (see
+            -- MeshControlPlane.estimate_promotion_metrics). Rows are pruned by
+            -- updated_at through MeshStore.prune(metrics_before_iso=...).
+            CREATE TABLE IF NOT EXISTS mesh_promotion_metrics (
+                tenant_id TEXT NOT NULL,
+                behavior_hash TEXT NOT NULL,
+                samples INTEGER NOT NULL DEFAULT 0,
+                true_positive INTEGER NOT NULL DEFAULT 0,
+                false_positive INTEGER NOT NULL DEFAULT 0,
+                precision REAL NOT NULL DEFAULT 0,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (tenant_id, behavior_hash)
+            );
+            CREATE INDEX IF NOT EXISTS idx_mesh_promotion_metrics_updated
+                ON mesh_promotion_metrics(updated_at);
             """
         )
         # Pre-release databases may predate retraction; add the column in place.
         columns = {row["name"] for row in self._conn.execute("PRAGMA table_info(mesh_promotions)")}
         if "retracted_at" not in columns:
             self._conn.execute("ALTER TABLE mesh_promotions ADD COLUMN retracted_at TEXT")
+        if "behavior_hash" not in columns:
+            self._conn.execute("ALTER TABLE mesh_promotions ADD COLUMN behavior_hash TEXT")
         # Behavior clustering was added after the first mesh schema: add the projection
         # columns in place and backfill from the stored descriptors.
         antibody_columns = {row["name"] for row in self._conn.execute("PRAGMA table_info(mesh_antibodies)")}
@@ -376,6 +396,91 @@ class MeshStore:
         ).fetchone()
         return float(row["epsilon_spent"]) if row is not None else 0.0
 
+    # --- promotion metrics --------------------------------------------------------
+
+    def promotion_label_rows(self, *, tenant_id: str, behavior_hash: str, since_iso: str) -> list[dict[str, Any]]:
+        """Stored antibody labels in one behavior cluster, for the precision estimator.
+
+        Only the fields the estimator reads are returned; descriptors and decisions
+        stay off this path. Tenant-scoped like every other query.
+        """
+        rows = self._conn.execute(
+            """
+            SELECT reporter_id, label, evidence_sources, received_at
+            FROM mesh_antibodies
+            WHERE tenant_id=? AND behavior_hash=? AND received_at>=?
+            ORDER BY received_at, reporter_id
+            """,
+            (tenant_id, behavior_hash, since_iso),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def record_promotion_metrics(
+        self,
+        *,
+        tenant_id: str,
+        behavior_hash: str,
+        samples: int,
+        true_positive: int,
+        false_positive: int,
+        precision: float,
+        updated_at: str | None = None,
+    ) -> None:
+        """Upsert one tenant/behavior metrics row. Counts are non-negative ints."""
+        if not tenant_id or not behavior_hash:
+            raise ValueError("tenant_id and behavior_hash are required")
+        values = {
+            "samples": int(samples),
+            "true_positive": int(true_positive),
+            "false_positive": int(false_positive),
+        }
+        if any(value < 0 for value in values.values()):
+            raise ValueError("metric counts must be non-negative")
+        if values["true_positive"] + values["false_positive"] > values["samples"]:
+            raise ValueError("true_positive + false_positive must not exceed samples")
+        score = float(precision)
+        if not 0.0 <= score <= 1.0:
+            raise ValueError("precision must be in [0, 1]")
+        now = updated_at or _now_iso()
+        with self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO mesh_promotion_metrics
+                    (tenant_id, behavior_hash, samples, true_positive, false_positive, precision, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(tenant_id, behavior_hash) DO UPDATE SET
+                    samples = excluded.samples,
+                    true_positive = excluded.true_positive,
+                    false_positive = excluded.false_positive,
+                    precision = excluded.precision,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    tenant_id,
+                    behavior_hash,
+                    values["samples"],
+                    values["true_positive"],
+                    values["false_positive"],
+                    score,
+                    now,
+                ),
+            )
+
+    def promotion_metrics(self, *, tenant_id: str, behavior_hash: str | None = None) -> list[dict[str, Any]]:
+        if behavior_hash is None:
+            rows = self._conn.execute(
+                "SELECT tenant_id, behavior_hash, samples, true_positive, false_positive, precision, updated_at "
+                "FROM mesh_promotion_metrics WHERE tenant_id=? ORDER BY behavior_hash",
+                (tenant_id,),
+            ).fetchall()
+        else:
+            rows = self._conn.execute(
+                "SELECT tenant_id, behavior_hash, samples, true_positive, false_positive, precision, updated_at "
+                "FROM mesh_promotion_metrics WHERE tenant_id=? AND behavior_hash=?",
+                (tenant_id, behavior_hash),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
     # --- promotions / bundles -----------------------------------------------------
 
     def record_promotion(
@@ -387,16 +492,17 @@ class MeshStore:
         approved_by: str,
         created_at: str | None = None,
         detail: Mapping[str, Any] | None = None,
+        behavior_hash: str | None = None,
     ) -> bool:
         now = created_at or _now_iso()
         with self._conn:
             cursor = self._conn.execute(
                 """
                 INSERT OR IGNORE INTO mesh_promotions
-                    (tenant_id, descriptor_hash, rule_id, rule_json, approved_by, bundle_id, created_at)
-                VALUES (?, ?, ?, ?, ?, NULL, ?)
+                    (tenant_id, descriptor_hash, behavior_hash, rule_id, rule_json, approved_by, bundle_id, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, NULL, ?)
                 """,
-                (tenant_id, descriptor_hash, rule.rule_id, _json(rule.to_dict()), approved_by, now),
+                (tenant_id, descriptor_hash, behavior_hash, rule.rule_id, _json(rule.to_dict()), approved_by, now),
             )
             if cursor.rowcount == 1:
                 self._audit(
@@ -440,6 +546,21 @@ class MeshStore:
     def active_promotions(self, *, tenant_id: str) -> list[dict[str, Any]]:
         rows = self._conn.execute(
             "SELECT rule_id, descriptor_hash, approved_by, created_at FROM mesh_promotions WHERE tenant_id=? AND retracted_at IS NULL ORDER BY created_at, rule_id",
+            (tenant_id,),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def auto_promoted_rules(self, *, tenant_id: str) -> list[dict[str, Any]]:
+        """Active promotions made by the automatic path (approver starts with
+        ``automatic:``). Operator promotions are never returned, so a rollback
+        of an automatic rule cannot retract operator work."""
+        rows = self._conn.execute(
+            """
+            SELECT rule_id, descriptor_hash, behavior_hash, approved_by, created_at
+            FROM mesh_promotions
+            WHERE tenant_id=? AND retracted_at IS NULL AND approved_by LIKE 'automatic:%'
+            ORDER BY created_at, rule_id
+            """,
             (tenant_id,),
         ).fetchall()
         return [dict(row) for row in rows]
@@ -522,12 +643,15 @@ class MeshStore:
         audit_before_iso: str,
         replay_before_iso: str,
         privacy_before_iso: str | None = None,
+        metrics_before_iso: str | None = None,
     ) -> dict[str, int]:
         """Delete rows older than the retention windows.
 
-        ``privacy_before_iso`` prunes DP budget rows by ``window_start``. It is
-        optional so existing callers keep their behavior, but a deployment that
-        never prunes it grows one row per tenant per window.
+        ``privacy_before_iso`` prunes DP budget rows by ``window_start`` and
+        ``metrics_before_iso`` prunes automatic-promotion metrics by ``updated_at``.
+        Both are optional so existing callers keep their behavior, but a
+        deployment that never prunes them grows one row per tenant per window or
+        behavior cluster.
         """
         with self._conn:
             antibodies = self._conn.execute("DELETE FROM mesh_antibodies WHERE received_at < ?", (antibody_before_iso,)).rowcount
@@ -540,7 +664,34 @@ class MeshStore:
                 if privacy_before_iso is not None
                 else 0
             )
-        return {"antibodies": antibodies, "audit": audit, "replays": replays, "privacy_budget": privacy}
+            metrics = (
+                self._conn.execute(
+                    "DELETE FROM mesh_promotion_metrics WHERE updated_at < ?", (metrics_before_iso,)
+                ).rowcount
+                if metrics_before_iso is not None
+                else 0
+            )
+        return {
+            "antibodies": antibodies,
+            "audit": audit,
+            "replays": replays,
+            "privacy_budget": privacy,
+            "promotion_metrics": metrics,
+        }
+
+    def audit_event(
+        self,
+        *,
+        tenant_id: str,
+        event_type: str,
+        detail: Mapping[str, Any],
+        created_at: str | None = None,
+    ) -> None:
+        """Append one tenant-scoped audit row (used by the automatic path)."""
+        if not tenant_id or not event_type:
+            raise ValueError("tenant_id and event_type are required")
+        with self._conn:
+            self._audit(tenant_id, event_type, dict(detail), created_at or _now_iso())
 
     def list_audit(self, *, tenant_id: str, limit: int = 100) -> list[dict[str, Any]]:
         rows = self._conn.execute(

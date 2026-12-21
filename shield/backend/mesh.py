@@ -20,7 +20,7 @@ from __future__ import annotations
 import json
 import logging
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Mapping
 
@@ -43,6 +43,184 @@ from .mesh_store import MeshStore
 logger = logging.getLogger("shield.backend.mesh")
 
 _STRONG_EVIDENCE = frozenset({"tier1", "tier3", "operator"})
+
+#: Automatic promotion modes. ``off`` does nothing, ``shadow`` measures and audits
+#: what it *would* promote, ``enforce`` promotes only when every threshold passes.
+AUTO_PROMOTE_MODES: tuple[str, ...] = ("off", "shadow", "enforce")
+AUTO_PROMOTE_APPROVER = "automatic:measured-precision"
+AUTO_PROMOTE_ROLLBACK_APPROVER = "automatic:precision-regression"
+
+
+def _truthy(value: Any) -> bool:
+    return str(value or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _env_float(environ: Mapping[str, str], name: str, default: float) -> float:
+    raw = environ.get(name)
+    return float(raw) if raw not in (None, "") else float(default)
+
+
+def _env_int(environ: Mapping[str, str], name: str, default: int) -> int:
+    raw = environ.get(name)
+    return int(raw) if raw not in (None, "") else int(default)
+
+
+@dataclass(frozen=True)
+class AutoPromotionPolicy:
+    """Settings for the automatic promotion gate.
+
+    Defaults are deliberately conservative: the feature is off, and when enabled
+    it needs 95% estimated precision over at least five labeled observations with
+    at most a 5% false-positive rate. The corroboration quorum is *not* duplicated
+    here -- it is the control plane's existing ``corroboration_min_reporters`` /
+    ``corroboration_min_weight``.
+
+    ``kill_switch`` forces :attr:`effective_mode` to ``off`` regardless of
+    ``mode``; it is the runtime brake (see ``MeshControlPlane.disable_auto_promotion``).
+    """
+
+    mode: str = "off"
+    min_precision: float = 0.95
+    max_fp_rate: float = 0.05
+    min_samples: int = 5
+    action: str = "escalate"
+    severity: str = "medium"
+    confidence: float = 0.7
+    kill_switch: bool = False
+
+    def __post_init__(self) -> None:
+        mode = str(self.mode or "off").strip().lower()
+        if mode not in AUTO_PROMOTE_MODES:
+            raise ValueError(f"unknown auto-promotion mode {mode!r}; expected one of {list(AUTO_PROMOTE_MODES)}")
+        object.__setattr__(self, "mode", mode)
+        for name in ("min_precision", "max_fp_rate"):
+            value = float(getattr(self, name))
+            if not 0.0 <= value <= 1.0:
+                raise ValueError(f"{name} must be in [0, 1]")
+            object.__setattr__(self, name, value)
+        if int(self.min_samples) < 1:
+            raise ValueError("min_samples must be >= 1")
+        object.__setattr__(self, "min_samples", int(self.min_samples))
+        if self.action not in ("observe", "escalate", "contain"):
+            raise ValueError(f"unknown auto-promotion action {self.action!r}")
+        confidence = float(self.confidence)
+        if not 0.0 <= confidence <= 1.0:
+            raise ValueError("confidence must be in [0, 1]")
+        object.__setattr__(self, "confidence", confidence)
+        object.__setattr__(self, "kill_switch", bool(self.kill_switch))
+
+    @property
+    def effective_mode(self) -> str:
+        return "off" if self.kill_switch else self.mode
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "mode": self.mode,
+            "effective_mode": self.effective_mode,
+            "kill_switch": self.kill_switch,
+            "min_precision": round(self.min_precision, 6),
+            "max_fp_rate": round(self.max_fp_rate, 6),
+            "min_samples": self.min_samples,
+            "action": self.action,
+            "severity": self.severity,
+            "confidence": round(self.confidence, 6),
+        }
+
+    @classmethod
+    def from_env(cls, environ: Mapping[str, str] | None = None) -> "AutoPromotionPolicy":
+        env = os.environ if environ is None else environ
+        return cls(
+            mode=env.get("SHIELD_MESH_AUTO_PROMOTE", "off"),
+            min_precision=_env_float(env, "SHIELD_MESH_AUTO_PROMOTE_MIN_PRECISION", 0.95),
+            max_fp_rate=_env_float(env, "SHIELD_MESH_AUTO_PROMOTE_MAX_FP_RATE", 0.05),
+            min_samples=_env_int(env, "SHIELD_MESH_AUTO_PROMOTE_MIN_SAMPLES", 5),
+            action=env.get("SHIELD_MESH_AUTO_PROMOTE_ACTION", "escalate"),
+            severity=env.get("SHIELD_MESH_AUTO_PROMOTE_SEVERITY", "medium"),
+            confidence=_env_float(env, "SHIELD_MESH_AUTO_PROMOTE_CONFIDENCE", 0.7),
+            kill_switch=_truthy(env.get("SHIELD_MESH_AUTO_PROMOTE_KILL_SWITCH")),
+        )
+
+
+@dataclass(frozen=True)
+class PromotionMetrics:
+    """Measured outcome counts for one tenant/behavior cluster.
+
+    ``precision`` is :func:`estimate_promotion_metrics`' estimate, not ground
+    truth; see that function and the design doc for what the labels can and
+    cannot prove.
+    """
+
+    tenant_id: str
+    behavior_hash: str
+    samples: int
+    true_positive: int
+    false_positive: int
+    precision: float
+    updated_at: str
+
+    @property
+    def false_positive_rate(self) -> float:
+        """False positives over all labeled observations (0 when none)."""
+        return self.false_positive / self.samples if self.samples else 0.0
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "tenant_id": self.tenant_id,
+            "behavior_hash": self.behavior_hash,
+            "samples": self.samples,
+            "true_positive": self.true_positive,
+            "false_positive": self.false_positive,
+            "precision": round(self.precision, 6),
+            "false_positive_rate": round(self.false_positive_rate, 6),
+            "updated_at": self.updated_at,
+        }
+
+
+def estimate_promotion_metrics(
+    rows: list[Mapping[str, Any]],
+    *,
+    tenant_id: str,
+    behavior_hash: str,
+    updated_at: str,
+) -> PromotionMetrics:
+    """Estimate cluster precision from stored antibody labels.
+
+    Estimator (deliberately simple and auditable): within the decay window, one
+    stored antibody is one observation. ``label == "malicious"`` counts as a true
+    positive, ``label == "benign"`` as a false positive, and ``label ==
+    "suspicious"`` is unlabeled and excluded from both. Thus::
+
+        samples   = true_positive + false_positive
+        precision = true_positive / samples        (0 when samples == 0)
+        fp_rate   = false_positive / samples       (derived, not stored)
+
+    Limitation, stated plainly: these labels are what reporters asserted when
+    they contributed, not verified post-deployment outcomes. The mesh store has
+    no closed-loop ground-truth signal (no confirmed "this rule was wrong" feed),
+    so this estimator measures agreement among contributing labels, not validated
+    accuracy. A cluster of unanimous malicious labels scores 1.0 by construction;
+    the ``min_samples`` threshold and the operator retraction path exist because
+    that number can flatter a small or colluding sample.
+    """
+    true_positive = 0
+    false_positive = 0
+    for row in rows:
+        label = str(row.get("label") or "")
+        if label == "malicious":
+            true_positive += 1
+        elif label == "benign":
+            false_positive += 1
+    samples = true_positive + false_positive
+    precision = (true_positive / samples) if samples else 0.0
+    return PromotionMetrics(
+        tenant_id=tenant_id,
+        behavior_hash=behavior_hash,
+        samples=samples,
+        true_positive=true_positive,
+        false_positive=false_positive,
+        precision=precision,
+        updated_at=updated_at,
+    )
 
 
 class MeshError(ValueError):
@@ -139,6 +317,7 @@ class MeshControlPlane:
         epsilon_budget: float | None = None,
         privacy_window_seconds: int | None = None,
         privacy_rng: UniformRandom | None = None,
+        auto_promotion: AutoPromotionPolicy | None = None,
     ) -> None:
         self.store = store
         self._clock = clock or _utcnow
@@ -175,6 +354,9 @@ class MeshControlPlane:
         if self.adaptive_floor > self.adaptive_ceiling:
             raise ValueError("adaptive_floor must not exceed adaptive_ceiling")
         self.cluster_candidate_limit = max(2, int(cluster_candidate_limit))
+        # Auto-promotion is a setting, like clustering: off unless opted in. The
+        # policy is held on the instance so the kill switch and tests can change it.
+        self.auto_promotion = auto_promotion if auto_promotion is not None else AutoPromotionPolicy.from_env()
         # Published aggregates are noised; the promotion gate below is not. The
         # accountant is injectable, and its ledger lives in the mesh store.
         self.privacy = privacy if privacy is not None else PrivacyAccountant(
@@ -515,6 +697,7 @@ class MeshControlPlane:
         self.store.record_promotion(
             tenant_id=tenant_id,
             descriptor_hash=descriptor_hash,
+            behavior_hash=candidate.behavior_hash,
             rule=rule,
             approved_by=approved_by or "automatic:strong-evidence",
             created_at=_iso(self._clock()),
@@ -563,6 +746,290 @@ class MeshControlPlane:
         logger.info("mesh promotion retracted tenant=%s rule=%s", tenant_id, rule_id)
         return True
 
+    # --- automatic promotion ------------------------------------------------------
+
+    def set_auto_promotion(self, policy: AutoPromotionPolicy) -> None:
+        self.auto_promotion = policy
+
+    def disable_auto_promotion(self) -> None:
+        """Engage the runtime kill switch: the next evaluation is a no-op."""
+        self.auto_promotion = replace(self.auto_promotion, kill_switch=True)
+
+    def _signer_is_current(self, at: datetime) -> tuple[bool, str]:
+        """Whether a usable signing key exists *now*.
+
+        A signer keypair is required to sign the next bundle. If a keyring is
+        configured, its entry for the signer key id must also be trusted at
+        ``at`` -- a retired or expired entry blocks automatic promotion even
+        though the private key is still on disk.
+        """
+        if self.signer_keypair is None:
+            return False, "no mesh signer key is configured"
+        if self.signer_keyring is not None:
+            try:
+                self.signer_keyring.resolve(self.signer_key_id, at=at)
+            except KeyringError as exc:
+                return False, str(exc)
+        return True, ""
+
+    def _auto_decision(
+        self,
+        candidate: PromotionCandidate,
+        *,
+        policy: AutoPromotionPolicy,
+        metrics: PromotionMetrics | None,
+        outcome: str,
+        reason: str,
+        rule_id: str | None = None,
+    ) -> dict[str, Any]:
+        return {
+            "tenant_id": candidate.tenant_id,
+            "descriptor_hash": candidate.descriptor_hash,
+            "behavior_hash": candidate.behavior_hash,
+            "mode": policy.effective_mode,
+            "outcome": outcome,
+            "reason": reason,
+            "rule_id": rule_id,
+            "metrics": metrics.to_dict() if metrics is not None else None,
+        }
+
+    def _auto_audit(
+        self,
+        candidate: PromotionCandidate,
+        *,
+        policy: AutoPromotionPolicy,
+        metrics: PromotionMetrics | None,
+        event_type: str,
+        rule_id: str | None,
+        reason: str,
+        now: datetime,
+    ) -> None:
+        self.store.audit_event(
+            tenant_id=candidate.tenant_id,
+            event_type=event_type,
+            detail={
+                "descriptor_hash": candidate.descriptor_hash,
+                "behavior_hash": candidate.behavior_hash,
+                "rule_id": rule_id,
+                "reason": reason,
+                "cluster_mode": candidate.cluster_mode,
+                "cluster_threshold": round(candidate.cluster_threshold, 4),
+                "reporter_count": candidate.reporter_count,
+                "weighted_reporters": round(candidate.weighted_reporters, 4),
+                "sources": list(candidate.sources),
+                "metrics": metrics.to_dict() if metrics is not None else None,
+                "thresholds": policy.to_dict(),
+            },
+            created_at=_iso(now),
+        )
+
+    def evaluate_auto_promotion(self, *, tenant_id: str, limit: int = 100) -> list[dict[str, Any]]:
+        """Evaluate candidates under the auto-promotion policy.
+
+        ``off`` (the default, and what the kill switch forces) returns nothing and
+        writes nothing. ``shadow`` records metrics and an audit row but never
+        promotes. ``enforce`` promotes only when every gate passes, and rolls an
+        existing automatic rule back if its measured precision regressed.
+
+        The gate, in order, refuses: ``contain``, widened (non-exact) clusters,
+        advisory-only evidence, missing quorum, a signer key that is not current,
+        too little observation volume, low precision, and a high false-positive
+        rate. Corroboration reuses the control plane's existing quorum settings.
+        """
+        policy = self.auto_promotion
+        if policy.effective_mode == "off":
+            return []
+        now = self._clock()
+        decisions: list[dict[str, Any]] = []
+        for candidate in self.candidates(tenant_id=tenant_id, limit=limit):
+            decision = self._evaluate_auto_candidate(candidate, policy=policy, now=now)
+            if decision is not None:
+                decisions.append(decision)
+        return decisions
+
+    def _evaluate_auto_candidate(
+        self,
+        candidate: PromotionCandidate,
+        *,
+        policy: AutoPromotionPolicy,
+        now: datetime,
+    ) -> dict[str, Any] | None:
+        if not candidate.behavior_hash:
+            return None
+
+        since = _iso(now - timedelta(days=self.decay_days))
+        rows = self.store.promotion_label_rows(
+            tenant_id=candidate.tenant_id,
+            behavior_hash=candidate.behavior_hash,
+            since_iso=since,
+        )
+        metrics = estimate_promotion_metrics(
+            rows,
+            tenant_id=candidate.tenant_id,
+            behavior_hash=candidate.behavior_hash,
+            updated_at=_iso(now),
+        )
+        self.store.record_promotion_metrics(
+            tenant_id=metrics.tenant_id,
+            behavior_hash=metrics.behavior_hash,
+            samples=metrics.samples,
+            true_positive=metrics.true_positive,
+            false_positive=metrics.false_positive,
+            precision=metrics.precision,
+            updated_at=metrics.updated_at,
+        )
+        rule_id = rule_id_for(candidate.descriptor_hash, policy.action)
+
+        # Regression rollback: an existing automatic rule for this cluster whose
+        # measured precision/FP now fails the policy is retracted before any new
+        # decision. Volume loss alone is not treated as a regression.
+        regressed = [
+            row
+            for row in self.store.auto_promoted_rules(tenant_id=candidate.tenant_id)
+            if (row.get("behavior_hash") or row["descriptor_hash"])
+            == (candidate.behavior_hash or candidate.descriptor_hash)
+        ]
+        if regressed and metrics.samples and (
+            metrics.precision < policy.min_precision
+            or metrics.false_positive_rate > policy.max_fp_rate
+        ):
+            reason = (
+                f"precision regression: precision {metrics.precision:.4f} < {policy.min_precision:.4f} "
+                f"or false-positive rate {metrics.false_positive_rate:.4f} > {policy.max_fp_rate:.4f}"
+            )
+            for row in regressed:
+                self.rollback_auto_promotion(
+                    tenant_id=candidate.tenant_id,
+                    rule_id=str(row["rule_id"]),
+                    reason=reason,
+                )
+            return self._auto_decision(
+                candidate,
+                policy=policy,
+                metrics=metrics,
+                outcome="rolled_back",
+                reason=reason,
+                rule_id=str(regressed[0]["rule_id"]),
+            )
+
+        def refuse(reason: str) -> dict[str, Any]:
+            return self._auto_decision(
+                candidate, policy=policy, metrics=metrics, outcome="refused", reason=reason, rule_id=rule_id
+            )
+
+        if policy.action == "contain":
+            return refuse("automatic promotion of contain is refused")
+        if policy.action not in ("observe", "escalate"):
+            return refuse(f"automatic promotion of action {policy.action!r} is refused")
+        if candidate.cluster_mode != "exact":
+            return refuse(
+                f"widened {candidate.cluster_mode} cluster requires operator approval; automatic promotion is refused"
+            )
+        if not set(candidate.sources) & _STRONG_EVIDENCE:
+            return refuse("advisory-only evidence requires operator approval")
+        if (
+            candidate.reporter_count < self.corroboration_min_reporters
+            or candidate.weighted_reporters < self.corroboration_min_weight
+        ):
+            return refuse("corroboration quorum not met")
+        signer_ok, signer_reason = self._signer_is_current(now)
+        if not signer_ok:
+            return refuse(f"mesh signer key is not current: {signer_reason}")
+        if metrics.samples < policy.min_samples:
+            return refuse(f"observation volume {metrics.samples} < min_samples {policy.min_samples}")
+        if metrics.precision < policy.min_precision:
+            return refuse(f"estimated precision {metrics.precision:.4f} < min_precision {policy.min_precision:.4f}")
+        if metrics.false_positive_rate > policy.max_fp_rate:
+            return refuse(
+                f"false-positive rate {metrics.false_positive_rate:.4f} > max_fp_rate {policy.max_fp_rate:.4f}"
+            )
+
+        if policy.effective_mode == "shadow":
+            self._auto_audit(
+                candidate,
+                policy=policy,
+                metrics=metrics,
+                event_type="auto_promote_shadow",
+                rule_id=rule_id,
+                reason="all thresholds met; shadow mode promoted nothing",
+                now=now,
+            )
+            return self._auto_decision(
+                candidate,
+                policy=policy,
+                metrics=metrics,
+                outcome="would_promote",
+                reason="all thresholds met; shadow mode promoted nothing",
+                rule_id=rule_id,
+            )
+
+        try:
+            rule = self.promote(
+                tenant_id=candidate.tenant_id,
+                descriptor_hash=candidate.descriptor_hash,
+                approved_by=AUTO_PROMOTE_APPROVER,
+                action=policy.action,
+                severity=policy.severity,
+                confidence=policy.confidence,
+            )
+        except MeshPromotionError as exc:
+            return refuse(str(exc))
+        self._auto_audit(
+            candidate,
+            policy=policy,
+            metrics=metrics,
+            event_type="auto_promote_promoted",
+            rule_id=rule.rule_id,
+            reason="all thresholds met",
+            now=now,
+        )
+        return self._auto_decision(
+            candidate,
+            policy=policy,
+            metrics=metrics,
+            outcome="promoted",
+            reason="all thresholds met",
+            rule_id=rule.rule_id,
+        )
+
+    def rollback_auto_promotion(
+        self,
+        *,
+        tenant_id: str,
+        rule_id: str,
+        reason: str,
+        approved_by: str = AUTO_PROMOTE_ROLLBACK_APPROVER,
+    ) -> bool:
+        """Retract one *automatically* promoted rule and audit why.
+
+        Operator promotions are refused: only a rule whose approver starts with
+        ``automatic:`` can be rolled back here. The caller compiles the next
+        bundle, exactly like the operator retraction path.
+        """
+        active = {row["rule_id"]: row for row in self.store.auto_promoted_rules(tenant_id=tenant_id)}
+        if rule_id not in active:
+            raise MeshPromotionError("no active automatic promotion with that rule_id")
+        if not approved_by:
+            raise MeshPromotionError("approved_by is required to roll back a rule")
+        now = self._clock()
+        if not self.store.record_retraction(
+            tenant_id=tenant_id, rule_id=rule_id, approved_by=approved_by, created_at=_iso(now)
+        ):
+            raise MeshPromotionError("no active promotion with that rule_id")
+        self.store.audit_event(
+            tenant_id=tenant_id,
+            event_type="auto_promote_rolled_back",
+            detail={
+                "rule_id": rule_id,
+                "descriptor_hash": active[rule_id]["descriptor_hash"],
+                "approved_by": approved_by,
+                "reason": reason,
+            },
+            created_at=_iso(now),
+        )
+        logger.info("mesh automatic promotion rolled back tenant=%s rule=%s reason=%s", tenant_id, rule_id, reason)
+        return True
+
     def latest_bundle(self, *, tenant_id: str) -> dict[str, Any] | None:
         return self.store.latest_bundle(tenant_id=tenant_id)
 
@@ -577,10 +1044,14 @@ class MeshControlPlane:
 
 
 __all__ = [
+    "AUTO_PROMOTE_MODES",
+    "AutoPromotionPolicy",
     "MeshControlPlane",
     "MeshError",
     "MeshPromotionError",
     "MeshRateLimitError",
     "MeshReplayError",
     "PromotionCandidate",
+    "PromotionMetrics",
+    "estimate_promotion_metrics",
 ]

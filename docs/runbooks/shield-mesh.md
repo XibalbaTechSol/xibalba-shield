@@ -186,12 +186,70 @@ supersedes the old bundle.
 ## Retention and pruning
 
 Defaults: antibodies 90 days, bundles 1 year after supersession, audit 1 year,
-DP budget windows 90 days. Prune through
-`MeshStore.prune(antibody_before_iso=..., audit_before_iso=..., replay_before_iso=..., privacy_before_iso=...)`
+DP budget windows 90 days, automatic-promotion metrics 90 days. Prune through
+`MeshStore.prune(antibody_before_iso=..., audit_before_iso=..., replay_before_iso=..., privacy_before_iso=..., metrics_before_iso=...)`
 on the backend host's schedule. No raw content is stored, so pruning is for
-volume and privacy minimization, not content purge. `privacy_before_iso` is
-optional for compatibility but should be set: the budget table grows one row per
-tenant per window otherwise.
+volume and privacy minimization, not content purge. `privacy_before_iso` and
+`metrics_before_iso` are optional for compatibility but should be set: those
+tables otherwise grow one row per tenant per window or behavior cluster.
+
+## Automatic promotion (shadow-first, default off)
+
+`MeshControlPlane.evaluate_auto_promotion(tenant_id=...)` evaluates candidates
+under `AutoPromotionPolicy`. The operator API is unchanged. Defaults are
+conservative; enable shadow first and read the metrics before `enforce`.
+
+| Setting | Values | Default |
+|---|---|---|
+| `SHIELD_MESH_AUTO_PROMOTE` | `off` / `shadow` / `enforce` | `off` |
+| `SHIELD_MESH_AUTO_PROMOTE_MIN_PRECISION` | `[0, 1]` | `0.95` |
+| `SHIELD_MESH_AUTO_PROMOTE_MAX_FP_RATE` | `[0, 1]` | `0.05` |
+| `SHIELD_MESH_AUTO_PROMOTE_MIN_SAMPLES` | `>= 1` | `5` |
+| `SHIELD_MESH_AUTO_PROMOTE_ACTION` | `observe` / `escalate` (`contain` is always refused) | `escalate` |
+| `SHIELD_MESH_AUTO_PROMOTE_SEVERITY` | bundle severity | `medium` |
+| `SHIELD_MESH_AUTO_PROMOTE_CONFIDENCE` | `[0, 1]` | `0.7` |
+| `SHIELD_MESH_AUTO_PROMOTE_KILL_SWITCH` | truthy | off |
+
+Modes:
+
+- `off` -- nothing is measured, audited or promoted.
+- `shadow` -- measures candidates, writes `mesh_promotion_metrics` and an
+  `auto_promote_shadow` audit row saying what *would* be promoted. It never
+  promotes.
+- `enforce` -- promotes only when every threshold passes (`auto_promote_promoted`),
+  and retracts an automatic rule whose precision/FP regresses
+  (`auto_promote_rolled_back`).
+
+The gate reuses the existing corroboration quorum, then requires: an exact
+cluster (never `fuzzy`/`adaptive`), strong evidence (never advisory-only), a
+current signer key (keypair present and, with a keyring, an entry trusted now),
+at least `min_samples` labeled observations, estimated precision at or above the
+floor, and a false-positive rate at or below the ceiling. `contain` is refused
+outright.
+
+Estimator: one stored antibody is one observation in the decay window;
+`malicious` = true positive, `benign` = false positive, `suspicious` = excluded.
+`samples = TP + FP`, `precision = TP / samples`, `FP rate = FP / samples`. These
+are reporter-declared labels, **not** verified outcomes -- the store has no
+closed-loop ground truth. Treat precision as label agreement, not proven
+accuracy, and keep an operator in the loop.
+
+Inspect and roll back:
+
+```bash
+# Metrics rows are tenant-scoped; query them through the backend store or SQL.
+sqlite3 /var/lib/shield/shield.sqlite3 \
+  "SELECT behavior_hash, samples, true_positive, false_positive, precision, updated_at
+   FROM mesh_promotion_metrics WHERE tenant_id='tenant-a';"
+```
+
+- Kill switch: set `SHIELD_MESH_AUTO_PROMOTE_KILL_SWITCH=1` and restart, or call
+  `MeshControlPlane.disable_auto_promotion()` in-process. It forces `off`.
+- Per-rule rollback: `rollback_auto_promotion(tenant_id, rule_id, reason)` retracts
+  only rules approved by `automatic:*`; then compile the next bundle. Operator
+  rules are refused there and use the normal retract route instead.
+- A regression is also rolled back automatically on the next evaluation of that
+  cluster; volume loss alone is not treated as a regression.
 
 ## Herd simulation (acceptance)
 
@@ -276,5 +334,7 @@ true counts.
 
 - Do not reuse policy or release signing keys for the mesh.
 - Do not enable `contain` promotions without measured false-positive data.
+- Do not turn on automatic `enforce` before a shadow period has accumulated
+  enough samples, and do not treat its estimated precision as ground truth.
 - Do not contribute antibodies with `local_only` consent or raw telemetry.
 - Do not treat a mesh match as a Tier 3 verdict or an AIS input.
