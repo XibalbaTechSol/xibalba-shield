@@ -9,6 +9,7 @@ from .bundle import (
     verify_bundle,
     verify_bundle_document,
     verify_bundle_signature,
+    verify_global_bundle,
 )
 from .client import MeshClient, MeshClientConfig, MeshClientError, MeshOutbox
 from .consent import ConsentPolicy, SHAREABLE_SCOPES_V1, pseudonymize_identifier
@@ -19,11 +20,18 @@ from .descriptor import (
     SimulatedDescriptorBackend,
 )
 from .keyring import (
+    GLOBAL_KEYRING_ENV,
+    GLOBAL_KEY_ID_PREFIX,
     KEY_STATES,
+    TRUST_DOMAIN_GLOBAL,
+    TRUST_DOMAIN_TENANT,
     KeyringEntry,
     KeyringError,
     MeshKeyring,
+    key_id_domain,
     keyring_from_dict,
+    load_global_keyring,
+    load_global_keyring_from_env,
     load_keyring,
     load_keyring_from_env,
 )
@@ -62,6 +70,8 @@ __all__ = [
     "ConsentPolicy",
     "DescriptorBackend",
     "DescriptorCompiler",
+    "GLOBAL_KEYRING_ENV",
+    "GLOBAL_KEY_ID_PREFIX",
     "KEY_STATES",
     "KeyringEntry",
     "KeyringError",
@@ -79,6 +89,8 @@ __all__ = [
     "PrivateCount",
     "SHAREABLE_SCOPES_V1",
     "SimulatedDescriptorBackend",
+    "TRUST_DOMAIN_GLOBAL",
+    "TRUST_DOMAIN_TENANT",
     "Triple",
     "action_class_for_rule",
     "bundle_exemplars",
@@ -87,8 +99,11 @@ __all__ = [
     "control_zone_for_severity",
     "epistemic_class_for_sources",
     "fleet_membership_triples",
+    "key_id_domain",
     "keyring_from_dict",
     "laplace_noise",
+    "load_global_keyring",
+    "load_global_keyring_from_env",
     "load_keyring",
     "load_keyring_from_env",
     "match_descriptor",
@@ -107,5 +122,6 @@ __all__ = [
     "verify_bundle",
     "verify_bundle_document",
     "verify_bundle_signature",
+    "verify_global_bundle",
     "visibility_scope_for_consent",
 ]

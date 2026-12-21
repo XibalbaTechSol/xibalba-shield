@@ -370,7 +370,11 @@ unique descriptor combination (§14).
   a new crypto format.
 - **Key domains:** mesh bundle signing is separate from policy signing
   (`shield/config/signing.py`) and release signing (`shield/release/`), each with its
-  own trust root.
+  own trust root. Within the mesh the tenant signer (`SHIELD_MESH_KEYRING`,
+  `mesh-root-*`) and the cross-tenant global signer (`SHIELD_MESH_GLOBAL_KEYRING`,
+  `mesh-global-*`) are separate roots too: a global bundle is refused under the
+  tenant keyring and a tenant bundle under the global one, and an unconfigured
+  global keyring refuses instead of falling back to tenant keys (see §9).
 - **Retraction:** a tenant can withdraw an antibody; derived bundles expire and are
   superseded.
 
@@ -419,6 +423,16 @@ open risks. T13 is bounded by measurement, not by ground truth (see §14.7).
   mint a backdated bundle. Both modes fail closed on unknown, expired or
   not-yet-valid keys. A flat `{key_id: public_key}` mapping remains accepted for
   backward compatibility (see `shield/immunity/keyring.py`).
+- The trust domain is carried by the key-id namespace: a key id starting with
+  `mesh-global-` is the global root, every other id is tenant. This is the
+  explicit domain marker in a signed bundle's signature block, bound to the
+  signature because verification resolves that id to a public key and checks the
+  signature against it. A global keyring contains only global ids and a tenant
+  keyring only tenant ids; mixing them is rejected as a configuration error.
+  Global keys declare a validity window of at most one year, with rotation overlap
+  expressed as a second `next` entry rather than a longer window. The global root is fail-closed:
+  with no global keyring configured, global bundle verification refuses and never
+  consults tenant keys.
 - The keyring is Shield-internal vocabulary. It mints no new `xb:` term; the
   ontology projection in §5.1 is unchanged.
 - Phase 0 defines shapes only; actual signing and verification land in Phases 2-3.

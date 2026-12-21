@@ -19,7 +19,15 @@ from integrity_sdk.did import Keypair, verify_signature
 from ..canonical import canonical_bytes
 from ..schemas.antibody import AntibodySchemaError, BehaviorDescriptor, BundleRule, ImmunityBundle, SignatureBlock
 from .fsutil import atomic_write
-from .keyring import KeyringError, MeshKeyring
+from .keyring import (
+    TRUST_DOMAINS,
+    TRUST_DOMAIN_GLOBAL,
+    TRUST_DOMAIN_TENANT,
+    KeyringError,
+    MeshKeyring,
+    key_id_domain,
+    load_global_keyring_from_env,
+)
 
 BUNDLE_SIGNATURE_SUITE = "ed25519"
 
@@ -83,6 +91,28 @@ def _resolve_public_key(
     return public_key_b64, None
 
 
+def _trust_domain_reason(
+    trusted_keys: TrustedKeys, key_id: str, trust_domain: str
+) -> str | None:
+    """Why this key/keyring may not verify this domain, or None when it may.
+
+    Three independent checks, all fail-closed:
+
+    1. the requested domain is known;
+    2. the bundle's key id belongs to that domain (the ``mesh-global-`` namespace);
+    3. a keyring was loaded for that domain -- a tenant keyring never verifies a
+       global bundle, even if it happens to list a global-looking key id.
+    """
+    if trust_domain not in TRUST_DOMAINS:
+        return f"unknown trust domain {trust_domain!r}"
+    key_domain = key_id_domain(key_id)
+    if key_domain != trust_domain:
+        return f"{key_domain} signing key {key_id!r} cannot verify a {trust_domain} bundle"
+    if isinstance(trusted_keys, MeshKeyring) and trusted_keys.domain != trust_domain:
+        return f"{trusted_keys.domain} keyring cannot verify a {trust_domain} bundle"
+    return None
+
+
 def _verify_with_public_key(bundle: ImmunityBundle, public_key_b64: str) -> bool:
     block = bundle.signature
     if block is None or block.alg != BUNDLE_SIGNATURE_SUITE:
@@ -103,6 +133,7 @@ def verify_bundle_signature(
     trusted_keys: TrustedKeys,
     *,
     at: datetime | None = None,
+    trust_domain: str = TRUST_DOMAIN_TENANT,
 ) -> bool:
     """Verify a bundle's signature. False on any malformed input.
 
@@ -110,9 +141,12 @@ def verify_bundle_signature(
     mapping or a :class:`MeshKeyring`. For a keyring, ``at`` is the reference
     time for key state and validity windows (default: verification time) --
     :func:`verify_bundle` passes the bundle's ``created_at`` instead.
+    ``trust_domain`` is the root the bundle must belong to (default: tenant).
     """
     block = bundle.signature
     if block is None or block.alg != BUNDLE_SIGNATURE_SUITE:
+        return False
+    if _trust_domain_reason(trusted_keys, block.key_id, trust_domain) is not None:
         return False
     public_key_b64, _reason = _resolve_public_key(
         trusted_keys, block.key_id, at=at or datetime.now(timezone.utc)
@@ -142,6 +176,7 @@ def verify_bundle(
     trusted_keys: TrustedKeys,
     now: datetime | None = None,
     require_current_key: bool = False,
+    trust_domain: str = TRUST_DOMAIN_TENANT,
 ) -> BundleVerification:
     """Verify signature and expiry. Fail-closed; never raises on untrusted input.
 
@@ -156,12 +191,19 @@ def verify_bundle(
       closes the backdating hole where a holder of a retired/expired key mints a
       new bundle dated inside the old key's window.
 
+    ``trust_domain`` is the root the bundle must belong to. A tenant bundle
+    (``mesh-root-*``) is refused under ``global`` and a global bundle
+    (``mesh-global-*``) is refused under ``tenant``, whatever keys are supplied.
+
     The legacy flat mapping carries no state or windows, so both modes treat it
     exactly as before.
     """
     block = bundle.signature
     if block is None or block.alg != BUNDLE_SIGNATURE_SUITE:
         return BundleVerification(False, "bundle is unsigned or uses an unsupported signature algorithm")
+    domain_reason = _trust_domain_reason(trusted_keys, block.key_id, trust_domain)
+    if domain_reason is not None:
+        return BundleVerification(False, domain_reason)
     try:
         created = _parse_timestamp(bundle.created_at)
     except (TypeError, ValueError):
@@ -192,13 +234,54 @@ def verify_bundle_document(
     trusted_keys: TrustedKeys,
     now: datetime | None = None,
     require_current_key: bool = False,
+    trust_domain: str = TRUST_DOMAIN_TENANT,
 ) -> BundleVerification:
     try:
         bundle = ImmunityBundle.from_dict(raw)
     except (AntibodySchemaError, TypeError, ValueError) as exc:
         return BundleVerification(False, f"malformed bundle ({type(exc).__name__})")
     return verify_bundle(
-        bundle, trusted_keys=trusted_keys, now=now, require_current_key=require_current_key
+        bundle,
+        trusted_keys=trusted_keys,
+        now=now,
+        require_current_key=require_current_key,
+        trust_domain=trust_domain,
+    )
+
+
+def verify_global_bundle(
+    bundle: ImmunityBundle,
+    *,
+    global_keyring: MeshKeyring | None = None,
+    now: datetime | None = None,
+    require_current_key: bool = True,
+    environ: Mapping[str, str] | None = None,
+) -> BundleVerification:
+    """Verify a cross-tenant GLOBAL bundle against the dedicated global root.
+
+    No fallback: ``global_keyring`` is used when given, else
+    ``$SHIELD_MESH_GLOBAL_KEYRING``. If neither is configured the result is a
+    refusal -- the tenant keyring is never consulted, and a malformed global
+    keyring is a refusal too, not an empty trust set.
+
+    ``require_current_key`` defaults to True (acceptance): a global rule reaches
+    many tenants, so a retired or expired key must not mint one. Pass False to
+    audit an old global bundle at its signed ``created_at``.
+    """
+    ring = global_keyring
+    if ring is None:
+        try:
+            ring = load_global_keyring_from_env(environ=environ)
+        except KeyringError as exc:
+            return BundleVerification(False, f"global mesh keyring is unusable: {exc}")
+    if ring is None:
+        return BundleVerification(False, "no global mesh keyring is configured")
+    return verify_bundle(
+        bundle,
+        trusted_keys=ring,
+        now=now,
+        require_current_key=require_current_key,
+        trust_domain=TRUST_DOMAIN_GLOBAL,
     )
 
 
@@ -495,4 +578,5 @@ __all__ = [
     "verify_bundle",
     "verify_bundle_document",
     "verify_bundle_signature",
+    "verify_global_bundle",
 ]
