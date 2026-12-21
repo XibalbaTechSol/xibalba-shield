@@ -39,7 +39,12 @@ def _identities():
             "did": PC_DID, "on_chain": True, "seen": False,
             "handle": "shield.local.pc", "name": None, "local_label": None,
             "wallet_address": "0x" + "1" * 40, "display_name": "shield.local.pc",
-        }
+        },
+        CLOUD_DID: {
+            "did": CLOUD_DID, "on_chain": True, "seen": False,
+            "handle": "shield.cloud", "name": None, "local_label": None,
+            "wallet_address": None, "display_name": "shield.cloud",
+        },
     }
 
 
@@ -83,6 +88,8 @@ def test_enrolled_agent_appears_only_for_its_tenant(tmp_path):
         assert agent["deployment_scope"] == "DedicatedLocal"
         assert agent["did_class"] == "LegacyKeyId"
         assert agent["asserted_by"] == "shield-store"
+        assert agent["harness"] == "DaemonHarness"
+        assert agent["agent_role"] == "EndpointEnforcerRole"
         assert agent["devices"][0]["device_id"] == "pc-1"
         assert agent["sources"] == ["enrolled_device"]
 
@@ -134,6 +141,9 @@ def test_snapshot_scopes_shared_cloud_and_dedicated_local(tmp_path):
         assert by_did[CLOUD_DID]["asserted_by"] == "oracle-directory"
         assert by_did[CLOUD_DID]["observed_on"] == ["shield"]
         assert by_did[CLOUD_DID]["did_class"] == "LegacyKeyId"
+        assert by_did[CLOUD_DID]["agent_role"] == "CloudReasonerRole"
+        assert by_did[CLOUD_DID]["harness"] is None
+        assert by_did[PC_DID]["agent_role"] == "EndpointEnforcerRole"
         assert by_did[PC_DID]["deployment_scope"] == "DedicatedLocal"
         assert by_did[PC_DID]["hosts"][0]["host_name"] == "xibalba-workstation"
         assert set(by_did[PC_DID]["sources"]) == {"enrolled_device", "ontology_snapshot"}

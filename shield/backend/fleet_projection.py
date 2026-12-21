@@ -125,6 +125,45 @@ def _tenant_matches(tenant_ref: str, tenant_id: str) -> bool:
     return tenant_ref == tenant_id or _tail(tenant_ref) == tenant_id
 
 
+# v0.5 display classifications. They are derived from producer labels only, grant
+# no authority (the ontology says so explicitly), and stay None when unmatched.
+_HARNESS_BY_LABEL: tuple[tuple[str, str], ...] = (
+    ("antigravity", "AntigravityHarness"),
+    ("claude", "ClaudeCodeHarness"),
+    ("codex", "CodexHarness"),
+    ("hermes", "HermesHarness"),
+    ("shield", "DaemonHarness"),
+)
+
+
+def _harness_for_label(label: Any) -> str | None:
+    text = str(label or "").lower()
+    if not text:
+        return None
+    for fragment, harness in _HARNESS_BY_LABEL:
+        if fragment in text:
+            return harness
+    return "CustomHarness"
+
+
+def _agent_role_for(*, handle: Any, device_role: Any = "") -> str | None:
+    handle_text = str(handle or "").lower()
+    role_text = str(device_role or "").lower()
+    if handle_text.startswith("shield.local") or "endpoint" in role_text:
+        return "EndpointEnforcerRole"
+    if handle_text.startswith("shield.cloud") or "cloud" in role_text:
+        return "CloudReasonerRole"
+    if "hermes" in handle_text:
+        return "DomainAgentRole"
+    if "quant" in handle_text:
+        return "QuantAgentRole"
+    if "orchestrat" in handle_text or "controller" in handle_text:
+        return "OrchestratorRole"
+    if any(word in handle_text for word in ("engineer", "developer", "coding")):
+        return "EngineeringHarnessRole"
+    return None
+
+
 def _enrolled_agents(store: ShieldStore, tenant_id: str) -> dict[str, dict[str, Any]]:
     """Agents bound to this tenant's enrolled (non-synthetic) devices."""
     agents: dict[str, dict[str, Any]] = {}
@@ -263,6 +302,13 @@ def build_fleet_projection(
                 "asserted_by": entry.get("asserted_by") or ("shield-store" if devices else None),
                 "observed_on": entry.get("observed_on") or [],
                 "liveness_state": entry.get("liveness_state"),
+                "harness": _harness_for_label(
+                    next((d.get("agent_label") for d in devices if d.get("agent_label")), None)
+                ),
+                "agent_role": _agent_role_for(
+                    handle=identity.get("handle"),
+                    device_role=next((d.get("device_role") for d in devices if d.get("device_role")), ""),
+                ),
                 "available_agents": available,
                 "source": entry["sources"][0] if entry["sources"] else "enrolled_device",
                 "sources": entry["sources"],
