@@ -186,6 +186,12 @@ Implementations include:
 entered. A backend raising an exception must never take down the router; the router falls back to
 Tier 1's original decision and logs the failure loudly.
 
+Shield Mesh bundles are consumed as signed, versioned data alongside the cascade, never as a new
+tier: `shield/immunity/bundle.py` verifies signature and expiry, caches atomically with rollback,
+and matches class-only descriptors; `shield/immunity/policy.py` composes a matched rule with the
+Tier-1 decision so it can only escalate or observe, never allow or weaken a deny/contain. See
+`docs/design/immunity-mesh.md`.
+
 ### 3.4.3 Community Dependency (explicit, not implied)
 
 Shield does not build a production-grade Tier-2 model from scratch, and this specification does

@@ -1387,6 +1387,112 @@ def _mcp_proxy(args: argparse.Namespace) -> int:
     return int(proc.returncode or 0)
 
 
+def _parse_trusted_keys(values: list[str]) -> dict[str, str]:
+    keys: dict[str, str] = {}
+    for value in values:
+        key_id, sep, public = str(value).partition("=")
+        if not sep or not key_id or not public:
+            raise ValueError(f"trusted key must be KEY_ID=BASE64_PUBKEY, got {value!r}")
+        keys[key_id] = public
+    return keys
+
+
+def _mesh(args: argparse.Namespace) -> int:
+    """`shield mesh`: inspect the local immunity cache and move bundles/antibodies."""
+    import json as _json
+
+    from .immunity.bundle import BundleCache, verify_bundle_document
+    from .immunity.client import MeshClient, MeshClientConfig, MeshOutbox
+    from .schemas.antibody import Antibody
+
+    try:
+        trusted_keys = _parse_trusted_keys(getattr(args, "trusted_key", []))
+    except ValueError as exc:
+        print(f"error: {exc}")
+        return 2
+
+    if args.mesh_command in ("status", "list"):
+        cache = BundleCache(args.bundle_dir, tenant_id=args.tenant_id)
+        current, previous = cache.current(), cache.previous()
+        if args.mesh_command == "list":
+            for slot, bundle in (("current", current), ("previous", previous)):
+                if bundle is None:
+                    print(f"{slot}: (none)")
+                else:
+                    print(f"{slot}: {bundle.bundle_id} v{bundle.version} rules={len(bundle.rules)} expires={bundle.expires_at}")
+            return 0
+        print(_json.dumps({
+            "tenant_id": args.tenant_id,
+            "cached": current is not None,
+            "current": None if current is None else {
+                "bundle_id": current.bundle_id,
+                "version": current.version,
+                "expires_at": current.expires_at,
+                "rules": len(current.rules),
+                "signed": current.signature is not None,
+            },
+            "previous": None if previous is None else {
+                "bundle_id": previous.bundle_id,
+                "version": previous.version,
+            },
+        }, indent=2, sort_keys=True))
+        return 0
+
+    if args.mesh_command == "verify":
+        try:
+            raw = _json.loads(Path(args.bundle).read_text(encoding="utf-8"))
+        except (OSError, _json.JSONDecodeError) as exc:
+            print(f"error: cannot read bundle: {exc}")
+            return 2
+        result = verify_bundle_document(raw, trusted_keys=trusted_keys)
+        print("verified" if result.verified else f"rejected: {result.reason}")
+        return 0 if result.verified else 1
+
+    try:
+        config = MeshClientConfig(
+            backend_url=args.backend_url,
+            tenant_id=args.tenant_id,
+            device_id=args.device_id,
+            device_token=getattr(args, "device_token", ""),
+        )
+    except ValueError as exc:
+        print(f"error: {exc}")
+        return 2
+    client = MeshClient(config)
+
+    if args.mesh_command == "fetch":
+        try:
+            bundle = client.fetch_latest()
+        except Exception as exc:  # noqa: BLE001 - CLI reports, cache stays authoritative
+            print(f"error: fetch failed: {exc}")
+            return 1
+        if bundle is None:
+            print("no immunity bundle published for this tenant")
+            return 0
+        result = BundleCache(args.bundle_dir, tenant_id=args.tenant_id).install(
+            bundle, trusted_keys=trusted_keys
+        )
+        if not result.verified:
+            print(f"rejected: {result.reason}")
+            return 1
+        print(f"installed {bundle.bundle_id} v{bundle.version} ({len(bundle.rules)} rules)")
+        return 0
+
+    if args.mesh_command == "contribute":
+        try:
+            record = Antibody.from_dict(_json.loads(Path(args.antibody).read_text(encoding="utf-8")))
+        except (OSError, _json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+            print(f"error: invalid antibody file: {exc}")
+            return 2
+        outbox = MeshOutbox(args.outbox)
+        outcome = client.contribute_or_spool(record, outbox)
+        print(f"{outcome} (outbox pending: {outbox.pending_count()})")
+        return 0
+
+    print(f"error: unknown mesh command {args.mesh_command!r}")
+    return 2
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="shield")
     parser.add_argument(
@@ -1799,6 +1905,39 @@ def main(argv: list[str] | None = None) -> int:
     )
     add_classify_arguments(p_classify)
     p_classify.set_defaults(func=run_classify)
+
+    p_mesh = sub.add_parser("mesh", help="inspect and operate the Shield Mesh immunity cache")
+    mesh_sub = p_mesh.add_subparsers(dest="mesh_command", required=True)
+
+    p_mesh_status = mesh_sub.add_parser("status", help="show the cached immunity bundle for a tenant")
+    p_mesh_status.add_argument("--bundle-dir", type=Path, required=True, help="immunity bundle cache root")
+    p_mesh_status.add_argument("--tenant-id", required=True)
+
+    p_mesh_list = mesh_sub.add_parser("list", help="list cached bundle versions for a tenant")
+    p_mesh_list.add_argument("--bundle-dir", type=Path, required=True, help="immunity bundle cache root")
+    p_mesh_list.add_argument("--tenant-id", required=True)
+
+    p_mesh_verify = mesh_sub.add_parser("verify", help="verify a bundle file's signature and expiry")
+    p_mesh_verify.add_argument("--bundle", type=Path, required=True, help="ImmunityBundle JSON file")
+    p_mesh_verify.add_argument("--trusted-key", action="append", default=[], metavar="KEY_ID=BASE64_PUBKEY")
+
+    p_mesh_fetch = mesh_sub.add_parser("fetch", help="fetch, verify and install the latest tenant bundle")
+    p_mesh_fetch.add_argument("--backend-url", required=True)
+    p_mesh_fetch.add_argument("--tenant-id", required=True)
+    p_mesh_fetch.add_argument("--device-id", required=True)
+    p_mesh_fetch.add_argument("--device-token", default="")
+    p_mesh_fetch.add_argument("--bundle-dir", type=Path, required=True, help="immunity bundle cache root")
+    p_mesh_fetch.add_argument("--trusted-key", action="append", default=[], metavar="KEY_ID=BASE64_PUBKEY")
+
+    p_mesh_contribute = mesh_sub.add_parser("contribute", help="contribute a signed antibody file, spooling on failure")
+    p_mesh_contribute.add_argument("--backend-url", required=True)
+    p_mesh_contribute.add_argument("--tenant-id", required=True)
+    p_mesh_contribute.add_argument("--device-id", required=True)
+    p_mesh_contribute.add_argument("--device-token", default="")
+    p_mesh_contribute.add_argument("--antibody", type=Path, required=True, help="Antibody JSON file")
+    p_mesh_contribute.add_argument("--outbox", type=Path, required=True, help="durable JSONL outbox for failed sends")
+
+    p_mesh.set_defaults(func=_mesh)
 
     args = parser.parse_args(argv)
     return args.func(args)
