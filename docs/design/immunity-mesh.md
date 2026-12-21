@@ -37,7 +37,8 @@ Non-goals for v1:
 - Cross-tenant or global sharing (`global_anonymized` is reserved vocabulary and is
   rejected server-side).
 - macOS/Windows mesh coverage.
-- Fuzzy behavior matching, differential privacy, automatic promotion.
+- Automatic promotion, differential privacy, and behavior-hash clustering (opt-in
+  token-level fuzzy matching is implemented but off by default).
 - Replacing EDR connectors, MDM posture, or the Integrity BCC path.
 
 ## 3. Position in the cascade (binding invariants)
@@ -261,4 +262,5 @@ labels.
 2. Class-only descriptors reduce but do not eliminate fingerprinting.
 3. Zero-shot SLM descriptor quality is unmeasured until Phase 1 fixtures run.
 4. The mesh signer is a high-value key; its operational custody is not yet specified.
-5. v1 exact-match rules may be too narrow to catch variants; fuzzy matching is post-v1.
+5. Exact-match rules may be too narrow to catch variants; opt-in weighted-token fuzzy
+   matching mitigates this, but behavior-hash clustering remains post-v1.
