@@ -16,7 +16,10 @@ The mesh is knowledge distribution, not a decision tier. Local enforcement never
 depends on it, and no mesh artifact can widen a base-policy allow.
 
 v1 is tenant-only, covers the Linux sensor path and the MCP agent runtime, and uses
-the current Qwen2.5-0.5B SLM with no training.
+the current Qwen2.5-0.5B SLM with no training. The mesh control plane, HTTP client,
+bundle cache/outbox, descriptor compiler and policy overlay are portable Python and
+are tested on Linux, macOS and Windows; only the sensor and EDR tiers remain
+Linux-bound (see §15).
 
 ## 2. Goals and non-goals
 
@@ -36,7 +39,7 @@ Non-goals for v1:
 - Model training or weight changes.
 - Cross-tenant or global sharing (`global_anonymized` is reserved vocabulary and is
   rejected server-side).
-- macOS/Windows mesh coverage.
+- macOS/Windows sensor and EDR coverage (the portable mesh runtime is covered; see §15).
 - Automatic promotion. Behavior-hash clustering is a setting (`exact` by
   default; `fuzzy`/`adaptive` opt-in, with operator approval required for
   promotion from a widened cluster). Differential privacy for published counts
@@ -118,7 +121,7 @@ the module is the authority.
   `behavior_class`, `capabilities`, `target_classes`, `lineage_shape`, `flow`,
   `agent`, `taint`, `slm.confidence`, `privacy`.
 - **Antibody** wraps a descriptor with `label`, `evidence_sources`
-  (`tier1`/`tier2_advisory`/`tier3`/`operator`), a `decision` summary,
+  (`tier1`/`tier2_advisory`/`tier3`/`operator`/`edr`), a `decision` summary,
   `reporter_id` pseudonym, `tenant_ref`, `consent_scope`, `created_at`, `nonce`, and
   `signature`.
 - **ImmunityBundle** (`shield.immunity_bundle/v1`) carries `bundle_id`, monotonic
@@ -166,6 +169,56 @@ The reporter is a keyed pseudonym: the mesh-side record never asserts an agent D
 so the DID binding stays on the endpoint. Identity reuse also means the mesh does
 not invent a second agent taxonomy -- `agent.kind` is an internal Shield *role*,
 while the ontology actor class is always derived by `actor_class_for_agent_kind`.
+
+### 5.2 Mesh-informed Tier 3 context
+
+When a mesh rule matches, the router may attach a `MeshContext` to the escalation
+envelope (`EscalationRequest.mesh_context` in `shield/schemas/events.py`). It is
+`None` whenever the mesh is disabled or no rule matched. The block is content-free:
+it carries classes and counts already present in the verified bundle, never event
+telemetry, identifiers or free text.
+
+| Field | Meaning |
+|---|---|
+| `bundle_id` | Canonical id of the accepted bundle the rule came from (absent for a bare rule). |
+| `rule_id` | The matched `mesh-r-...` rule. |
+| `behavior_class` | The rule's declared behavior class, if any. |
+| `reporter_count` / `tenant_count` / `sources` | Corroboration summary from the rule's typed provenance. |
+| `cluster_mode` | `exact` (descriptor-hash clustering, v1 OPA path), `fuzzy` (opt-in token similarity), or `unknown`. |
+| `bundle_retracted` / `bundle_expired` | Whether the source bundle is no longer authoritative or is past `expires_at`. |
+
+`MeshOpaPolicy.context_for()` builds it from the installed bundle document and the
+typed rule; `mesh_context_for_rule()` builds a reduced block from a bare
+`BundleRule`. `build_evidence()` forwards it through the same fixed-key allowlist
+as the rest of the evidence, and drops the block entirely if it ever trips the
+raw-content scanner.
+
+Authority invariants (test-enforced in `tests/test_mesh_tier3_context.py`):
+
+- The context is annotation only. It is never an input to `Tier3Consumer`, so it
+  cannot change release/confirm authority, the action cap, the kill switch, process
+  identity checks, or the `shadow`/`enforce` mode.
+- It cannot change the local `PolicyDecision`: the mesh overlay still only
+  escalates/observes, and the context is attached after that decision is made.
+- A broken mesh provider or context builder annotates nothing and leaves the
+  Tier-1 decision intact.
+
+### 5.3 EDR-sourced evidence
+
+`shield/edr/evidence.py` adapts a vendor EDR verdict into a class-only
+`EdrEvidence` record with `source="edr"`. The adapter keeps only vocabulary the
+mesh already publishes (`behavior_class`, `capabilities`, `target_classes`,
+`label`, normalized `severity`, clamped `confidence`) and drops every vendor
+content field. Unknown labels fail towards `suspicious`, never `benign`; unknown
+behavior classes become `unknown_activity`. Verdicts are tenant-scoped and an
+adapter call for another tenant raises instead of moving evidence across the
+boundary.
+
+`edr` is a machine observation, so it maps to `xb:EpistemicObservation` -- no new
+`xb:` term is introduced. It is deliberately *not* in the mesh control plane's
+strong-evidence set: an EDR-sourced promotion still requires operator approval.
+Only an operator can decide that a given vendor's verdict is trustworthy enough
+to promote a herd-wide rule.
 
 ## 6. Privacy boundary
 
@@ -317,3 +370,44 @@ labels.
    marker itself reveals that a count is below k-min or the budget is spent -- a
    bounded, documented leak. Noised values are not exact: consumers must not use
    them for promotion or capacity decisions.
+
+## 15. Platform coverage
+
+The mesh splits into a portable runtime and platform-bound observation. Everything
+below the sensor boundary is plain Python with no POSIX-only call, and CI runs the
+fast mesh/immunity unit tests on all three GitHub runners (`.github/workflows/ci.yml`,
+`mesh-cross-platform`).
+
+| Layer | Modules | Linux | macOS | Windows |
+|---|---|---|---|---|
+| Control plane | `shield/backend/mesh.py`, `mesh_store.py` (SQLite) | yes | yes | yes |
+| Client + outbox | `shield/immunity/client.py` | yes | yes | yes |
+| Bundle cache | `shield/immunity/bundle.py` (`BundleCache`) | yes | yes | yes |
+| Descriptor compiler | `shield/immunity/descriptor.py` | yes | yes | yes |
+| Policy overlay | `shield/immunity/policy.py`, `opa.py` (OPA is external) | yes | yes | yes |
+| MCP / agent runtime hooks | `shield/mcp_proxy.py`, `shield/agent_core/` | yes | yes | yes |
+| Sensors (eBPF, BTF, `/proc`, netlink) | `shield/sensors/` | yes | no | no |
+| EDR response (process kill, signals) | `shield/edr/` | yes | no | no |
+
+The filesystem contract is the only platform difference in the portable half, and
+`shield/immunity/fsutil.py` is the single place it is handled:
+
+- **Atomicity.** Writes go to a `mkstemp` file in the target's own directory, are
+  `fsync`ed, then `os.replace`d. That is atomic on POSIX and on Windows within one
+  volume (`MoveFileEx` with `MOVEFILE_REPLACE_EXISTING`). Windows can raise a sharing
+  violation while a reader holds the target open, so the replace is retried briefly;
+  POSIX keeps the single attempt.
+- **Permissions.** POSIX files are 0600 in a 0700 directory. Windows has no mode
+  bits, so `os.chmod` is skipped and the inherited ACL applies; a filesystem that
+  rejects chmod (some SMB/FAT mounts) is treated the same way. Hardening is
+  best-effort and never fails a bundle install or outbox append. Linux behavior is
+  unchanged.
+- **Paths.** `pathlib.Path` everywhere; tenant ids are rejected if they contain
+  either separator, so the cache layout cannot escape its root on any platform.
+  `os.replace` swaps the directory entry, so a symlinked cache file is replaced, not
+  written through.
+
+What still needs Linux: real sensor capture (eBPF/BTF/`/proc`/netlink), kernel-level
+containment and EDR response, and root-requiring integration tests. On macOS and
+Windows the mesh can be served, fetched, cached, verified and matched, but the
+events it matches come from the MCP/agent runtime rather than those sensors.

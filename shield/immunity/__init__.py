@@ -31,7 +31,14 @@ from .ontology import (
     visibility_scope_for_consent,
 )
 from .opa import MeshOpaError, MeshOpaMatch, MeshOpaPolicy, MeshRuleProvider, overlay_rego
-from .policy import bundle_exemplars, bundle_facts, mesh_namespace, mesh_overlay
+from .policy import (
+    MeshRuleMatch,
+    bundle_exemplars,
+    bundle_facts,
+    mesh_context_for_rule,
+    mesh_namespace,
+    mesh_overlay,
+)
 from .privacy import (
     PrivacyAccountant,
     PrivateCount,
@@ -53,6 +60,7 @@ __all__ = [
     "MeshOpaMatch",
     "MeshOpaPolicy",
     "MeshOutbox",
+    "MeshRuleMatch",
     "MeshRuleProvider",
     "PrivacyAccountant",
     "PrivateCount",
@@ -69,6 +77,7 @@ __all__ = [
     "laplace_noise",
     "match_descriptor",
     "memory_record_triples",
+    "mesh_context_for_rule",
     "mesh_namespace",
     "mesh_overlay",
     "noisy_count",

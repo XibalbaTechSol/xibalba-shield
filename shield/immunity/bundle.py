@@ -9,8 +9,6 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
-import os
-import tempfile
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -20,6 +18,7 @@ from integrity_sdk.did import Keypair, verify_signature
 
 from ..canonical import canonical_bytes
 from ..schemas.antibody import AntibodySchemaError, BehaviorDescriptor, BundleRule, ImmunityBundle, SignatureBlock
+from .fsutil import atomic_write
 
 BUNDLE_SIGNATURE_SUITE = "ed25519"
 
@@ -120,21 +119,6 @@ def verify_bundle_document(
     return verify_bundle(bundle, trusted_keys=trusted_keys, now=now)
 
 
-def _atomic_write(path: Path, data: bytes) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    handle_fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
-    try:
-        with os.fdopen(handle_fd, "wb") as handle:
-            handle.write(data)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.chmod(tmp_name, 0o600)
-        os.replace(tmp_name, path)
-    finally:
-        if os.path.exists(tmp_name):
-            os.unlink(tmp_name)
-
-
 class BundleCache:
     """Tenant-scoped, file-backed immunity-bundle cache with atomic swap and rollback.
 
@@ -144,9 +128,11 @@ class BundleCache:
         <root>/<tenant_id>/previous.json
 
     ``install`` is fail-closed: an unsigned, expired, malformed or stale (version not
-    greater than the active one) bundle never replaces the active bundle. Files are
-    0600 in a 0700 directory, and every swap is ``os.replace`` so a crash leaves either
-    the old or the new document, never a torn one.
+    greater than the active one) bundle never replaces the active bundle. Every swap
+    is an atomic ``os.replace`` so a crash leaves either the old or the new document,
+    never a torn one. On POSIX the files are 0600 in a 0700 directory; on Windows,
+    where modes do not exist, the inherited ACL applies and hardening is best-effort
+    (see :mod:`shield.immunity.fsutil`).
     """
 
     def __init__(self, root: Path | str, *, tenant_id: str):
@@ -193,8 +179,8 @@ class BundleCache:
                 False, f"stale bundle version {candidate.version} <= active {active.version}"
             )
         if active is not None:
-            _atomic_write(self.previous_path, canonical_bytes(active.to_dict()))
-        _atomic_write(self.current_path, canonical_bytes(candidate.to_dict()))
+            atomic_write(self.previous_path, canonical_bytes(active.to_dict()))
+        atomic_write(self.current_path, canonical_bytes(candidate.to_dict()))
         return verification
 
     def rollback(self) -> ImmunityBundle | None:
@@ -203,9 +189,9 @@ class BundleCache:
         stale = self.previous()
         if stale is None:
             return None
-        _atomic_write(self.current_path, canonical_bytes(stale.to_dict()))
+        atomic_write(self.current_path, canonical_bytes(stale.to_dict()))
         if active is not None:
-            _atomic_write(self.previous_path, canonical_bytes(active.to_dict()))
+            atomic_write(self.previous_path, canonical_bytes(active.to_dict()))
         return stale
 
 
