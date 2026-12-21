@@ -31,7 +31,7 @@ from .ontology import (
     visibility_scope_for_consent,
 )
 from .opa import MeshOpaError, MeshOpaMatch, MeshOpaPolicy, MeshRuleProvider, overlay_rego
-from .policy import bundle_facts, mesh_namespace, mesh_overlay
+from .policy import bundle_exemplars, bundle_facts, mesh_namespace, mesh_overlay
 
 __all__ = [
     "BundleCache",
@@ -52,6 +52,7 @@ __all__ = [
     "SimulatedDescriptorBackend",
     "Triple",
     "action_class_for_rule",
+    "bundle_exemplars",
     "bundle_facts",
     "bundle_semantics",
     "control_zone_for_severity",

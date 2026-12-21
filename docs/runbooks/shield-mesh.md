@@ -182,7 +182,6 @@ sensor-level visibility and containment still require Linux.
 ## Limitations (`[PLANNED]`)
 
 - Cross-tenant/global sharing and differential privacy.
-- Tier-2 exemplar injection from bundles.
 - macOS/Windows sensors and EDR response (the mesh runtime itself is covered).
 - Signer key custody and rotation.
 - UI promotion queue (CLI/API only today).

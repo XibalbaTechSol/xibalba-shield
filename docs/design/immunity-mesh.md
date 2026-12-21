@@ -51,7 +51,7 @@ The mesh is **not Tier 4**. Every mesh feature names the tier it informs.
 | Layer | Invariant |
 |---|---|
 | Tier 1 (OPA/Rego) | Hot path and only inline enforcement authority. Accepted bundle facts are installed as OPA data under `data.shield.mesh.bundles.<bundle_id>` and matched by the `shield.mesh.overlay` Rego package; the base policy pack stays hash-pinned and untouched. Base-policy precedence is unchanged; a mesh rule can add `escalate`/`log_only`, never `allow`. |
-| Tier 2 (SLM) | Protocol unchanged (`evaluate(event, ctx) -> PolicyDecision`). `DescriptorSlmBackend` is another `build_slm_backend()` option; its verdict is advisory. |
+| Tier 2 (SLM) | Protocol unchanged (`evaluate(event, ctx) -> PolicyDecision`). `DescriptorSlmBackend` is another `build_slm_backend()` option; its verdict is advisory. Verified bundle rules can be rendered as capped, class-only herd hints in the descriptor prompt (`--mesh-bundle-dir`), labeled as data and never as instructions. |
 | Tier 3 (cloud/A2A) | Envelope, `release`/`confirm`/`uncertain` vocabulary, shadow default, caps and kill switches unchanged. The mesh may annotate an escalation with herd context; it cannot bypass Tier 3 controls. |
 | Router | `EventRouter.handle()` order unchanged: containment first, then best-effort export. Descriptor compilation runs after containment. |
 | Decision schema | No new `tier` values and no renamed fields. Antibodies reference `invocation_id`/`event_ref` and the decision trail. |
