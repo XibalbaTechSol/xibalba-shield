@@ -31,7 +31,14 @@ from .ontology import (
     visibility_scope_for_consent,
 )
 from .opa import MeshOpaError, MeshOpaMatch, MeshOpaPolicy, MeshRuleProvider, overlay_rego
-from .policy import bundle_exemplars, bundle_facts, mesh_namespace, mesh_overlay
+from .policy import (
+    MeshRuleMatch,
+    bundle_exemplars,
+    bundle_facts,
+    mesh_context_for_rule,
+    mesh_namespace,
+    mesh_overlay,
+)
 
 __all__ = [
     "BundleCache",
@@ -47,6 +54,7 @@ __all__ = [
     "MeshOpaMatch",
     "MeshOpaPolicy",
     "MeshOutbox",
+    "MeshRuleMatch",
     "MeshRuleProvider",
     "SHAREABLE_SCOPES_V1",
     "SimulatedDescriptorBackend",
@@ -60,6 +68,7 @@ __all__ = [
     "fleet_membership_triples",
     "match_descriptor",
     "memory_record_triples",
+    "mesh_context_for_rule",
     "mesh_namespace",
     "mesh_overlay",
     "overlay_rego",
