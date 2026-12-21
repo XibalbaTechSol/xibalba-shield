@@ -64,6 +64,8 @@ import math
 import re
 from typing import Any
 
+from shield.schemas.antibody import find_forbidden_content
+
 DEFAULT_MAX_FIELD_LEN = 512
 MAX_ITEMS = 32
 _INT_LIMIT = 2**63
@@ -192,6 +194,34 @@ def _decision(decision: Any, ctx: _Ctx, prefix: str) -> dict[str, Any] | None:
     )
 
 
+_MESH_CONTEXT_SPEC = {
+    "bundle_id": "s",
+    "rule_id": "s",
+    "behavior_class": "s",
+    "reporter_count": "i",
+    "tenant_count": "i",
+    "sources": "l",
+    "cluster_mode": "s",
+    "bundle_retracted": "b",
+    "bundle_expired": "b",
+}
+
+
+def _mesh_context(mesh: Any, ctx: _Ctx) -> dict[str, Any] | None:
+    """Allowlisted mesh annotation: fixed keys, typed readers, content-free or dropped.
+
+    The same fail-closed posture as the rest of this module: an unexpected type is
+    omitted, and a value that trips the raw-content scanner drops the whole block
+    rather than forwarding anything questionable.
+    """
+    if mesh is None:
+        return None
+    built = _section(mesh, _MESH_CONTEXT_SPEC, ctx, "mesh_context") or {}
+    if not built or find_forbidden_content(built):
+        return None
+    return built
+
+
 def _tool_input_digest(event: Any) -> str | None:
     supplied = getattr(event, "tool_input_sha256", None)
     if isinstance(supplied, str) and _SHA256_HEX.match(supplied):
@@ -261,6 +291,10 @@ def build_evidence(request: Any, *, max_field_len: int = DEFAULT_MAX_FIELD_LEN) 
     ais = _float(getattr(request, "ais_impact", None))  # hint only: passed through, never derived
     if ais is not None:
         ev["ais_impact"] = ais
+
+    mesh = _mesh_context(getattr(request, "mesh_context", None), ctx)
+    if mesh is not None:
+        ev["mesh_context"] = mesh
 
     if ctx.truncated:
         ev["truncated"] = ctx.truncated
