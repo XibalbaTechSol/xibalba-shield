@@ -142,6 +142,12 @@ rules) stays Shield-internal until the ontology owner extends the shared model.
 | Membership evidence | `xb:assertedBy` (evidence source) + `xb:observedOn` (UI surface) | The two are deliberately distinct. |
 | Account administration | `xb:Account` + `xb:accountOf` → `xb:Tenant` | Exposed as `account_scope` on `/api/shield/auth/me`; administration is not identity or fleet service. |
 | Harness / role | `xb:harness` + `xb:agentRole` | Display classification derived from producer labels; grants nothing. |
+| Instance identity | `xb:runsOn` + `xb:deploymentScope` + `xb:handle` | `instance_label` is `handle@host` (or `handle@shared-cloud`); a handle alone never identifies an agent. |
+| Shared-cloud reasoning scope | union of `xb:FleetMembership` | `reasoning_scope` is the derived tenant/host set a `SharedCloud` reasoner serves. |
+| Identity conflict | functional `xb:runsOn` | One DID claiming two hosts is flagged (`identity_conflict`), never silently merged. |
+
+These projections use only existing v0.5 terms. Formal `xb:` v0.6 terms for instance
+identity and reasoning scope are upstream ontology work; Shield does not mint them.
 | Antibody record | `xb:EpisodicMemory` | `xb:ownedBy` tenant; `prov:wasAttributedTo` reporter. |
 | Label warrant | `xb:epistemicClass` `EpistemicObservation` / `EpistemicInference` | SLM-only evidence is an inference. |
 | Shareability | `xb:visibilityScope` `VisibilityPrivate` / `VisibilityTenant` / `VisibilityShared` | Maps `local_only` / `tenant_shared` / reserved global. |
