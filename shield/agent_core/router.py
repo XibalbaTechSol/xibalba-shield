@@ -39,9 +39,10 @@ from typing import Callable, Iterable, Literal, Protocol
 from integrity_sdk.telemetry.tracing import get_tracer
 
 from ..schemas.events import (AgentEvent, Decision, EnforcementOutcome, EscalationRequest,
-                              EscalationResponse, ExportStatus, NormalizedEvent, PolicyDecision)
+                              EscalationResponse, ExportStatus, MeshContext, NormalizedEvent,
+                              PolicyDecision)
 from ..schemas.antibody import BundleRule
-from ..immunity.policy import mesh_overlay
+from ..immunity.policy import MeshRuleMatch, mesh_context_for_rule, mesh_overlay
 from ..policy_engine.engine import EvaluationContext, PolicyEngine
 from .action_broker import ActionBroker
 from .eventlog import EventLog
@@ -84,7 +85,7 @@ class EventRouter:
         guardrail_hooks: Iterable[Callable[[AgentEvent, PolicyDecision], None]] = (),
         event_log: EventLog | None = None,
         slm_backend: SlmBackend | None = None,
-        mesh_rule_provider: Callable[[NormalizedEvent], BundleRule | None] | None = None,
+        mesh_rule_provider: Callable[[NormalizedEvent], BundleRule | MeshRuleMatch | None] | None = None,
         enforcement_outcome_sink: Callable[[EnforcementOutcome], None] | None = None,
         decision_sink: Callable[[PolicyDecision], None] | None = None,
         memory_provider: MemoryProviderLike | None = None,
@@ -171,15 +172,31 @@ class EventRouter:
 
         # Mesh overlay: herd knowledge can only escalate or observe, never allow, and an
         # existing deny/contain is left untouched. Failures keep the Tier-1 decision.
+        # A matched rule also yields content-free herd context for the Tier-3 envelope;
+        # that context annotates a later escalation and never feeds back into this decision.
+        mesh_context: MeshContext | None = None
         if self.mesh_rule_provider is not None:
             try:
-                mesh_rule = self.mesh_rule_provider(event)
-                if mesh_rule is not None:
-                    decision = mesh_overlay(decision, mesh_rule)
+                mesh_match = self.mesh_rule_provider(event)
             except Exception:  # noqa: BLE001 - a broken bundle must never take down the router
+                mesh_match = None
                 logger.exception(
                     "mesh rule provider raised; keeping Tier-1 decision %s", decision.event_ref.event_id
                 )
+            if mesh_match is not None:
+                if isinstance(mesh_match, MeshRuleMatch):
+                    mesh_rule, candidate_context = mesh_match.rule, mesh_match.context
+                else:
+                    mesh_rule, candidate_context = mesh_match, None
+                decision = mesh_overlay(decision, mesh_rule)
+                if candidate_context is not None:
+                    mesh_context = candidate_context
+                else:
+                    try:
+                        mesh_context = mesh_context_for_rule(mesh_rule)
+                    except Exception:  # noqa: BLE001 - context is optional annotation
+                        logger.exception("could not derive mesh context; continuing without it")
+                        mesh_context = None
 
         # Tier-2 escalation: only for events Tier 1 (the deterministic PolicyEngine) already
         # flagged `escalate` -- an SLM backend is never the first evaluator an event sees, and
@@ -313,6 +330,7 @@ class EventRouter:
                 tier1_decision=tier1_decision,
                 tier2_decision=decision.decision,
                 reason=decision.decision.reason,
+                mesh_context=mesh_context,
             )
             if self.tier3_gate.acquire():
                 self._tier3_executor.submit(self._dispatch_tier3, request)

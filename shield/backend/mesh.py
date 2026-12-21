@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Mapping
@@ -58,6 +59,15 @@ def _iso(moment: datetime) -> str:
     return moment.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
+def _unit(value: Any, *, default: float, name: str) -> float:
+    if value is None or value == "":
+        return default
+    parsed = float(value)
+    if not 0.0 < parsed <= 1.0:
+        raise ValueError(f"{name} must be in (0, 1]")
+    return parsed
+
+
 @dataclass(frozen=True)
 class PromotionCandidate:
     tenant_id: str
@@ -70,11 +80,19 @@ class PromotionCandidate:
     descriptor: Mapping[str, Any]
     eligible: bool
     reason: str
+    behavior_hash: str = ""
+    cluster_mode: str = "exact"
+    cluster_threshold: float = 1.0
+    member_descriptor_hashes: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "tenant_id": self.tenant_id,
             "descriptor_hash": self.descriptor_hash,
+            "behavior_hash": self.behavior_hash,
+            "cluster_mode": self.cluster_mode,
+            "cluster_threshold": round(self.cluster_threshold, 4),
+            "member_descriptor_hashes": list(self.member_descriptor_hashes),
             "reporter_count": self.reporter_count,
             "weighted_reporters": round(self.weighted_reporters, 4),
             "sources": list(self.sources),
@@ -157,36 +175,131 @@ class MeshControlPlane:
 
     # --- corroboration ------------------------------------------------------------
 
-    def _rows(self, *, tenant_id: str, descriptor_hash: str) -> list[dict[str, Any]]:
-        since = _iso(self._clock() - timedelta(days=self.decay_days))
-        return self.store.corroboration_rows(tenant_id=tenant_id, descriptor_hash=descriptor_hash, since_iso=since)
+    def _adaptive_threshold(self, similarities: list[float]) -> float:
+        """Upper-quartile similarity, clamped to the configured bounds.
+
+        The bounds, not the observed distribution, decide what is safe: an attacker can
+        shape the pool, but cannot move the threshold below the floor or above the
+        ceiling. With no comparable pairs, stay at the ceiling (group nothing extra).
+        """
+        if not similarities:
+            return self.adaptive_ceiling
+        ordered = sorted(similarities)
+        index = min(len(ordered) - 1, int(round(0.75 * (len(ordered) - 1))))
+        return min(self.adaptive_ceiling, max(self.adaptive_floor, ordered[index]))
+
+    def _cluster_component(
+        self, *, tenant_id: str, descriptor_hash: str, anchor: BehaviorDescriptor, since_iso: str
+    ) -> tuple[list[dict[str, Any]], str, float]:
+        """Rows in the anchor's similarity component, plus (mode, threshold) used."""
+        if self.clustering == "exact":
+            return [], "exact", 1.0
+        rows = self.store.cluster_rows(
+            tenant_id=tenant_id,
+            behavior_class=anchor.behavior_class,
+            since_iso=since_iso,
+            limit=self.cluster_candidate_limit,
+        )
+        parsed: list[tuple[dict[str, Any], BehaviorDescriptor]] = []
+        for row in rows:
+            try:
+                parsed.append((row, BehaviorDescriptor.from_dict(json.loads(str(row["descriptor_json"])))))
+            except (TypeError, ValueError):
+                continue
+        if not parsed:
+            return [], self.clustering, 1.0
+
+        tokens = [descriptor_tokens(item[1]) for item in parsed]
+        pairs = [
+            (i, j, token_set_similarity(tokens[i], tokens[j]))
+            for i in range(len(parsed))
+            for j in range(i + 1, len(parsed))
+        ]
+        threshold = (
+            self.fuzzy_threshold
+            if self.clustering == "fuzzy"
+            else self._adaptive_threshold([similarity for _i, _j, similarity in pairs])
+        )
+
+        parent = list(range(len(parsed)))
+
+        def find(index: int) -> int:
+            while parent[index] != index:
+                parent[index] = parent[parent[index]]
+                index = parent[index]
+            return index
+
+        def union(left: int, right: int) -> None:
+            left_root, right_root = find(left), find(right)
+            if left_root != right_root:
+                parent[right_root] = left_root
+
+        for i, j, similarity in pairs:
+            if similarity >= threshold:
+                union(i, j)
+
+        anchor_index = next(
+            (index for index, (row, _descriptor) in enumerate(parsed) if row["descriptor_hash"] == descriptor_hash),
+            None,
+        )
+        if anchor_index is None:
+            return [], self.clustering, threshold
+        root = find(anchor_index)
+        return [row for index, (row, _descriptor) in enumerate(parsed) if find(index) == root], self.clustering, threshold
+
+    @staticmethod
+    def _split(value: Any) -> list[str]:
+        return [item for item in str(value or "").split(",") if item]
 
     def _candidate(self, *, tenant_id: str, descriptor_hash: str) -> PromotionCandidate:
-        rows = self._rows(tenant_id=tenant_id, descriptor_hash=descriptor_hash)
-        reporters = {str(row["reporter_id"]) for row in rows}
-        weighted = sum(float(row["trust_weight"]) for row in rows)
-        sources = sorted(
-            {
-                source
-                for row in rows
-                for source in str(row["evidence_sources"]).split(",")
-                if source
-            }
+        since = _iso(self._clock() - timedelta(days=self.decay_days))
+        cluster_hash = self.store.behavior_hash_of(tenant_id=tenant_id, descriptor_hash=descriptor_hash) or ""
+        exact_rows = (
+            self.store.corroboration_rows(tenant_id=tenant_id, behavior_hash=cluster_hash, since_iso=since)
+            if cluster_hash
+            else []
         )
-        antibody_ids = sorted(
-            {
-                antibody_id
-                for row in rows
-                for antibody_id in str(row["antibody_ids"]).split(",")
-                if antibody_id
-            }
-        )
-        descriptor: Mapping[str, Any] = json.loads(str(rows[0]["descriptor_json"])) if rows else {}
-        label = str(rows[0]["label"]) if rows else ""
+
+        selected = exact_rows
+        mode, threshold = "exact", 1.0
+        if exact_rows:
+            try:
+                anchor = BehaviorDescriptor.from_dict(json.loads(str(exact_rows[0]["descriptor_json"])))
+            except (TypeError, ValueError):
+                anchor = None
+            if anchor is not None:
+                clustered, mode, threshold = self._cluster_component(
+                    tenant_id=tenant_id, descriptor_hash=descriptor_hash, anchor=anchor, since_iso=since
+                )
+                if clustered:
+                    selected = clustered
+
+        # One entry per reporter: a reporter that filed several variants of the same
+        # behavior counts once, at its highest trust weight. Clustering must never
+        # inflate a quorum.
+        reporters: dict[str, dict[str, Any]] = {}
+        for row in selected:
+            reporter = str(row["reporter_id"])
+            entry = reporters.setdefault(reporter, {"weight": 0.0, "sources": set(), "antibody_ids": set()})
+            entry["weight"] = max(entry["weight"], float(row["trust_weight"]))
+            entry["sources"].update(self._split(row["evidence_sources"]))
+            entry["antibody_ids"].update(self._split(row.get("antibody_ids") or row.get("antibody_id")))
+
+        weighted = sum(entry["weight"] for entry in reporters.values())
+        sources = sorted({source for entry in reporters.values() for source in entry["sources"]})
+        antibody_ids = sorted({item for entry in reporters.values() for item in entry["antibody_ids"]})
+        descriptor: Mapping[str, Any] = json.loads(str(exact_rows[0]["descriptor_json"])) if exact_rows else {}
+        label = str(exact_rows[0]["label"]) if exact_rows else ""
+
+        member_hashes: set[str] = set()
+        for row in selected:
+            member_hashes.update(self._split(row.get("descriptor_hashes") or row.get("descriptor_hash")))
 
         quorum = len(reporters) >= self.corroboration_min_reporters and weighted >= self.corroboration_min_weight
         if not quorum:
             eligible, reason = False, "insufficient corroboration"
+        elif mode != "exact":
+            eligible, reason = True, f"quorum met across a {mode} cluster; operator approval required"
         elif set(sources) & _STRONG_EVIDENCE:
             eligible, reason = True, "quorum met with strong evidence"
         else:
@@ -203,12 +316,20 @@ class MeshControlPlane:
             descriptor=descriptor,
             eligible=eligible,
             reason=reason,
+            behavior_hash=cluster_hash,
+            cluster_mode=mode,
+            cluster_threshold=threshold,
+            member_descriptor_hashes=tuple(sorted(member_hashes)),
         )
 
     def corroboration(self, *, tenant_id: str, descriptor_hash: str) -> dict[str, Any]:
         candidate = self._candidate(tenant_id=tenant_id, descriptor_hash=descriptor_hash)
         return {
             "descriptor_hash": descriptor_hash,
+            "behavior_hash": candidate.behavior_hash,
+            "cluster_mode": candidate.cluster_mode,
+            "cluster_threshold": round(candidate.cluster_threshold, 4),
+            "member_descriptors": len(candidate.member_descriptor_hashes),
             "reporter_count": candidate.reporter_count,
             "weighted_reporters": round(candidate.weighted_reporters, 4),
             "sources": list(candidate.sources),
@@ -239,6 +360,8 @@ class MeshControlPlane:
         candidate = self._candidate(tenant_id=tenant_id, descriptor_hash=descriptor_hash)
         if candidate.reporter_count < self.corroboration_min_reporters or candidate.weighted_reporters < self.corroboration_min_weight:
             raise MeshPromotionError("corroboration quorum not met")
+        if candidate.cluster_mode != "exact" and not approved_by:
+            raise MeshPromotionError("clustered evidence requires operator approval")
         strong = bool(set(candidate.sources) & _STRONG_EVIDENCE)
         if not strong and not approved_by:
             raise MeshPromotionError("advisory-only evidence requires operator approval")
@@ -271,6 +394,12 @@ class MeshControlPlane:
             rule=rule,
             approved_by=approved_by or "automatic:strong-evidence",
             created_at=_iso(self._clock()),
+            detail={
+                "behavior_hash": candidate.behavior_hash,
+                "cluster_mode": candidate.cluster_mode,
+                "cluster_threshold": round(candidate.cluster_threshold, 4),
+                "member_descriptors": len(candidate.member_descriptor_hashes),
+            },
         )
         logger.info("mesh promotion recorded tenant=%s rule=%s reporters=%d", tenant_id, rule.rule_id, candidate.reporter_count)
         return rule

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from shield.backend.store import ShieldStore
+from shield.immunity.bundle import behavior_hash
 from tests.mesh_test_support import antibody, bundle, descriptor, now_iso
 
 
@@ -32,7 +33,7 @@ def test_tenants_are_isolated(tmp_path):
     assert store.mesh.status(tenant_id="tenant-a")["antibodies"] == 1
     assert store.mesh.status(tenant_id="tenant-b")["antibodies"] == 1
     rows_a = store.mesh.corroboration_rows(
-        tenant_id="tenant-a", descriptor_hash=descriptor().descriptor_hash(), since_iso="1970-01-01T00:00:00Z"
+        tenant_id="tenant-a", behavior_hash=behavior_hash(descriptor()), since_iso="1970-01-01T00:00:00Z"
     )
     assert [row["reporter_id"] for row in rows_a] == ["r-a"]
 
@@ -52,7 +53,7 @@ def test_corroboration_rows_aggregate_per_reporter(tmp_path):
             antibody=antibody(reporter_id=f"reporter-{index}", nonce=f"nonce-{index}"),
         )
     rows = store.mesh.corroboration_rows(
-        tenant_id="tenant-1", descriptor_hash=descriptor().descriptor_hash(), since_iso="1970-01-01T00:00:00Z"
+        tenant_id="tenant-1", behavior_hash=behavior_hash(descriptor()), since_iso="1970-01-01T00:00:00Z"
     )
     assert len(rows) == 3
     assert all(row["contributions"] == 1 for row in rows)
