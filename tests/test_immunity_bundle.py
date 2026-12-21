@@ -9,10 +9,12 @@ import pytest
 
 from shield.immunity.bundle import (
     BundleCache,
+    descriptor_similarity,
     match_descriptor,
     verify_bundle,
     verify_bundle_document,
 )
+from shield.schemas.antibody import AgentClass
 from tests.mesh_test_support import bundle, descriptor, new_keypair, public_key_b64, rule
 
 from shield.immunity.bundle import sign_bundle
@@ -139,3 +141,56 @@ def test_match_descriptor_requires_agent_context_match():
 def test_match_descriptor_returns_none_when_no_rule_matches():
     immunity = bundle()
     assert match_descriptor(descriptor(behavior_class="unknown_activity"), immunity) is None
+
+
+# --- fuzzy behavior matching ----------------------------------------------------------
+
+
+def _variant(**overrides):
+    base = {"agent": AgentClass(kind="llm_agent", tool_class="shell", model_class="local")}
+    base.update(overrides)
+    return descriptor(**base)
+
+
+def _fuzzy_rule():
+    return rule(match={
+        "behavior_class": "reverse_shell",
+        "capabilities_all": ("spawn_shell",),
+        "agent_kind": "mcp_tool",
+    })
+
+
+def test_descriptor_similarity_is_bounded_and_behavior_guarded():
+    immunity = bundle(rules=(_fuzzy_rule(),))
+    assert descriptor_similarity(immunity.rules[0], descriptor()) == 1.0
+    assert descriptor_similarity(immunity.rules[0], descriptor(behavior_class="exfiltration")) == 0.0
+
+
+def test_fuzzy_match_generalizes_secondary_attributes_but_not_behavior():
+    immunity = bundle(rules=(_fuzzy_rule(),))
+    variant = _variant()
+    assert match_descriptor(variant, immunity) is None
+    assert match_descriptor(variant, immunity, fuzzy_threshold=0.8) is not None
+    assert match_descriptor(variant, immunity, fuzzy_threshold=0.9) is None
+    assert match_descriptor(variant, immunity, fuzzy_threshold=0) is None
+    different = _variant(behavior_class="exfiltration")
+    assert match_descriptor(different, immunity, fuzzy_threshold=0.01) is None
+
+
+def test_exact_match_is_preferred_over_fuzzy():
+    exact = rule(rule_id="mesh-r-0001", match={"behavior_class": "reverse_shell"}, severity="low")
+    near = rule(
+        rule_id="mesh-r-0002",
+        match={"behavior_class": "reverse_shell", "capabilities_all": ("spawn_shell", "encrypt")},
+        severity="critical",
+    )
+    immunity = bundle(rules=(exact, near))
+    matched = match_descriptor(descriptor(), immunity, fuzzy_threshold=0.5)
+    assert matched is not None and matched.rule_id == "mesh-r-0001"
+
+
+def test_fuzzy_requires_a_declared_behavior_class():
+    immunity = bundle(rules=(rule(match={"capabilities_all": ("spawn_shell",)}),))
+    variant = descriptor(capabilities=("network_egress",))
+    assert match_descriptor(variant, immunity) is None
+    assert match_descriptor(variant, immunity, fuzzy_threshold=0.1) is None

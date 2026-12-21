@@ -233,12 +233,115 @@ def rule_matches(rule: BundleRule, descriptor: BehaviorDescriptor) -> bool:
     return True
 
 
-def match_descriptor(descriptor: BehaviorDescriptor, bundle: ImmunityBundle) -> BundleRule | None:
-    """Return the highest-severity matching rule, or None. Rules can never allow."""
+_TOKEN_WEIGHTS: dict[str, float] = {
+    "behavior": 3.0,
+    "taint_source": 1.5,
+    "taint_sink": 1.5,
+    "capability": 1.0,
+    "target": 1.0,
+    "agent": 1.0,
+    "tool": 1.0,
+    "dest": 0.75,
+    "flow": 0.5,
+    "port": 0.5,
+    "lineage": 0.25,
+    "model": 0.25,
+}
+
+
+def _token_weight(token: str) -> float:
+    return _TOKEN_WEIGHTS.get(token.split(":", 1)[0], 0.5)
+
+
+def descriptor_tokens(descriptor: BehaviorDescriptor) -> set[str]:
+    """Class tokens for similarity. Content-free by construction."""
+    tokens = {
+        f"behavior:{descriptor.behavior_class}",
+        f"agent:{descriptor.agent.kind}",
+        f"tool:{descriptor.agent.tool_class}",
+        f"model:{descriptor.agent.model_class}",
+        f"taint_source:{descriptor.taint.source}",
+        f"taint_sink:{descriptor.taint.sink}",
+        f"flow:{descriptor.flow.direction}",
+        f"dest:{descriptor.flow.dest_class}",
+        f"port:{descriptor.flow.port_class}",
+    }
+    tokens |= {f"capability:{value}" for value in descriptor.capabilities}
+    tokens |= {f"target:{value}" for value in descriptor.target_classes}
+    tokens |= {f"lineage:{value}" for value in descriptor.lineage_shape}
+    return tokens
+
+
+def rule_tokens(rule: BundleRule) -> set[str]:
+    """The criteria a rule actually constrains."""
+    match = rule.match
+    tokens: set[str] = set()
+    if "behavior_class" in match:
+        tokens.add(f"behavior:{match['behavior_class']}")
+    for value in match.get("capabilities_all", ()):
+        tokens.add(f"capability:{value}")
+    for value in match.get("target_classes_all", ()):
+        tokens.add(f"target:{value}")
+    for key, prefix in (
+        ("agent_kind", "agent"),
+        ("tool_class", "tool"),
+        ("taint_source", "taint_source"),
+        ("taint_sink", "taint_sink"),
+        ("dest_class", "dest"),
+    ):
+        if key in match:
+            tokens.add(f"{prefix}:{match[key]}")
+    return tokens
+
+
+def descriptor_similarity(rule: BundleRule, descriptor: BehaviorDescriptor) -> float:
+    """Weighted coverage of the rule's criteria by the descriptor, in [0, 1].
+
+    A different behavior class scores 0 regardless of other overlap: fuzzy matching
+    may generalize secondary attributes, never the behavior itself. Extra descriptor
+    attributes do not lower the score -- that is what lets a variant still match.
+    """
+    criteria = rule_tokens(rule)
+    if not criteria:
+        return 0.0
+    declared = rule.match.get("behavior_class")
+    if declared is not None and declared != descriptor.behavior_class:
+        return 0.0
+    available = descriptor_tokens(descriptor)
+    earned = sum(_token_weight(token) for token in criteria & available)
+    total = sum(_token_weight(token) for token in criteria)
+    return earned / total if total else 0.0
+
+
+def match_descriptor(
+    descriptor: BehaviorDescriptor,
+    bundle: ImmunityBundle,
+    *,
+    fuzzy_threshold: float | None = None,
+) -> BundleRule | None:
+    """Return the best matching rule, or None. Rules can never allow.
+
+    Exact matching always runs first. ``fuzzy_threshold`` in (0, 1] enables a
+    similarity fallback for rules that declare a behavior class; ``None`` or <= 0
+    keeps exact-only semantics.
+    """
     matched = [rule for rule in bundle.rules if rule_matches(rule, descriptor)]
-    if not matched:
+    if matched:
+        return max(matched, key=lambda rule: (SEVERITY_RANK.get(rule.severity, 0), rule.confidence))
+    if fuzzy_threshold is None or not 0 < float(fuzzy_threshold) <= 1:
         return None
-    return max(matched, key=lambda rule: (SEVERITY_RANK.get(rule.severity, 0), rule.confidence))
+    scored = [
+        (descriptor_similarity(rule, descriptor), rule)
+        for rule in bundle.rules
+        if rule.match.get("behavior_class") == descriptor.behavior_class
+    ]
+    scored = [(score, rule) for score, rule in scored if score >= float(fuzzy_threshold)]
+    if not scored:
+        return None
+    return max(
+        scored,
+        key=lambda item: (item[0], SEVERITY_RANK.get(item[1].severity, 0), item[1].confidence),
+    )[1]
 
 
 __all__ = [
@@ -248,9 +351,12 @@ __all__ = [
     "SEVERITY_RANK",
     "bundle_id_for",
     "bundle_signing_bytes",
+    "descriptor_similarity",
+    "descriptor_tokens",
     "match_descriptor",
     "rule_id_for",
     "rule_matches",
+    "rule_tokens",
     "sign_bundle",
     "verify_bundle",
     "verify_bundle_document",
