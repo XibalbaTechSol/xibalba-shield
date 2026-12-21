@@ -155,7 +155,10 @@ solved alongside the technical ones.
 - `08eb97f` (fix/backend-admin-auth-and-ebpf-docs) introduced tenant-scoped admin
   tokens and closed the fail-open-on-missing-admin-token gap. That is the seed of
   multi-tenancy, not a completed tenant model: there is no cross-tenant data
-  partitioning test, no verified isolation boundary between two tenants' event streams,
+  partitioning test for the backend event streams, policy bundles, or evidence
+  exports (the Shield Mesh store does have tenant-isolation tests,
+  `tests/test_mesh_store.py`, on SQLite and PostgreSQL), no verified isolation
+  boundary between two tenants' event streams,
   policy bundles, or evidence exports, and no tenant lifecycle (provisioning,
   suspension, deletion with verified data purge).
 - **Gap:** a real multi-tenant data model in the backend store plus adversarial

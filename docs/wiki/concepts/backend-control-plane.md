@@ -8,6 +8,9 @@ confidence: high
 source_files:
   - shield/backend/api.py
   - shield/backend/store.py
+  - shield/backend/mesh.py
+  - shield/backend/mesh_store.py
+  - shield/backend/global_sharing.py
   - shield/backend/supabase_persistence.py
   - render.yaml
   - Caddyfile
@@ -35,7 +38,10 @@ The hosted/operator half of Shield: a stdlib-only Python HTTP server
 - **SQLite is the system of record** (one WAL file, ~35 tables: tenants/accounts/
   sessions, devices/bindings/pairing, policies/history, decisions/metrics/outcomes,
   settings/network change requests, transaction and response ledgers, usage, billing,
-  remediation, Sentry store).
+  remediation, Sentry store). The Shield Mesh store adds its own tables (antibodies,
+  reporters, bundles, promotions, privacy budget) and can move alone to PostgreSQL via
+  `SHIELD_MESH_POSTGRES_URL` — deliberately not `DATABASE_URL` — without moving the
+  rest of the backend. See [Immunity Mesh](immunity-mesh.md).
 - **Render pilot durability**: whole-SQLite snapshot to Supabase Postgres every 30s and
   on SIGTERM, with instance-owner compare-and-swap; without `DATABASE_URL`, state is
   ephemeral. Single-instance by design — replay guards, rate limits, and A2A long-poll
@@ -47,9 +53,10 @@ The hosted/operator half of Shield: a stdlib-only Python HTTP server
 
 Public (health, install scripts, agent card, auth entry), operator (dashboard, devices,
 agents, settings, OPA studio, response ledger/approvals, commissioning, detection
-quality, billing), device-credential (policy/settings/entitlement fetch, usage and
-telemetry ingest, remediation claim/complete, A2A inbox), and signature-authenticated
-(Stripe webhook, signed policy push). Auth paths are documented in
+quality, billing, mesh status/queue/promote/retract), device-credential
+(policy/settings/entitlement fetch, usage and telemetry ingest, mesh antibody
+contribution and bundle fetch, remediation claim/complete, A2A inbox), and
+signature-authenticated (Stripe webhook, signed policy push). Auth paths are documented in
 [UI Authentication & Pairing](ui-auth-and-pairing.md); money paths in
 [Billing, Metering & Entitlement](billing-and-metering.md).
 

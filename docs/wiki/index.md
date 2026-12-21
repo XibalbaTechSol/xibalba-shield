@@ -15,7 +15,8 @@ Governance/conventions live in `WIKI_SCHEMA.md`; the full catalog with one-line 
 [Policy Engine](concepts/policy-engine.md) (Tier 1 deterministic policy & OPA) →
 [Exporter Remediation](concepts/exporter-remediation.md) (bounded exporter recovery) →
 [Shield Detection Quality Metrics](concepts/shield-detection-quality-metrics.md) (ADR and false-positive measurements from labeled evidence) →
-[SLM Cascade Tiers](concepts/slm-cascade-tiers.md) (Tier 1 deterministic, Tier 2 measured not enforcement-grade, Tier 3 live-exercised 2026-12-10 (dated, operator-verified record) and shadow by default).
+[SLM Cascade Tiers](concepts/slm-cascade-tiers.md) (Tier 1 deterministic, Tier 2 measured not enforcement-grade, Tier 3 live-exercised 2026-12-10 (dated, operator-verified record) and shadow by default) →
+[Immunity Mesh](concepts/immunity-mesh.md) (herd immunity: antibodies, corroboration, signed bundles; not a fourth tier).
 
 Hosted Cloud Console (pilot): [`https://xibalba-shield.onrender.com`](https://xibalba-shield.onrender.com)
 
@@ -60,6 +61,8 @@ flowchart TD
 - [Guardrail Hooks](concepts/guardrail-hooks.md)
 - [UI Authentication, OAuth SSO & Pairing](concepts/ui-auth-and-pairing.md)
 - [Integrity Exporter](concepts/integrity-exporter.md)
+- [Immunity Mesh](concepts/immunity-mesh.md)
+- [Mesh Privacy and Sharing](concepts/mesh-privacy-and-sharing.md)
 - [Shield Detection Quality Metrics](concepts/shield-detection-quality-metrics.md)
 - [SLM Cascade Tiers](concepts/slm-cascade-tiers.md)
 - [Sensor Model](concepts/sensor-model.md)
@@ -69,6 +72,7 @@ flowchart TD
 ### Entities
 - [Device Context & Agent Registry](entities/device-context.md)
 - [Event Log](entities/event-log.md)
+- [Mesh Store](entities/mesh-store.md)
 
 ### Architecture
 - [Ecosystem Role](architecture/ecosystem-role.md)

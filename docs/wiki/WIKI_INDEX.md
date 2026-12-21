@@ -4,7 +4,7 @@
 > now — see the schema's "no aspirational content" rule. This is a focused core set covering
 > Shield's actual architecture, not an exhaustive catalog — contributions adding more pages are
 > welcome.
-> Last updated: 2026-12-13 | Total pages: 30 (25 concepts, 2 entities, 2 architecture, 1 query)
+> Last updated: 2026-12-21 | Total pages: 33 (27 concepts, 3 entities, 2 architecture, 1 query)
 
 ## Acronym glossary
 
@@ -32,6 +32,8 @@
 - [Integrity Exporter](concepts/integrity-exporter.md) — DID + signed BCC commitment + telemetry submission; restored 2026-08-12 after a 2026-08-07 regression
 - [Shield Detection Quality Metrics](concepts/shield-detection-quality-metrics.md) — Shield ADR, false-positive rate, precision, time-to-contain, and export-success metrics derived from labeled Integrity-backed evidence
 - [SLM Cascade Tiers](concepts/slm-cascade-tiers.md) — the 3-tier Hybrid Cascading Architecture: Tier 1 real, Tier 2 has real inference code now wired via `--slm-backend`, Tier 3 implemented and exercised live 2026-12-10 (dated, operator-verified record, not code-verifiable), `shadow` by default
+- [Immunity Mesh](concepts/immunity-mesh.md) — herd-immunity layer around the cascade: signed behavior antibodies, corroboration and clustering, signed bundles as T1 facts/T2 exemplars; not a fourth tier
+- [Mesh Privacy and Sharing](concepts/mesh-privacy-and-sharing.md) — Laplace DP on published counts with a per-tenant budget, consent scopes, gated cross-tenant sharing (3 tenants/10 reporters/k≥5), tenant vs global trust roots
 - [Sensor Model](concepts/sensor-model.md) — the `Sensor` protocol, the synthetic dev sensor, Linux eBPF probes (kernel verification is a dated, operator-verified record), and Windows/macOS status
 - [Exporter Remediation](concepts/exporter-remediation.md) — authenticated, bounded `retry`/`flush`/`reconnect` recovery jobs; not a remote shell
 - [UI Authentication & Device Pairing](concepts/ui-auth-and-pairing.md) — four operator auth paths, device assertions, custom pairing flow and its limitations (not RFC 8628)
@@ -49,6 +51,7 @@
 
 - [Device Context & Agent Registry](entities/device-context.md) — per-device identity and per-agent registration state the policy engine's evaluation context reads from
 - [Event Log](entities/event-log.md) — the local JSONL decision log, optional HMAC hash-chain tamper evidence, `shield verify-log`
+- [Mesh Store](entities/mesh-store.md) — mesh tables (antibodies, reporters, bundles, consent, DP budget, promotion metrics), SQLite default with PostgreSQL parity
 
 ## Architecture
 

@@ -106,9 +106,13 @@ Global bundles use a **separate** root, never the tenant mesh key:
   keys. Acceptance requires a current non-retired key; historical audit of an old
   global bundle still uses its signed `created_at`.
 
-Cross-tenant sharing itself remains blocked by
-`docs/design/cross-tenant-privacy-review.md`; this root only satisfies its
-trust-domain technical gate.
+Cross-tenant sharing is implemented behind the gates in
+`docs/design/cross-tenant-privacy-review.md` (`shield/backend/global_sharing.py`)
+and stays **off by default**: an operator must enable it
+(`SHIELD_MESH_GLOBAL_SHARING`) and allowlist each tenant
+(`SHIELD_MESH_GLOBAL_TENANTS`) after a tenant admin opts in. This root satisfies
+the trust-domain gate; key custody and each tenant's legal basis are still
+operator actions.
 
 ## Endpoint operations
 
@@ -153,7 +157,8 @@ the same atomic writer.
 Device-credential routes: `POST /api/shield/mesh/antibodies`,
 `GET /api/shield/mesh/bundles/latest?tenant_id=&device_id=`.
 Operator routes: `GET /api/shield/mesh/status?tenant_id=`,
-`GET /api/shield/mesh/queue?tenant_id=`, `POST /api/shield/mesh/promote`.
+`GET /api/shield/mesh/queue?tenant_id=`, `POST /api/shield/mesh/promote`,
+`POST /api/shield/mesh/retract`.
 
 ```bash
 curl -s -H "Authorization: Bearer $ADMIN" \
@@ -389,10 +394,9 @@ true counts.
 
 ## Limitations (`[PLANNED]`)
 
-- Cross-tenant/global sharing (the global trust root exists; the privacy review
-  gates and key custody decision do not).
+- Cross-tenant/global sharing is implemented but disabled by default; key
+  custody and per-tenant legal basis are operator actions.
 - macOS/Windows sensors and EDR response (the mesh runtime itself is covered).
-- Signer key custody and rotation.
 - UI promotion queue (CLI/API only today).
 
 ## Do not
