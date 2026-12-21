@@ -104,6 +104,16 @@ class MeshStore:
                 created_at TEXT NOT NULL
             );
             CREATE INDEX IF NOT EXISTS idx_mesh_audit_tenant ON mesh_audit(tenant_id, created_at);
+
+            -- Differential-privacy budget: one row per tenant per window. Spend is
+            -- atomic (see try_spend_privacy_budget); rows are pruned by window_start.
+            CREATE TABLE IF NOT EXISTS mesh_privacy_budget (
+                tenant_id TEXT NOT NULL,
+                window_start TEXT NOT NULL,
+                epsilon_spent REAL NOT NULL DEFAULT 0,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (tenant_id, window_start)
+            );
             """
         )
         # Pre-release databases may predate retraction; add the column in place.
@@ -326,6 +336,46 @@ class MeshStore:
             )
             self._audit(tenant_id, "reporter_trust_set", {"reporter_id": reporter_id, "trust_weight": weight}, now)
 
+    # --- privacy budget -----------------------------------------------------------
+
+    def try_spend_privacy_budget(
+        self, *, tenant_id: str, window_start: str, epsilon: float, budget: float
+    ) -> bool:
+        """Atomically charge ``epsilon`` to a tenant's window, or refuse.
+
+        One statement, so two concurrent publications can never both see the
+        remaining budget and both spend it: the ``ON CONFLICT ... WHERE`` clause
+        makes the check and the increment a single SQLite write. Returns False --
+        never raises -- when the amount is invalid or the budget is exhausted, so
+        the caller can fail closed to suppression.
+        """
+        amount = float(epsilon)
+        limit = float(budget)
+        if not tenant_id or not window_start:
+            raise ValueError("tenant_id and window_start are required")
+        if not amount > 0.0 or amount > limit:
+            return False
+        with self._conn:
+            cursor = self._conn.execute(
+                """
+                INSERT INTO mesh_privacy_budget (tenant_id, window_start, epsilon_spent, updated_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(tenant_id, window_start) DO UPDATE SET
+                    epsilon_spent = epsilon_spent + excluded.epsilon_spent,
+                    updated_at = excluded.updated_at
+                WHERE mesh_privacy_budget.epsilon_spent + excluded.epsilon_spent <= ?
+                """,
+                (tenant_id, window_start, amount, _now_iso(), limit),
+            )
+        return cursor.rowcount == 1
+
+    def privacy_budget_spent(self, *, tenant_id: str, window_start: str) -> float:
+        row = self._conn.execute(
+            "SELECT epsilon_spent FROM mesh_privacy_budget WHERE tenant_id=? AND window_start=?",
+            (tenant_id, window_start),
+        ).fetchone()
+        return float(row["epsilon_spent"]) if row is not None else 0.0
+
     # --- promotions / bundles -----------------------------------------------------
 
     def record_promotion(
@@ -465,12 +515,32 @@ class MeshStore:
 
     # --- retention / audit --------------------------------------------------------
 
-    def prune(self, *, antibody_before_iso: str, audit_before_iso: str, replay_before_iso: str) -> dict[str, int]:
+    def prune(
+        self,
+        *,
+        antibody_before_iso: str,
+        audit_before_iso: str,
+        replay_before_iso: str,
+        privacy_before_iso: str | None = None,
+    ) -> dict[str, int]:
+        """Delete rows older than the retention windows.
+
+        ``privacy_before_iso`` prunes DP budget rows by ``window_start``. It is
+        optional so existing callers keep their behavior, but a deployment that
+        never prunes it grows one row per tenant per window.
+        """
         with self._conn:
             antibodies = self._conn.execute("DELETE FROM mesh_antibodies WHERE received_at < ?", (antibody_before_iso,)).rowcount
             audit = self._conn.execute("DELETE FROM mesh_audit WHERE created_at < ?", (audit_before_iso,)).rowcount
             replays = self._conn.execute("DELETE FROM mesh_replays WHERE expires_at < ?", (replay_before_iso,)).rowcount
-        return {"antibodies": antibodies, "audit": audit, "replays": replays}
+            privacy = (
+                self._conn.execute(
+                    "DELETE FROM mesh_privacy_budget WHERE window_start < ?", (privacy_before_iso,)
+                ).rowcount
+                if privacy_before_iso is not None
+                else 0
+            )
+        return {"antibodies": antibodies, "audit": audit, "replays": replays, "privacy_budget": privacy}
 
     def list_audit(self, *, tenant_id: str, limit: int = 100) -> list[dict[str, Any]]:
         rows = self._conn.execute(

@@ -32,6 +32,10 @@ ConsentScope = str
 CONSENT_SCOPES: tuple[str, ...] = ("local_only", "tenant_shared", "global_anonymized")
 SERVER_ALLOWED_SCOPES_V1: tuple[str, ...] = ("tenant_shared",)
 MIN_K_ANONYMITY = 5
+#: How a published aggregate count was protected. ``none`` keeps the legacy
+#: exact count (no accountant configured); ``laplace`` means the value is
+#: epsilon-DP noised; ``suppressed`` means no count is published at all.
+PRIVACY_MECHANISMS: tuple[str, ...] = ("none", "laplace", "suppressed")
 
 BEHAVIOR_CLASSES: tuple[str, ...] = (
     "credential_access",
@@ -617,36 +621,92 @@ class SignatureBlock:
 
 @dataclass(frozen=True)
 class BundleProvenance:
+    """Who contributed to a rule, as published in a signed bundle.
+
+    ``reporter_count`` is an externally visible aggregate, so it is noised by the
+    mesh's differential-privacy accountant (``shield/immunity/privacy.py``) before
+    it lands here. ``privacy_mechanism``/``privacy_epsilon`` document how the count
+    was protected, and ``suppressed`` marks a count withheld entirely: the marker
+    is ``reporter_count == 0`` with ``suppressed == True``, never a raw count.
+
+    The privacy fields are omitted from :meth:`to_dict` when they are at their
+    defaults, so bundles signed before DP existed keep verifying byte-for-byte.
+    """
+
     antibody_ids: tuple[str, ...]
     reporter_count: int
     tenants: int
     sources: tuple[str, ...]
+    privacy_mechanism: str = "none"
+    privacy_epsilon: float | None = None
+    suppressed: bool = False
 
-    _FIELDS = ("antibody_ids", "reporter_count", "tenants", "sources")
+    _FIELDS = (
+        "antibody_ids",
+        "reporter_count",
+        "tenants",
+        "sources",
+        "privacy_mechanism",
+        "privacy_epsilon",
+        "suppressed",
+    )
 
     def __post_init__(self) -> None:
         _string_list(self.antibody_ids, "provenance.antibody_ids", minimum=1, maximum=256)
-        _require(int(self.reporter_count) >= 1, "provenance.reporter_count must be >= 1")
+        _member(self.privacy_mechanism, PRIVACY_MECHANISMS, "provenance.privacy_mechanism")
+        if self.suppressed:
+            _require(
+                int(self.reporter_count) == 0,
+                "suppressed provenance must not publish a reporter count",
+            )
+            _require(
+                self.privacy_mechanism == "suppressed",
+                "suppressed provenance must report mechanism 'suppressed'",
+            )
+        else:
+            _require(int(self.reporter_count) >= 1, "provenance.reporter_count must be >= 1")
+            _require(
+                self.privacy_mechanism != "suppressed",
+                "provenance.privacy_mechanism 'suppressed' requires suppressed=True",
+            )
+        if self.privacy_epsilon is not None:
+            _require(float(self.privacy_epsilon) >= 0.0, "provenance.privacy_epsilon must be >= 0")
+        if self.privacy_mechanism == "laplace":
+            _require(
+                self.privacy_epsilon is not None and float(self.privacy_epsilon) > 0.0,
+                "laplace provenance must report a positive privacy_epsilon",
+            )
         _require(int(self.tenants) >= 1, "provenance.tenants must be >= 1")
         _unique_subset(self.sources, EVIDENCE_SOURCES, "provenance.sources", maximum=4, minimum=1)
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        document = {
             "antibody_ids": list(self.antibody_ids),
             "reporter_count": int(self.reporter_count),
             "tenants": int(self.tenants),
             "sources": list(self.sources),
         }
+        if self.privacy_mechanism != "none" or self.privacy_epsilon is not None or self.suppressed:
+            document["privacy_mechanism"] = self.privacy_mechanism
+            document["privacy_epsilon"] = (
+                None if self.privacy_epsilon is None else round(float(self.privacy_epsilon), 6)
+            )
+            document["suppressed"] = bool(self.suppressed)
+        return document
 
     @classmethod
     def from_dict(cls, raw: Any) -> "BundleProvenance":
         data = _mapping(raw, "provenance")
         _check_keys(data, cls._FIELDS, "provenance")
+        epsilon = data.get("privacy_epsilon")
         return cls(
             antibody_ids=tuple(data.get("antibody_ids") or ()),
             reporter_count=int(data.get("reporter_count", 0)),
             tenants=int(data.get("tenants", 0)),
             sources=tuple(data.get("sources") or ()),
+            privacy_mechanism=str(data.get("privacy_mechanism") or "none"),
+            privacy_epsilon=None if epsilon is None else float(epsilon),
+            suppressed=bool(data.get("suppressed", False)),
         )
 
 
@@ -816,6 +876,7 @@ __all__ = [
     "MIN_K_ANONYMITY",
     "MODEL_CLASSES",
     "PORT_CLASSES",
+    "PRIVACY_MECHANISMS",
     "PrivacyMarker",
     "RULE_ACTIONS",
     "SERVER_ALLOWED_SCOPES_V1",

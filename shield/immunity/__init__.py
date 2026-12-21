@@ -32,6 +32,12 @@ from .ontology import (
 )
 from .opa import MeshOpaError, MeshOpaMatch, MeshOpaPolicy, MeshRuleProvider, overlay_rego
 from .policy import bundle_exemplars, bundle_facts, mesh_namespace, mesh_overlay
+from .privacy import (
+    PrivacyAccountant,
+    PrivateCount,
+    laplace_noise,
+    noisy_count,
+)
 
 __all__ = [
     "BundleCache",
@@ -48,6 +54,8 @@ __all__ = [
     "MeshOpaPolicy",
     "MeshOutbox",
     "MeshRuleProvider",
+    "PrivacyAccountant",
+    "PrivateCount",
     "SHAREABLE_SCOPES_V1",
     "SimulatedDescriptorBackend",
     "Triple",
@@ -58,10 +66,12 @@ __all__ = [
     "control_zone_for_severity",
     "epistemic_class_for_sources",
     "fleet_membership_triples",
+    "laplace_noise",
     "match_descriptor",
     "memory_record_triples",
     "mesh_namespace",
     "mesh_overlay",
+    "noisy_count",
     "overlay_rego",
     "pseudonymize_identifier",
     "sign_antibody",

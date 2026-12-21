@@ -123,10 +123,13 @@ supersedes the old bundle.
 
 ## Retention and pruning
 
-Defaults: antibodies 90 days, bundles 1 year after supersession, audit 1 year.
-Prune through `MeshStore.prune(antibody_before_iso=..., audit_before_iso=..., replay_before_iso=...)`
+Defaults: antibodies 90 days, bundles 1 year after supersession, audit 1 year,
+DP budget windows 90 days. Prune through
+`MeshStore.prune(antibody_before_iso=..., audit_before_iso=..., replay_before_iso=..., privacy_before_iso=...)`
 on the backend host's schedule. No raw content is stored, so pruning is for
-volume and privacy minimization, not content purge.
+volume and privacy minimization, not content purge. `privacy_before_iso` is
+optional for compatibility but should be set: the budget table grows one row per
+tenant per window otherwise.
 
 ## Herd simulation (acceptance)
 
@@ -171,9 +174,32 @@ fragment the herd.
 - A rule promoted from a `fuzzy`/`adaptive` cluster requires `approved_by`, even with
   strong evidence.
 
+## Differential privacy settings
+
+Published aggregates -- `BundleProvenance.reporter_count` and the operator
+status/queue summaries -- are Laplace-noised (sensitivity 1, scale `1/epsilon`).
+The corroboration and promotion gate is **not** noised: quorum always reads the
+true counts.
+
+| Setting | Values | Default |
+|---|---|---|
+| `SHIELD_MESH_DP_EPSILON` | > 0 | `0.5` |
+| `SHIELD_MESH_DP_BUDGET` | > 0 | `1.0` |
+| `SHIELD_MESH_DP_WINDOW_SECONDS` | >= 1 | `3600` |
+
+- Each published aggregate spends `SHIELD_MESH_DP_EPSILON` from the tenant's
+  budget for the current window. When the budget is exhausted, the count is
+  suppressed (`null`) -- never published raw.
+- Counts below k-min (5), and noised values that fall below it, are suppressed.
+- Suppression is visible in the output: `privacy.suppressed_fields` in
+  `/api/shield/mesh/status`, `privacy` per candidate in
+  `/api/shield/mesh/queue`, and `provenance.suppressed` in a bundle.
+- A smaller epsilon means more noise and fewer usable counts; a larger budget
+  means more publications per window. Both trade privacy for utility.
+
 ## Limitations (`[PLANNED]`)
 
-- Cross-tenant/global sharing and differential privacy.
+- Cross-tenant/global sharing.
 - macOS/Windows mesh coverage.
 - Signer key custody and rotation.
 - UI promotion queue (CLI/API only today).
