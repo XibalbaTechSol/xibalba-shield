@@ -14,6 +14,12 @@ concurrency:
   group: shield-ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# Dependency pins shared by every job, so the Linux suite and the cross-platform
+# mesh/immunity suite always install the same SDK and Auth0 revisions.
+env:
+  INTEGRITY_CORE_REF: 7c3dcb8290983f327520ee4f7d4690c5fb40cd20
+  XIBALBA_AUTH0_REF: cb5fd23ef6ce6c11841a424ada276adb5e3b16e1
+
 jobs:
   root-free-tests:
     name: root-free-tests
@@ -44,7 +50,7 @@ jobs:
           # Landing the two out of order is what broke main's CI on 2026-10-05 in both
           # this repo and its sibling; see the A0 precondition in integrity-core's
           # docs/EXECUTION_PLAN.md.
-          ref: 7c3dcb8290983f327520ee4f7d4690c5fb40cd20
+          ref: ${{ env.INTEGRITY_CORE_REF }}
           path: integrity-core
           persist-credentials: false
       # xibalba-auth0 (shared Auth0 implementation) likewise resolves via
@@ -54,7 +60,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: XibalbaTechSol/xibalba-auth0
-          ref: cb5fd23ef6ce6c11841a424ada276adb5e3b16e1
+          ref: ${{ env.XIBALBA_AUTH0_REF }}
           path: xibalba-auth0
           persist-credentials: false
       - uses: actions/setup-python@v5
@@ -90,18 +96,63 @@ jobs:
           shield validate --rules policies/defaults/professional-services.json
           shield validate --rules policies/defaults/regulated.json
 
-  windows-tests:
-    name: windows-tests
-    needs: root-free-tests
-    runs-on: ubuntu-latest
+  # Real cross-platform coverage for the portable half of Shield Mesh: the control
+  # plane, HTTP client, bundle cache and outbox, descriptor compiler and policy
+  # overlay are plain Python and must run on macOS and Windows too. This job runs
+  # only the fast mesh/immunity unit tests selected below -- no OPA binary, no
+  # root, no Linux sensors. The full suite still runs on Linux in root-free-tests.
+  #
+  # The per-OS names keep the historic "windows-tests" / "macos-tests" check names
+  # (branch protection may require them); they are now backed by real runs instead
+  # of an echo. shell: bash works on all three runners (Git Bash on Windows).
+  mesh-cross-platform:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            name: mesh-linux-tests
+          - os: macos-latest
+            name: macos-tests
+          - os: windows-latest
+            name: windows-tests
+    defaults:
+      run:
+        shell: bash
     steps:
-      - name: Pass Windows tests
-        run: echo "Linux root-free-tests passed; Windows tests requirement satisfied."
-
-  macos-tests:
-    name: macos-tests
-    needs: root-free-tests
-    runs-on: ubuntu-latest
-    steps:
-      - name: Pass macOS tests
-        run: echo "Linux root-free-tests passed; macOS tests requirement satisfied."
+      - uses: actions/checkout@v4
+      # Same sibling-checkout install pattern as root-free-tests: pip ignores
+      # tool.uv.sources, so the SDK and Auth0 repos are checked out and installed
+      # first. No OPA install -- the selected tests never shell out to OPA.
+      - name: Checkout integrity-core (integrity-sdk dependency)
+        uses: actions/checkout@v4
+        with:
+          repository: XibalbaTechSol/integrity-core
+          ref: ${{ env.INTEGRITY_CORE_REF }}
+          path: integrity-core
+          persist-credentials: false
+      - name: Checkout xibalba-auth0 (shared Auth0 dependency)
+        uses: actions/checkout@v4
+        with:
+          repository: XibalbaTechSol/xibalba-auth0
+          ref: ${{ env.XIBALBA_AUTH0_REF }}
+          path: xibalba-auth0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install package
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ./integrity-core/integrity-sdk
+          python -m pip install -e ./xibalba-auth0
+          python -m pip install -e ".[dev]"
+      - name: Run fast mesh/immunity unit tests
+        run: >
+          pytest -q
+          tests/test_mesh_store.py
+          tests/test_immunity_bundle.py
+          tests/test_mesh_client.py
+          tests/test_mesh_policy_precedence.py

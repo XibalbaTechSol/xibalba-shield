@@ -15,8 +15,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
-import tempfile
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -24,6 +22,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 
 from ..schemas.antibody import Antibody, ImmunityBundle
+from .fsutil import atomic_write_text
 
 logger = logging.getLogger("shield.immunity.client")
 
@@ -157,19 +156,10 @@ class MeshOutbox:
         return entries
 
     def _write(self, entries: Iterable[dict[str, Any]]) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        fd, tmp_name = tempfile.mkstemp(dir=self.path.parent, prefix=f".{self.path.name}.", suffix=".tmp")
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                for entry in entries:
-                    handle.write(json.dumps(entry, sort_keys=True, separators=(",", ":")) + "\n")
-                handle.flush()
-                os.fsync(handle.fileno())
-            os.chmod(tmp_name, 0o600)
-            os.replace(tmp_name, self.path)
-        finally:
-            if os.path.exists(tmp_name):
-                os.unlink(tmp_name)
+        text = "".join(
+            json.dumps(entry, sort_keys=True, separators=(",", ":")) + "\n" for entry in entries
+        )
+        atomic_write_text(self.path, text)
 
     def append(self, antibody: Antibody) -> None:
         entries = self._read()
