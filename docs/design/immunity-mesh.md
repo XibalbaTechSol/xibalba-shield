@@ -171,6 +171,38 @@ operator promotions are refused and remain retractable through the existing
 `retract` route. Metrics rows are pruned by `updated_at` through
 `MeshStore.prune(metrics_before_iso=...)`.
 
+### 4.9 Storage backends (SQLite default, PostgreSQL)
+
+`MeshStore` (`shield/backend/mesh_store.py`) keeps SQLite as the default and only
+behavioral change is the addition of a dialect seam: the SQL is authored once with
+`?` placeholders and SQLite idioms, and `PostgresMeshDialect` renders it for
+PostgreSQL (`%s` placeholders, `INSERT ... ON CONFLICT DO NOTHING`,
+`GROUP_CONCAT` → `STRING_AGG`, `INTEGER PRIMARY KEY AUTOINCREMENT` →
+`BIGINT GENERATED ALWAYS AS IDENTITY`, and `information_schema` instead of
+`PRAGMA table_info` for in-place migrations). The same `init_schema` DDL runs on
+both backends, so every table, index and migration exists in both, including the
+behavior-projection columns, `mesh_privacy_budget` and `mesh_promotion_metrics`.
+
+Backend selection follows `create_a2a_gateway`: `create_mesh_store(postgres_dsn=...)`
+returns a PostgreSQL-backed store for a `postgres://`/`postgresql://` DSN and
+otherwise keeps the SQLite connection. `ShieldStore` reads `SHIELD_MESH_POSTGRES_URL`
+to override just the mesh store; unset (the default) leaves it on the SQLite
+connection. That variable is deliberately separate from `DATABASE_URL`, which the
+backend uses to checkpoint the SQLite state snapshot to Supabase.
+
+Type choices are deliberate rather than incidental:
+
+- JSON payload columns stay `TEXT` (not `JSONB`). Read code already does
+  `json.loads`, and the control plane aggregates with `MIN(descriptor_json)` and
+  `GROUP_CONCAT`; `JSONB` would change both read semantics and which aggregates
+  exist.
+- Timestamps stay ISO-8601 `TEXT` (not `TIMESTAMPTZ`). Range predicates and
+  `ORDER BY` rely on lexicographic ISO ordering, matching the SQLite path exactly.
+  `a2a_postgres.py` uses epoch doubles for its own tables; the mesh keeps its
+  existing representation instead of migrating it.
+
+Every query remains tenant-scoped on both backends.
+
 ## 5. Data contracts
 
 Canonical dataclasses live in `shield/schemas/antibody.py`; this section is the intent,
@@ -460,7 +492,7 @@ fast mesh/immunity unit tests on all three GitHub runners (`.github/workflows/ci
 
 | Layer | Modules | Linux | macOS | Windows |
 |---|---|---|---|---|
-| Control plane | `shield/backend/mesh.py`, `mesh_store.py` (SQLite) | yes | yes | yes |
+| Control plane | `shield/backend/mesh.py`, `mesh_store.py` (SQLite default, PostgreSQL) | yes | yes | yes |
 | Client + outbox | `shield/immunity/client.py` | yes | yes | yes |
 | Bundle cache | `shield/immunity/bundle.py` (`BundleCache`) | yes | yes | yes |
 | Descriptor compiler | `shield/immunity/descriptor.py` | yes | yes | yes |

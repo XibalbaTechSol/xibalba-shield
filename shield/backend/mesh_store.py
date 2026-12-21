@@ -1,8 +1,10 @@
 """Tenant-scoped persistence for the Shield Mesh control plane.
 
-v1 runs on ``ShieldStore``'s SQLite connection, mirroring the sub-store pattern already
-used by plans, response, sentry and remediation. Postgres parity is ``[PLANNED]``,
-following ``shield/backend/a2a_postgres.py``.
+Runs on ``ShieldStore``'s SQLite connection by default (the historical path, unchanged),
+or on PostgreSQL through the same small dialect seam modelled on
+``shield/backend/a2a_postgres.py``. JSON documents and ISO-8601 timestamps stay ``TEXT``
+on both backends: read code does ``json.loads`` and the control plane aggregates with
+``MIN(descriptor_json)``/``GROUP_CONCAT``, which JSONB and TIMESTAMPTZ would change.
 
 Every query is scoped by ``tenant_id``; a cross-tenant read is a test failure. Stored
 antibody payloads are class-only descriptors (see ``shield/schemas/antibody.py``), never
@@ -12,8 +14,10 @@ raw telemetry.
 from __future__ import annotations
 
 import json
+import re
+import threading
 from datetime import datetime, timezone
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 
 from ..immunity.bundle import behavior_hash
 from ..schemas.antibody import Antibody, BehaviorDescriptor, BundleRule, ImmunityBundle
@@ -27,13 +31,10 @@ def _json(doc: Any) -> str:
     return json.dumps(doc, sort_keys=True, separators=(",", ":"))
 
 
-class MeshStore:
-    def __init__(self, conn: Any) -> None:
-        self._conn = conn
-
-    def init_schema(self) -> None:
-        self._conn.executescript(
-            """
+# The schema is authored once, in SQLite syntax, and translated per backend. That keeps
+# the SQLite path byte-for-byte identical while guaranteeing every table, index and
+# in-place migration exists on Postgres too.
+_MESH_SCHEMA_SQL = """
             CREATE TABLE IF NOT EXISTS mesh_reporters (
                 tenant_id TEXT NOT NULL,
                 reporter_id TEXT NOT NULL,
@@ -133,16 +134,274 @@ class MeshStore:
             CREATE INDEX IF NOT EXISTS idx_mesh_promotion_metrics_updated
                 ON mesh_promotion_metrics(updated_at);
             """
-        )
+
+
+def _split_sql_statements(script: str) -> list[str]:
+    """Split a simple DDL script on semicolons, ignoring ``--`` comments and literals."""
+    statements: list[str] = []
+    current: list[str] = []
+    quote: str | None = None
+    index = 0
+    while index < len(script):
+        char = script[index]
+        if quote is not None:
+            current.append(char)
+            if char == quote:
+                quote = None
+            index += 1
+            continue
+        if char in {"'", '"'}:
+            quote = char
+            current.append(char)
+        elif char == "-" and script[index : index + 2] == "--":
+            end = script.find("\n", index)
+            end = len(script) if end == -1 else end
+            current.append(script[index:end])
+            index = end
+            continue
+        elif char == ";":
+            statement = "".join(current).strip()
+            if statement:
+                statements.append(statement)
+            current = []
+        else:
+            current.append(char)
+        index += 1
+    trailing = "".join(current).strip()
+    if trailing:
+        statements.append(trailing)
+    return statements
+
+
+def _postgres_ddl(script: str) -> str:
+    """Translate the shared SQLite-flavoured DDL to Postgres types.
+
+    ``TEXT`` is kept for JSON documents and ISO timestamps on purpose: read code
+    parses JSON itself and the control plane relies on ``MIN``/``GROUP_CONCAT`` over
+    text columns, which JSONB would break.
+    """
+    script = script.replace(
+        "INTEGER PRIMARY KEY AUTOINCREMENT",
+        "BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY",
+    )
+    return re.sub(r"\bREAL\b", "DOUBLE PRECISION", script)
+
+
+class MeshDialect:
+    """Per-backend SQL details for :class:`MeshStore`.
+
+    The SQL in ``MeshStore`` is authored with ``?`` placeholders and SQLite idioms;
+    :meth:`render` adapts it for the active backend.
+    """
+
+    name = "base"
+    placeholder = "?"
+
+    def render(self, sql: str) -> str:  # pragma: no cover - overridden
+        return sql
+
+    def execute_script(self, conn: Any, script: str) -> None:  # pragma: no cover - overridden
+        raise NotImplementedError
+
+    def table_columns(self, conn: Any, table: str) -> set[str]:  # pragma: no cover - overridden
+        raise NotImplementedError
+
+
+class SqliteMeshDialect(MeshDialect):
+    name = "sqlite"
+    placeholder = "?"
+
+    def execute_script(self, conn: Any, script: str) -> None:
+        conn.executescript(script)
+
+    def table_columns(self, conn: Any, table: str) -> set[str]:
+        return {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
+
+
+_INSERT_OR_IGNORE = re.compile(r"^\s*INSERT\s+OR\s+IGNORE\s+INTO\s+", re.IGNORECASE)
+_GROUP_CONCAT_DISTINCT = re.compile(r"GROUP_CONCAT\s*\(\s*DISTINCT\s+([^)]+?)\s*\)", re.IGNORECASE)
+_GROUP_CONCAT = re.compile(r"GROUP_CONCAT\s*\(\s*([^)]+?)\s*\)", re.IGNORECASE)
+
+
+class PostgresMeshDialect(MeshDialect):
+    name = "postgres"
+    placeholder = "%s"
+
+    def render(self, sql: str) -> str:
+        # psycopg treats every % as a placeholder marker, so escape literals (e.g. the
+        # 'automatic:%' LIKE pattern) before introducing %s placeholders.
+        rendered = sql.replace("%", "%%").replace("?", "%s")
+        rendered = _GROUP_CONCAT_DISTINCT.sub(r"STRING_AGG(DISTINCT \1, ',')", rendered)
+        rendered = _GROUP_CONCAT.sub(r"STRING_AGG(\1, ',')", rendered)
+        if _INSERT_OR_IGNORE.match(rendered):
+            rendered = _INSERT_OR_IGNORE.sub("INSERT INTO ", rendered, count=1)
+            rendered = rendered.rstrip().rstrip(";") + " ON CONFLICT DO NOTHING"
+        return rendered
+
+    def execute_script(self, conn: Any, script: str) -> None:
+        for statement in _split_sql_statements(_postgres_ddl(script)):
+            conn.execute(statement)
+
+    def table_columns(self, conn: Any, table: str) -> set[str]:
+        rows = conn.execute(
+            "SELECT column_name FROM information_schema.columns "
+            "WHERE table_schema = current_schema() AND table_name = ?",
+            (table,),
+        ).fetchall()
+        return {row["column_name"] for row in rows}
+
+
+class _BufferedPgCursor:
+    """A psycopg result read completely, with ``sqlite3.Cursor``-style accessors."""
+
+    __slots__ = ("_rows", "_pos", "rowcount", "description")
+
+    def __init__(self, cursor: Any) -> None:
+        self.description = cursor.description
+        self._rows = cursor.fetchall() if cursor.description is not None else []
+        self._pos = 0
+        self.rowcount = cursor.rowcount
+
+    def fetchone(self) -> Any:
+        if self._pos >= len(self._rows):
+            return None
+        row = self._rows[self._pos]
+        self._pos += 1
+        return row
+
+    def fetchmany(self, size: int = 1) -> list[Any]:
+        rows = self._rows[self._pos : self._pos + size]
+        self._pos += len(rows)
+        return rows
+
+    def fetchall(self) -> list[Any]:
+        rows = self._rows[self._pos :]
+        self._pos = len(self._rows)
+        return rows
+
+    def __iter__(self) -> Any:
+        while (row := self.fetchone()) is not None:
+            yield row
+
+
+class PostgresMeshConnection:
+    """``sqlite3.Connection``-shaped facade over a psycopg connection.
+
+    MeshStore relies on three SQLite behaviours: ``with conn:`` committing a block,
+    ``cursor.rowcount`` for ``INSERT ... ON CONFLICT``, and rows addressable by column
+    name. This adapter supplies all three (dict rows come from psycopg's ``dict_row``).
+
+    A psycopg connection may be shared between threads only if operations are
+    serialized: the wire protocol is one request/response stream, and a multi-statement
+    ``with conn:`` transaction must not interleave with another thread's statements.
+    The reentrant lock therefore mirrors ``store._ThreadSafeConnection`` exactly --
+    held for one statement, or for a whole ``with`` block -- so transaction and
+    ``rowcount`` semantics stay identical to the SQLite path.
+    """
+
+    def __init__(self, conn: Any, dialect: PostgresMeshDialect) -> None:
+        self._conn = conn
+        self._dialect = dialect
+        self._depth = 0
+        self._lock = threading.RLock()
+
+    def execute(self, sql: str, params: tuple | list = ()) -> _BufferedPgCursor:
+        with self._lock:
+            cursor = self._conn.cursor()
+            try:
+                cursor.execute(self._dialect.render(sql), params)
+                buffered = _BufferedPgCursor(cursor)
+            except Exception:
+                if self._depth == 0:
+                    self._conn.rollback()
+                raise
+            finally:
+                cursor.close()
+            if self._depth == 0:
+                self._conn.commit()
+            return buffered
+
+    def __enter__(self) -> "PostgresMeshConnection":
+        self._lock.acquire()
+        self._depth += 1
+        return self
+
+    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> bool:
+        try:
+            self._depth -= 1
+            if self._depth == 0:
+                if exc_type is None:
+                    self._conn.commit()
+                else:
+                    self._conn.rollback()
+        finally:
+            self._lock.release()
+        return False
+
+    def commit(self) -> None:
+        with self._lock:
+            self._conn.commit()
+
+    def rollback(self) -> None:
+        with self._lock:
+            self._conn.rollback()
+
+    def close(self) -> None:
+        with self._lock:
+            self._conn.close()
+
+
+def _is_postgres_connection(conn: Any) -> bool:
+    return type(conn).__module__.split(".", 1)[0] in {"psycopg", "psycopg2"}
+
+
+def _default_pg_connect(dsn: str) -> Any:
+    import psycopg
+    from psycopg.rows import dict_row
+
+    return psycopg.connect(dsn, row_factory=dict_row)
+
+
+class MeshStore:
+    def __init__(self, conn: Any, *, dialect: MeshDialect | None = None) -> None:
+        if dialect is None:
+            dialect = PostgresMeshDialect() if _is_postgres_connection(conn) else SqliteMeshDialect()
+        if dialect.name == "postgres" and not isinstance(conn, PostgresMeshConnection):
+            conn = PostgresMeshConnection(conn, dialect)  # type: ignore[arg-type]
+        self._conn = conn
+        self._dialect = dialect
+        self._owns_connection = False
+
+    @classmethod
+    def from_postgres(
+        cls,
+        dsn: str,
+        *,
+        connect_fn: Callable[[str], Any] = _default_pg_connect,
+    ) -> "MeshStore":
+        """Open a MeshStore on a ``postgres://``/``postgresql://`` DSN."""
+        if not dsn.startswith(("postgres://", "postgresql://")):
+            raise ValueError("MeshStore.from_postgres requires a postgres:// or postgresql:// DSN")
+        store = cls(connect_fn(dsn), dialect=PostgresMeshDialect())
+        store._owns_connection = True
+        return store
+
+    def close(self) -> None:
+        """Close the connection only when this store opened it."""
+        if self._owns_connection:
+            self._conn.close()
+
+    def init_schema(self) -> None:
+        self._dialect.execute_script(self._conn, _MESH_SCHEMA_SQL)
         # Pre-release databases may predate retraction; add the column in place.
-        columns = {row["name"] for row in self._conn.execute("PRAGMA table_info(mesh_promotions)")}
+        columns = self._dialect.table_columns(self._conn, "mesh_promotions")
         if "retracted_at" not in columns:
             self._conn.execute("ALTER TABLE mesh_promotions ADD COLUMN retracted_at TEXT")
         if "behavior_hash" not in columns:
             self._conn.execute("ALTER TABLE mesh_promotions ADD COLUMN behavior_hash TEXT")
         # Behavior clustering was added after the first mesh schema: add the projection
         # columns in place and backfill from the stored descriptors.
-        antibody_columns = {row["name"] for row in self._conn.execute("PRAGMA table_info(mesh_antibodies)")}
+        antibody_columns = self._dialect.table_columns(self._conn, "mesh_antibodies")
         if "behavior_hash" not in antibody_columns:
             self._conn.execute("ALTER TABLE mesh_antibodies ADD COLUMN behavior_hash TEXT")
         if "behavior_class" not in antibody_columns:
@@ -221,7 +480,7 @@ class MeshStore:
                     (tenant_id, reporter_id, trust_weight, contributed, promoted, first_seen_at, last_seen_at)
                 VALUES (?, ?, 1.0, 1, 0, ?, ?)
                 ON CONFLICT(tenant_id, reporter_id) DO UPDATE SET
-                    contributed = contributed + 1,
+                    contributed = mesh_reporters.contributed + 1,
                     last_seen_at = excluded.last_seen_at
                 """,
                 (tenant_id, antibody.reporter_id, received, received),
@@ -381,7 +640,7 @@ class MeshStore:
                 INSERT INTO mesh_privacy_budget (tenant_id, window_start, epsilon_spent, updated_at)
                 VALUES (?, ?, ?, ?)
                 ON CONFLICT(tenant_id, window_start) DO UPDATE SET
-                    epsilon_spent = epsilon_spent + excluded.epsilon_spent,
+                    epsilon_spent = mesh_privacy_budget.epsilon_spent + excluded.epsilon_spent,
                     updated_at = excluded.updated_at
                 WHERE mesh_privacy_budget.epsilon_spent + excluded.epsilon_spent <= ?
                 """,
@@ -710,4 +969,44 @@ class MeshStore:
         )
 
 
-__all__ = ["MeshStore"]
+def mesh_postgres_dsn(environ: Mapping[str, str] | None = None) -> str | None:
+    """Return ``SHIELD_MESH_POSTGRES_URL`` when configured, else None.
+
+    Deliberately its own variable rather than ``DATABASE_URL``: that one points at
+    the Supabase snapshot used to checkpoint the SQLite state file, which is not
+    where mesh tables belong.
+    """
+    import os
+
+    env = os.environ if environ is None else environ
+    value = str(env.get("SHIELD_MESH_POSTGRES_URL") or "").strip()
+    return value or None
+
+
+def create_mesh_store(
+    *,
+    postgres_dsn: str | None = None,
+    sqlite_conn: Any = None,
+    connect_fn: Callable[[str], Any] = _default_pg_connect,
+) -> MeshStore:
+    """Select the PostgreSQL mesh store when a DSN is configured, else SQLite.
+
+    Mirrors ``create_a2a_gateway``: an unset/blank DSN keeps the SQLite default.
+    """
+    dsn = (postgres_dsn or "").strip()
+    if dsn.startswith(("postgres://", "postgresql://")):
+        return MeshStore.from_postgres(dsn, connect_fn=connect_fn)
+    if sqlite_conn is None:
+        raise ValueError("create_mesh_store requires a sqlite connection or a postgres DSN")
+    return MeshStore(sqlite_conn)
+
+
+__all__ = [
+    "MeshDialect",
+    "MeshStore",
+    "PostgresMeshConnection",
+    "PostgresMeshDialect",
+    "SqliteMeshDialect",
+    "create_mesh_store",
+    "mesh_postgres_dsn",
+]

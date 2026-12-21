@@ -30,7 +30,7 @@ from .pairing_security import (
 )
 from .free_tier import FreeTierPressure
 from .mesh import MeshControlPlane
-from .mesh_store import MeshStore
+from .mesh_store import create_mesh_store, mesh_postgres_dsn
 from .plans_store import PlanStore
 from .response_store import ResponseLedgerStore
 from .usage_ledger import UsageLedgerStore
@@ -196,12 +196,13 @@ class ShieldStore:
         self.remediation.init_schema()
         self.sentry = SentryDefenseStore(self._conn)
         self.sentry.init_schema()
-        self.mesh = MeshStore(self._conn)
+        self.mesh = create_mesh_store(postgres_dsn=mesh_postgres_dsn(), sqlite_conn=self._conn)
         self.mesh.init_schema()
         self.mesh_control = MeshControlPlane(self.mesh)
         self.bootstrap_admin_from_environment()
 
     def close(self) -> None:
+        self.mesh.close()
         self._conn.close()
 
     def init_schema(self) -> None:
