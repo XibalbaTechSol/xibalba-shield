@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import os
+import stat
 from dataclasses import replace
 from datetime import datetime, timezone
 
 import pytest
 
+from shield.immunity import fsutil
 from shield.immunity.bundle import (
     BundleCache,
     descriptor_similarity,
@@ -14,6 +17,7 @@ from shield.immunity.bundle import (
     verify_bundle,
     verify_bundle_document,
 )
+from shield.immunity.fsutil import atomic_write, best_effort_chmod, ensure_private_dir
 from shield.schemas.antibody import AgentClass
 from tests.mesh_test_support import bundle, descriptor, new_keypair, public_key_b64, rule
 
@@ -194,3 +198,54 @@ def test_fuzzy_requires_a_declared_behavior_class():
     variant = descriptor(capabilities=("network_egress",))
     assert match_descriptor(variant, immunity) is None
     assert match_descriptor(variant, immunity, fuzzy_threshold=0.1) is None
+
+
+# --- portable filesystem behaviour ----------------------------------------------------
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no POSIX mode bits")
+def test_cache_writes_are_private_on_posix(tmp_path):
+    signed, trusted, _keypair = _signed()
+    cache = BundleCache(tmp_path, tenant_id="tenant-a")
+    assert cache.install(signed, trusted_keys=trusted, now=NOW).verified is True
+    assert stat.S_IMODE(cache.directory.stat().st_mode) == 0o700
+    assert stat.S_IMODE(cache.current_path.stat().st_mode) == 0o600
+
+
+def test_atomic_write_succeeds_when_chmod_is_unavailable(tmp_path, monkeypatch):
+    def deny(*_args, **_kwargs):
+        raise OSError("mode bits are not supported here")
+
+    monkeypatch.setattr(fsutil.os, "chmod", deny)
+    target = tmp_path / "nested" / "payload.bin"
+    atomic_write(target, b"payload")
+    assert target.read_bytes() == b"payload"
+    assert list(target.parent.glob(".*.tmp")) == []
+
+
+def test_best_effort_chmod_is_a_no_op_on_windows(tmp_path, monkeypatch):
+    monkeypatch.setattr(fsutil, "_IS_WINDOWS", True)
+    target = tmp_path / "file.bin"
+    target.write_bytes(b"x")
+    assert best_effort_chmod(target, 0o600) is False
+
+
+def test_ensure_private_dir_creates_nested_paths(tmp_path):
+    directory = ensure_private_dir(tmp_path / "a" / "b")
+    assert directory.is_dir()
+    if os.name != "nt":
+        assert stat.S_IMODE(directory.stat().st_mode) == 0o700
+
+
+@pytest.mark.skipif(os.name == "nt", reason="symlink creation needs privileges on Windows")
+def test_atomic_write_replaces_a_symlink_instead_of_writing_through_it(tmp_path):
+    outside = tmp_path / "outside.txt"
+    outside.write_text("keep me", encoding="utf-8")
+    link = tmp_path / "link.txt"
+    link.symlink_to(outside)
+
+    atomic_write(link, b"new contents")
+
+    assert not link.is_symlink()
+    assert link.read_bytes() == b"new contents"
+    assert outside.read_text(encoding="utf-8") == "keep me"

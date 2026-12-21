@@ -16,7 +16,10 @@ The mesh is knowledge distribution, not a decision tier. Local enforcement never
 depends on it, and no mesh artifact can widen a base-policy allow.
 
 v1 is tenant-only, covers the Linux sensor path and the MCP agent runtime, and uses
-the current Qwen2.5-0.5B SLM with no training.
+the current Qwen2.5-0.5B SLM with no training. The mesh control plane, HTTP client,
+bundle cache/outbox, descriptor compiler and policy overlay are portable Python and
+are tested on Linux, macOS and Windows; only the sensor and EDR tiers remain
+Linux-bound (see §15).
 
 ## 2. Goals and non-goals
 
@@ -36,10 +39,9 @@ Non-goals for v1:
 - Model training or weight changes.
 - Cross-tenant or global sharing (`global_anonymized` is reserved vocabulary and is
   rejected server-side).
-- macOS/Windows mesh coverage.
-- Automatic promotion and differential privacy. Behavior-hash clustering is a
-  setting (`exact` by default; `fuzzy`/`adaptive` opt-in, with operator approval
-  required for promotion from a widened cluster).
+- macOS/Windows sensor and EDR coverage (the portable mesh runtime is covered; see §15).
+- Automatic promotion, differential privacy, and behavior-hash clustering (opt-in
+  token-level fuzzy matching is implemented but off by default).
 - Replacing EDR connectors, MDM posture, or the Integrity BCC path.
 
 ## 3. Position in the cascade (binding invariants)
@@ -311,7 +313,46 @@ labels.
 2. Class-only descriptors reduce but do not eliminate fingerprinting.
 3. Zero-shot SLM descriptor quality is unmeasured until Phase 1 fixtures run.
 4. The mesh signer is a high-value key; its operational custody is not yet specified.
-5. Exact-match rules may be too narrow to catch variants. Behavior clustering
-   (`exact`/`fuzzy`/`adaptive`) mitigates this, but a widened cluster is only
-   promotable with operator approval, and an adaptive threshold is bounded by an
-   operator-set floor precisely because a pool can be shaped.
+5. Exact-match rules may be too narrow to catch variants; opt-in weighted-token fuzzy
+   matching mitigates this, but behavior-hash clustering remains post-v1.
+
+## 15. Platform coverage
+
+The mesh splits into a portable runtime and platform-bound observation. Everything
+below the sensor boundary is plain Python with no POSIX-only call, and CI runs the
+fast mesh/immunity unit tests on all three GitHub runners (`.github/workflows/ci.yml`,
+`mesh-cross-platform`).
+
+| Layer | Modules | Linux | macOS | Windows |
+|---|---|---|---|---|
+| Control plane | `shield/backend/mesh.py`, `mesh_store.py` (SQLite) | yes | yes | yes |
+| Client + outbox | `shield/immunity/client.py` | yes | yes | yes |
+| Bundle cache | `shield/immunity/bundle.py` (`BundleCache`) | yes | yes | yes |
+| Descriptor compiler | `shield/immunity/descriptor.py` | yes | yes | yes |
+| Policy overlay | `shield/immunity/policy.py`, `opa.py` (OPA is external) | yes | yes | yes |
+| MCP / agent runtime hooks | `shield/mcp_proxy.py`, `shield/agent_core/` | yes | yes | yes |
+| Sensors (eBPF, BTF, `/proc`, netlink) | `shield/sensors/` | yes | no | no |
+| EDR response (process kill, signals) | `shield/edr/` | yes | no | no |
+
+The filesystem contract is the only platform difference in the portable half, and
+`shield/immunity/fsutil.py` is the single place it is handled:
+
+- **Atomicity.** Writes go to a `mkstemp` file in the target's own directory, are
+  `fsync`ed, then `os.replace`d. That is atomic on POSIX and on Windows within one
+  volume (`MoveFileEx` with `MOVEFILE_REPLACE_EXISTING`). Windows can raise a sharing
+  violation while a reader holds the target open, so the replace is retried briefly;
+  POSIX keeps the single attempt.
+- **Permissions.** POSIX files are 0600 in a 0700 directory. Windows has no mode
+  bits, so `os.chmod` is skipped and the inherited ACL applies; a filesystem that
+  rejects chmod (some SMB/FAT mounts) is treated the same way. Hardening is
+  best-effort and never fails a bundle install or outbox append. Linux behavior is
+  unchanged.
+- **Paths.** `pathlib.Path` everywhere; tenant ids are rejected if they contain
+  either separator, so the cache layout cannot escape its root on any platform.
+  `os.replace` swaps the directory entry, so a symlinked cache file is replaced, not
+  written through.
+
+What still needs Linux: real sensor capture (eBPF/BTF/`/proc`/netlink), kernel-level
+containment and EDR response, and root-requiring integration tests. On macOS and
+Windows the mesh can be served, fetched, cached, verified and matched, but the
+events it matches come from the MCP/agent runtime rather than those sensors.
