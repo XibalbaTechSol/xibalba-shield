@@ -16,6 +16,7 @@ from shield.immunity.ontology import (
     action_class_for_rule,
     bundle_semantics,
     control_zone_for_severity,
+    did_class_for,
     epistemic_class_for_sources,
     fleet_membership_triples,
     memory_record_triples,
@@ -28,6 +29,7 @@ from tests.mesh_test_support import antibody, bundle
 
 _XB_TERM = re.compile(re.escape(XB) + r"([A-Za-z]+)")
 _DID = "did:integrity:" + "a" * 64
+_SUBJECT_DID = "did:integrity:agent:g6r7tjfcwabqa4wgt6w5gdgxtu"
 
 
 def test_tenant_iri_matches_the_fleet_snapshot_shape():
@@ -73,6 +75,7 @@ def test_fleet_membership_uses_did_identity():
         tenant_id="tenant-a",
         host_name="Workstation 1",
         deployment_scope="DedicatedLocal",
+        liveness_state="enforcing",
     )
     ttl = to_turtle(triples)
     assert f'<{_DID}> <{XB}did> "{_DID}"' in ttl
@@ -80,10 +83,24 @@ def test_fleet_membership_uses_did_identity():
     assert f"<{XB}withinTenant> <{XBI}tenant/tenant-a>" in ttl
     assert f"<{XB}memberOf> <{XBI}tenant/tenant-a>" in ttl
     assert f'<{XB}observedOn> "shield"' in ttl
+    assert f'<{XB}assertedBy> "oracle-directory"' in ttl
+    assert f"<{XB}livenessState> <{XB}LivenessEnforcing>" in ttl
     assert f"<{XB}deploymentScope> <{XB}DedicatedLocal>" in ttl
     assert f"<{XB}runsOn> <{XBI}host/workstation-1>" in ttl
     with pytest.raises(ValueError):
         fleet_membership_triples(agent_did="agent-1", tenant_id="tenant-a")
+
+
+def test_did_class_distinguishes_subject_from_legacy_key():
+    assert did_class_for(_DID) == xb("LegacyKeyId")
+    assert did_class_for(_SUBJECT_DID) == xb("SubjectId")
+    ttl = to_turtle(fleet_membership_triples(agent_did=_SUBJECT_DID, tenant_id="tenant-a"))
+    assert f"<{XB}didClass> <{XB}SubjectId>" in ttl
+
+
+def test_fleet_membership_rejects_unknown_assertion_source():
+    with pytest.raises(ValueError, match="asserted_by"):
+        fleet_membership_triples(agent_did=_DID, tenant_id="tenant-a", asserted_by="vibes")
 
 
 def test_memory_record_projection_uses_the_axes_without_asserting_a_did():

@@ -39,7 +39,12 @@ def _identities():
             "did": PC_DID, "on_chain": True, "seen": False,
             "handle": "shield.local.pc", "name": None, "local_label": None,
             "wallet_address": "0x" + "1" * 40, "display_name": "shield.local.pc",
-        }
+        },
+        CLOUD_DID: {
+            "did": CLOUD_DID, "on_chain": True, "seen": False,
+            "handle": "shield.cloud", "name": None, "local_label": None,
+            "wallet_address": None, "display_name": "shield.cloud",
+        },
     }
 
 
@@ -49,26 +54,26 @@ def _snapshot_ttl() -> str:
 @prefix xbi: <https://ontology.xibalba.solutions/instances#> .
 @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
 
-<{CLOUD_DID}> a xb:Agent ; xb:did "{CLOUD_DID}" ; xb:displayName "shield.cloud" ;
+<{CLOUD_DID}> a xb:Agent ; xb:did "{CLOUD_DID}" ; xb:didClass xb:LegacyKeyId ; xb:displayName "shield.cloud" ;
     xb:deploymentScope xb:SharedCloud .
 <https://ontology.xibalba.solutions/instances#membership/shield/0-{CLOUD_DID[-8:]}> a xb:FleetMembership ;
     xb:memberAgent <{CLOUD_DID}> ; xb:memberOf <https://ontology.xibalba.solutions/instances#tenant/tenant-a> ;
-    xb:registrationState xb:Registered ; xb:observedOn "shield" .
+    xb:registrationState xb:Registered ; xb:observedOn "shield" ; xb:assertedBy "oracle-directory" .
 <https://ontology.xibalba.solutions/instances#membership/shield/1-{CLOUD_DID[-8:]}> a xb:FleetMembership ;
     xb:memberAgent <{CLOUD_DID}> ; xb:memberOf <https://ontology.xibalba.solutions/instances#tenant/tenant-rachel> ;
-    xb:registrationState xb:Registered ; xb:observedOn "shield" .
+    xb:registrationState xb:Registered ; xb:observedOn "shield" ; xb:assertedBy "oracle-directory" .
 
 <{PC_DID}> a xb:Agent ; xb:did "{PC_DID}" ; xb:displayName "shield.local.pc" ;
     xb:runsOn <https://ontology.xibalba.solutions/instances#host/xibalba-workstation> ; xb:deploymentScope xb:DedicatedLocal .
 <https://ontology.xibalba.solutions/instances#host/xibalba-workstation> a xb:Host ; xb:hostName "xibalba-workstation" .
 <https://ontology.xibalba.solutions/instances#membership/shield/2-{PC_DID[-8:]}> a xb:FleetMembership ;
     xb:memberAgent <{PC_DID}> ; xb:memberOf <https://ontology.xibalba.solutions/instances#tenant/tenant-a> ;
-    xb:registrationState xb:Registered ; xb:observedOn "shield" .
+    xb:registrationState xb:Registered ; xb:observedOn "shield" ; xb:assertedBy "oracle-directory" .
 
 <{RACHEL_OP_DID}> a xb:Agent ; xb:did "{RACHEL_OP_DID}" ; xb:displayName "nurse.rachel" .
 <https://ontology.xibalba.solutions/instances#membership/shield/3-{RACHEL_OP_DID[-8:]}> a xb:FleetMembership ;
     xb:memberAgent <{RACHEL_OP_DID}> ; xb:memberOf <https://ontology.xibalba.solutions/instances#tenant/tenant-rachel> ;
-    xb:registrationState xb:Registered ; xb:observedOn "shield" .
+    xb:registrationState xb:Registered ; xb:observedOn "shield" ; xb:assertedBy "oracle-directory" .
 """
 
 
@@ -81,6 +86,10 @@ def test_enrolled_agent_appears_only_for_its_tenant(tmp_path):
         assert agent["handle"] == "shield.local.pc"
         assert agent["oracle_registered"] is True
         assert agent["deployment_scope"] == "DedicatedLocal"
+        assert agent["did_class"] == "LegacyKeyId"
+        assert agent["asserted_by"] == "shield-store"
+        assert agent["harness"] == "DaemonHarness"
+        assert agent["agent_role"] == "EndpointEnforcerRole"
         assert agent["devices"][0]["device_id"] == "pc-1"
         assert agent["sources"] == ["enrolled_device"]
 
@@ -129,6 +138,12 @@ def test_snapshot_scopes_shared_cloud_and_dedicated_local(tmp_path):
         assert set(by_did) == {PC_DID, CLOUD_DID}  # Rachel's operator agent is not tenant-a's
         assert by_did[CLOUD_DID]["deployment_scope"] == "SharedCloud"
         assert by_did[CLOUD_DID]["sources"] == ["ontology_snapshot"]
+        assert by_did[CLOUD_DID]["asserted_by"] == "oracle-directory"
+        assert by_did[CLOUD_DID]["observed_on"] == ["shield"]
+        assert by_did[CLOUD_DID]["did_class"] == "LegacyKeyId"
+        assert by_did[CLOUD_DID]["agent_role"] == "CloudReasonerRole"
+        assert by_did[CLOUD_DID]["harness"] is None
+        assert by_did[PC_DID]["agent_role"] == "EndpointEnforcerRole"
         assert by_did[PC_DID]["deployment_scope"] == "DedicatedLocal"
         assert by_did[PC_DID]["hosts"][0]["host_name"] == "xibalba-workstation"
         assert set(by_did[PC_DID]["sources"]) == {"enrolled_device", "ontology_snapshot"}

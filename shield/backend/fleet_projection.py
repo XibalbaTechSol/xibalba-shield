@@ -96,6 +96,10 @@ def load_snapshot_memberships(path: str | None) -> tuple[list[dict[str, Any]], d
         state_ref = graph.value(membership, term("registrationState"))
         host_ref = graph.value(agent_ref, term("runsOn"))
         scope_ref = graph.value(agent_ref, term("deploymentScope"))
+        did_class_ref = graph.value(agent_ref, term("didClass"))
+        asserted_by = graph.value(membership, term("assertedBy"))
+        observed_on = graph.value(membership, term("observedOn"))
+        liveness_ref = graph.value(membership, term("livenessState"))
         memberships.append(
             {
                 "agent_id": did_text,
@@ -107,6 +111,10 @@ def load_snapshot_memberships(path: str | None) -> tuple[list[dict[str, Any]], d
                 "host": (str(host_ref) if host_ref else None),
                 "host_name": (str(graph.value(host_ref, term("hostName")) or "") or None) if host_ref else None,
                 "deployment_scope": _tail(scope_ref) if scope_ref else None,
+                "did_class": _tail(did_class_ref) if did_class_ref else None,
+                "asserted_by": str(asserted_by) if asserted_by else None,
+                "observed_on": str(observed_on) if observed_on else None,
+                "liveness_state": _tail(liveness_ref) if liveness_ref else None,
             }
         )
     status.update({"available": True, "membership_count": len(memberships), "skipped_no_did": skipped})
@@ -115,6 +123,45 @@ def load_snapshot_memberships(path: str | None) -> tuple[list[dict[str, Any]], d
 
 def _tenant_matches(tenant_ref: str, tenant_id: str) -> bool:
     return tenant_ref == tenant_id or _tail(tenant_ref) == tenant_id
+
+
+# v0.5 display classifications. They are derived from producer labels only, grant
+# no authority (the ontology says so explicitly), and stay None when unmatched.
+_HARNESS_BY_LABEL: tuple[tuple[str, str], ...] = (
+    ("antigravity", "AntigravityHarness"),
+    ("claude", "ClaudeCodeHarness"),
+    ("codex", "CodexHarness"),
+    ("hermes", "HermesHarness"),
+    ("shield", "DaemonHarness"),
+)
+
+
+def _harness_for_label(label: Any) -> str | None:
+    text = str(label or "").lower()
+    if not text:
+        return None
+    for fragment, harness in _HARNESS_BY_LABEL:
+        if fragment in text:
+            return harness
+    return "CustomHarness"
+
+
+def _agent_role_for(*, handle: Any, device_role: Any = "") -> str | None:
+    handle_text = str(handle or "").lower()
+    role_text = str(device_role or "").lower()
+    if handle_text.startswith("shield.local") or "endpoint" in role_text:
+        return "EndpointEnforcerRole"
+    if handle_text.startswith("shield.cloud") or "cloud" in role_text:
+        return "CloudReasonerRole"
+    if "hermes" in handle_text:
+        return "DomainAgentRole"
+    if "quant" in handle_text:
+        return "QuantAgentRole"
+    if "orchestrat" in handle_text or "controller" in handle_text:
+        return "OrchestratorRole"
+    if any(word in handle_text for word in ("engineer", "developer", "coding")):
+        return "EngineeringHarnessRole"
+    return None
 
 
 def _enrolled_agents(store: ShieldStore, tenant_id: str) -> dict[str, dict[str, Any]]:
@@ -196,6 +243,18 @@ def build_fleet_projection(
             entry["snapshot_deployment_scope"] = m["deployment_scope"]
         if m.get("last_seen_at") and not entry.get("snapshot_last_seen_at"):
             entry["snapshot_last_seen_at"] = m["last_seen_at"]
+        # v0.5 fleet/control axis: carry the DID trust model and the assertion
+        # evidence through the projection instead of dropping them in the parser.
+        if m.get("did_class") and not entry.get("did_class"):
+            entry["did_class"] = m["did_class"]
+        if m.get("asserted_by") and not entry.get("asserted_by"):
+            entry["asserted_by"] = m["asserted_by"]
+        if m.get("liveness_state") and not entry.get("liveness_state"):
+            entry["liveness_state"] = m["liveness_state"]
+        if m.get("observed_on"):
+            observed = entry.setdefault("observed_on", [])
+            if m["observed_on"] not in observed:
+                observed.append(m["observed_on"])
 
     projected: list[dict[str, Any]] = []
     for agent_id in sorted(agents):
@@ -238,6 +297,18 @@ def build_fleet_projection(
                 "memory_scope": entry.get("memory_scope"),
                 "enrolled_at": entry.get("enrolled_at"),
                 "last_seen_at": entry.get("snapshot_last_seen_at"),
+                "did_class": entry.get("did_class")
+                or ("SubjectId" if agent_id.startswith("did:integrity:agent:") else "LegacyKeyId"),
+                "asserted_by": entry.get("asserted_by") or ("shield-store" if devices else None),
+                "observed_on": entry.get("observed_on") or [],
+                "liveness_state": entry.get("liveness_state"),
+                "harness": _harness_for_label(
+                    next((d.get("agent_label") for d in devices if d.get("agent_label")), None)
+                ),
+                "agent_role": _agent_role_for(
+                    handle=identity.get("handle"),
+                    device_role=next((d.get("device_role") for d in devices if d.get("device_role")), ""),
+                ),
                 "available_agents": available,
                 "source": entry["sources"][0] if entry["sources"] else "enrolled_device",
                 "sources": entry["sources"],

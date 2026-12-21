@@ -127,7 +127,7 @@ defence and runs on every shareable object.
 ### 5.1 Unified ontology alignment
 
 `shield/immunity/ontology.py` projects mesh records onto the shared Xibalba
-ontology (`xb:` v0.4, owned by `xibalba-ontology`). Shield **mints no new `xb:`
+ontology (`xb:` v0.5, owned by `xibalba-ontology`). Shield **mints no new `xb:`
 terms**; mesh-specific vocabulary (behavior classes, capability classes, bundle
 rules) stays Shield-internal until the ontology owner extends the shared model.
 
@@ -137,6 +137,10 @@ rules) stays Shield-internal until the ontology owner extends the shared model.
 | Tenant | `xb:Tenant` at `xbi:tenant/<tenant_id>` | Same IRI shape as `build_fleet_snapshot.py`. |
 | Host | `xb:Host` via `xb:runsOn` | |
 | Agent↔tenant association | `xb:FleetMembership` (`memberAgent`, `memberOf`, `registrationState`, `observedOn`) | Fleet projection remains the authority. |
+| DID trust model | `xb:didClass` `SubjectId` / `LegacyKeyId` | A legacy key pointer is never silently promoted to a subject. |
+| Membership evidence | `xb:assertedBy` (evidence source) + `xb:observedOn` (UI surface) | The two are deliberately distinct. |
+| Account administration | `xb:Account` + `xb:accountOf` → `xb:Tenant` | Exposed as `account_scope` on `/api/shield/auth/me`; administration is not identity or fleet service. |
+| Harness / role | `xb:harness` + `xb:agentRole` | Display classification derived from producer labels; grants nothing. |
 | Antibody record | `xb:EpisodicMemory` | `xb:ownedBy` tenant; `prov:wasAttributedTo` reporter. |
 | Label warrant | `xb:epistemicClass` `EpistemicObservation` / `EpistemicInference` | SLM-only evidence is an inference. |
 | Shareability | `xb:visibilityScope` `VisibilityPrivate` / `VisibilityTenant` / `VisibilityShared` | Maps `local_only` / `tenant_shared` / reserved global. |
