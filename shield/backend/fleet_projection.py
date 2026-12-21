@@ -88,20 +88,33 @@ def load_snapshot_memberships(path: str | None) -> tuple[list[dict[str, Any]], d
         tenant_ref = graph.value(membership, term("memberOf"))
         if agent_ref is None or tenant_ref is None:
             continue
-        did = graph.value(agent_ref, term("did"))
+        # v0.6: the DID belongs to the active credential; currentDid mirrors it.
+        # v0.5 snapshots put xb:did directly on the agent, so both are read.
+        did = graph.value(agent_ref, term("currentDid")) or graph.value(agent_ref, term("did"))
         did_text = str(did) if did else (str(agent_ref) if str(agent_ref).startswith("did:") else None)
         if not did_text:
             skipped += 1
             continue
         state_ref = graph.value(membership, term("registrationState"))
-        host_refs = list(graph.objects(agent_ref, term("runsOn")))
+        # v0.6: runsOn/deploymentScope live on AgentInstance, not on the durable agent.
+        scope_ref = graph.value(agent_ref, term("deploymentScope"))
+        host_refs = []
+        for instance in graph.subjects(term("instanceOf"), agent_ref):
+            host_refs.extend(graph.objects(instance, term("runsOn")))
+            instance_scope = graph.value(instance, term("deploymentScope"))
+            if instance_scope and not scope_ref:
+                scope_ref = instance_scope
+        host_refs.extend(graph.objects(agent_ref, term("runsOn")))  # v0.5 compatibility
+        host_refs = list(dict.fromkeys(host_refs))
         host_ref = host_refs[0] if host_refs else None
         host_bindings = [
             {"host": str(ref), "host_name": (str(graph.value(ref, term("hostName")) or "") or None)}
             for ref in host_refs
         ]
-        scope_ref = graph.value(agent_ref, term("deploymentScope"))
-        did_class_ref = graph.value(agent_ref, term("didClass"))
+        identity_ref = graph.value(agent_ref, term("activeIdentity"))
+        did_class_ref = (
+            graph.value(identity_ref, term("didClass")) if identity_ref is not None else None
+        ) or graph.value(agent_ref, term("didClass"))
         asserted_by = graph.value(membership, term("assertedBy"))
         observed_on = graph.value(membership, term("observedOn"))
         liveness_ref = graph.value(membership, term("livenessState"))

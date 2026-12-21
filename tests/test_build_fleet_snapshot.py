@@ -1,4 +1,4 @@
-"""v0.5 fleet snapshot generation: DID class and assertion evidence are explicit."""
+"""v0.6 fleet snapshot generation: subject, credential, instance and evidence."""
 
 from __future__ import annotations
 
@@ -34,24 +34,51 @@ def _graph():
     return graph
 
 
-def test_snapshot_marks_did_class_and_assertion_source():
+def test_snapshot_separates_subject_credential_and_instance():
     graph = _graph()
-    assert (URIRef(LEGACY_DID), XB.didClass, XB.LegacyKeyId) in graph
-    assert (URIRef(SUBJECT_DID), XB.didClass, XB.SubjectId) in graph
+    for did in (LEGACY_DID, SUBJECT_DID):
+        agent = URIRef(did)
+        identity = graph.value(agent, XB.activeIdentity)
+        assert identity is not None
+        assert str(graph.value(agent, XB.currentDid)) == did
+        assert str(graph.value(identity, XB.identityDid)) == did
+        assert graph.value(identity, XB.hasSubject) is not None
+        assert graph.value(agent, XB.hasSubject) == graph.value(identity, XB.hasSubject)
 
+    assert (graph.value(URIRef(LEGACY_DID), XB.activeIdentity), XB.didClass, XB.LegacyKeyId) in graph
+    assert (graph.value(URIRef(SUBJECT_DID), XB.activeIdentity), XB.didClass, XB.SubjectId) in graph
+
+
+def test_snapshot_instance_carries_host_and_scope():
+    graph = _graph()
+    agent = URIRef(LEGACY_DID)
+    instances = list(graph.subjects(XB.instanceOf, agent))
+    assert len(instances) == 1
+    instance = instances[0]
+    assert (instance, RDF.type, XB.AgentInstance) in graph
+    assert (instance, XB.runsOn, XBI["host/ws-1"]) in graph
+    assert (instance, XB.deploymentScope, XB.DedicatedLocal) in graph
+
+    # The cloud agent has no known running instance: scope stays on the agent.
+    assert list(graph.subjects(XB.instanceOf, URIRef(SUBJECT_DID))) == []
+    assert (URIRef(SUBJECT_DID), XB.deploymentScope, XB.SharedCloud) in graph
+
+
+def test_snapshot_has_no_deprecated_direct_identity_edges():
+    graph = _graph()
+    assert list(graph.triples((None, XB.withinTenant, None))) == []
+    assert list(graph.triples((None, XB.did, None))) == []
+
+
+def test_snapshot_memberships_keep_evidence_source():
+    graph = _graph()
     memberships = list(graph.subjects(RDF.type, XB.FleetMembership))
     assert len(memberships) == 2
     for membership in memberships:
+        assert (membership, XB.memberOf, XBI["tenant/tenant-a"]) in graph
         assert (membership, XB.assertedBy, Literal("oracle-directory")) in graph
         assert (membership, XB.observedOn, Literal("shield")) in graph
         assert (membership, XB.registrationState, XB.Registered) in graph
-
-
-def test_snapshot_keeps_tenant_and_host_placement():
-    graph = _graph()
-    assert (URIRef(LEGACY_DID), XB.withinTenant, XBI["tenant/tenant-a"]) in graph
-    assert (URIRef(LEGACY_DID), XB.runsOn, XBI["host/ws-1"]) in graph
-    assert (URIRef(SUBJECT_DID), XB.withinTenant, XBI["tenant/tenant-a"]) in graph
 
 
 def test_snapshot_deduplicates_memberships_by_agent_and_tenant():

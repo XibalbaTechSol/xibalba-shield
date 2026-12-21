@@ -59,7 +59,7 @@ shield/
 ├── immunity/            # Shield Mesh endpoint side: class-only behavior compiler (Tier-2
 │                        # DescriptorSlmBackend), consent/pseudonymization, signed antibody
 │                        # and bundle crypto, bundle cache/matcher/rollback, best-effort
-│                        # client + outbox, unified-ontology (`xb:` v0.5) projection
+│                        # client + outbox, unified-ontology (`xb:` v0.6) projection
 ├── integrity_exporter/  # Wraps integrity-sdk: real BCC signing + telemetry — spec §4.5
 │                        # spool.py: durable SQLite retry queue for failed BCC submissions
 │                        # (2026-09-05); preflight.py: real DID/bcc_middleware/Oracle
