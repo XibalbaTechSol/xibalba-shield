@@ -19,6 +19,7 @@ concurrency:
 env:
   INTEGRITY_CORE_REF: 7c3dcb8290983f327520ee4f7d4690c5fb40cd20
   XIBALBA_AUTH0_REF: cb5fd23ef6ce6c11841a424ada276adb5e3b16e1
+  XIBALBA_ONTOLOGY_REF: 06f5f565076f81287dd537f59698a436f269989a
 
 jobs:
   # Path filter for the PostgreSQL contract job: that job only has to run when the
@@ -87,6 +88,16 @@ jobs:
           ref: ${{ env.XIBALBA_AUTH0_REF }}
           path: xibalba-auth0
           persist-credentials: false
+      # xibalba-ontology resolves via the same tool.uv.sources git pin, which pip
+      # ignores. Checkout the pinned rev and install it (with the SHACL extra)
+      # before Shield.
+      - name: Checkout xibalba-ontology (shared ontology dependency)
+        uses: actions/checkout@v4
+        with:
+          repository: XibalbaTechSol/xibalba-ontology
+          ref: ${{ env.XIBALBA_ONTOLOGY_REF }}
+          path: xibalba-ontology
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -100,6 +111,7 @@ jobs:
         run: |
           python -m pip install -e ./integrity-core/integrity-sdk
           python -m pip install -e ./xibalba-auth0
+          python -m pip install -e "./xibalba-ontology[shacl]"
           python -m pip install -e ".[dev]"
       - name: Run root-free tests
         # Explicit path: the integrity-core checkout above must not be collected.
@@ -164,6 +176,16 @@ jobs:
           ref: ${{ env.XIBALBA_AUTH0_REF }}
           path: xibalba-auth0
           persist-credentials: false
+      # xibalba-ontology resolves via the same tool.uv.sources git pin, which pip
+      # ignores. Checkout the pinned rev and install it (with the SHACL extra)
+      # before Shield.
+      - name: Checkout xibalba-ontology (shared ontology dependency)
+        uses: actions/checkout@v4
+        with:
+          repository: XibalbaTechSol/xibalba-ontology
+          ref: ${{ env.XIBALBA_ONTOLOGY_REF }}
+          path: xibalba-ontology
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -172,6 +194,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e ./integrity-core/integrity-sdk
           python -m pip install -e ./xibalba-auth0
+          python -m pip install -e "./xibalba-ontology[shacl]"
           python -m pip install -e ".[dev]"
       - name: Run fast mesh/immunity unit tests
         run: >
@@ -221,6 +244,16 @@ jobs:
           ref: ${{ env.XIBALBA_AUTH0_REF }}
           path: xibalba-auth0
           persist-credentials: false
+      # xibalba-ontology resolves via the same tool.uv.sources git pin, which pip
+      # ignores. Checkout the pinned rev and install it (with the SHACL extra)
+      # before Shield.
+      - name: Checkout xibalba-ontology (shared ontology dependency)
+        uses: actions/checkout@v4
+        with:
+          repository: XibalbaTechSol/xibalba-ontology
+          ref: ${{ env.XIBALBA_ONTOLOGY_REF }}
+          path: xibalba-ontology
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -229,6 +262,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e ./integrity-core/integrity-sdk
           python -m pip install -e ./xibalba-auth0
+          python -m pip install -e "./xibalba-ontology[shacl]"
           python -m pip install -e ".[dev]"
       - name: Run MeshStore contract tests against PostgreSQL
         run: pytest -q tests/test_mesh_store_contract.py
