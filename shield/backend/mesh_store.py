@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 from datetime import datetime, timezone
 from typing import Any, Callable, Mapping
 
@@ -289,49 +290,65 @@ class PostgresMeshConnection:
     MeshStore relies on three SQLite behaviours: ``with conn:`` committing a block,
     ``cursor.rowcount`` for ``INSERT ... ON CONFLICT``, and rows addressable by column
     name. This adapter supplies all three (dict rows come from psycopg's ``dict_row``).
+
+    A psycopg connection may be shared between threads only if operations are
+    serialized: the wire protocol is one request/response stream, and a multi-statement
+    ``with conn:`` transaction must not interleave with another thread's statements.
+    The reentrant lock therefore mirrors ``store._ThreadSafeConnection`` exactly --
+    held for one statement, or for a whole ``with`` block -- so transaction and
+    ``rowcount`` semantics stay identical to the SQLite path.
     """
 
     def __init__(self, conn: Any, dialect: PostgresMeshDialect) -> None:
         self._conn = conn
         self._dialect = dialect
         self._depth = 0
+        self._lock = threading.RLock()
 
     def execute(self, sql: str, params: tuple | list = ()) -> _BufferedPgCursor:
-        cursor = self._conn.cursor()
-        try:
-            cursor.execute(self._dialect.render(sql), params)
-            buffered = _BufferedPgCursor(cursor)
-        except Exception:
+        with self._lock:
+            cursor = self._conn.cursor()
+            try:
+                cursor.execute(self._dialect.render(sql), params)
+                buffered = _BufferedPgCursor(cursor)
+            except Exception:
+                if self._depth == 0:
+                    self._conn.rollback()
+                raise
+            finally:
+                cursor.close()
             if self._depth == 0:
-                self._conn.rollback()
-            raise
-        finally:
-            cursor.close()
-        if self._depth == 0:
-            self._conn.commit()
-        return buffered
+                self._conn.commit()
+            return buffered
 
     def __enter__(self) -> "PostgresMeshConnection":
+        self._lock.acquire()
         self._depth += 1
         return self
 
     def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> bool:
-        self._depth -= 1
-        if self._depth == 0:
-            if exc_type is None:
-                self._conn.commit()
-            else:
-                self._conn.rollback()
+        try:
+            self._depth -= 1
+            if self._depth == 0:
+                if exc_type is None:
+                    self._conn.commit()
+                else:
+                    self._conn.rollback()
+        finally:
+            self._lock.release()
         return False
 
     def commit(self) -> None:
-        self._conn.commit()
+        with self._lock:
+            self._conn.commit()
 
     def rollback(self) -> None:
-        self._conn.rollback()
+        with self._lock:
+            self._conn.rollback()
 
     def close(self) -> None:
-        self._conn.close()
+        with self._lock:
+            self._conn.close()
 
 
 def _is_postgres_connection(conn: Any) -> bool:

@@ -12,6 +12,7 @@ import os
 import sqlite3
 import uuid
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -20,6 +21,7 @@ from shield.backend.mesh_store import (
     create_mesh_store,
     mesh_postgres_dsn,
 )
+from shield.backend.store import _ThreadSafeConnection
 from shield.immunity.bundle import behavior_hash
 from tests.mesh_test_support import antibody, bundle, descriptor, now_iso, rule
 
@@ -27,9 +29,12 @@ POSTGRES_TEST_DSN_ENV = "SHIELD_TEST_POSTGRES_DSN"
 ALLOWED_SQLITE_DSN = ":memory:"
 
 
-def _sqlite_store() -> tuple[MeshStore, sqlite3.Connection]:
-    conn = sqlite3.connect(ALLOWED_SQLITE_DSN)
-    conn.row_factory = sqlite3.Row
+def _sqlite_store() -> tuple[MeshStore, _ThreadSafeConnection]:
+    raw = sqlite3.connect(ALLOWED_SQLITE_DSN, check_same_thread=False)
+    raw.row_factory = sqlite3.Row
+    # Match production: ShieldStore hands MeshStore a _ThreadSafeConnection, not the
+    # raw sqlite3 connection, and that wrapper is what serializes concurrent requests.
+    conn = _ThreadSafeConnection(raw)
     store = MeshStore(conn)
     store.init_schema()
     return store, conn
@@ -388,6 +393,71 @@ def test_init_schema_migrates_legacy_columns(mesh_store: MeshStore) -> None:
     assert mesh_store.record_retraction(
         tenant_id="tenant-1", rule_id=promoted.rule_id, approved_by="op"
     ) is True
+
+
+def test_concurrent_mixed_reads_and_writes(mesh_store: MeshStore) -> None:
+    """One MeshStore shared by many threads: serialize like the SQLite wrapper.
+
+    Every worker writes unique rows (so final counts are deterministic) while also
+    reading the same tables other workers are writing. Any interleaving that broke a
+    transaction or a rowcount would surface as a worker exception or a wrong count.
+    """
+    threads, iterations = 6, 8
+    total = threads * iterations
+    tenant = "tenant-concurrent"
+    window = "2026-12-20T10:00:00Z"
+    epsilon = 0.25  # exactly representable, so the summed spend compares exactly
+
+    def worker(index: int) -> None:
+        for step in range(iterations):
+            reporter = f"reporter-{index}-{step}"
+            nonce = f"nonce-{index}-{step}"
+            assert mesh_store.record_antibody(
+                tenant_id=tenant,
+                antibody=antibody(reporter_id=reporter, nonce=nonce, tenant_ref=tenant),
+            ) is True
+            assert mesh_store.consume_nonce(
+                tenant_id=tenant, reporter_id=reporter, nonce=nonce, expires_at=now_iso()
+            ) is True
+            assert mesh_store.try_spend_privacy_budget(
+                tenant_id=tenant, window_start=window, epsilon=epsilon, budget=float(total)
+            ) is True
+            mesh_store.record_promotion_metrics(
+                tenant_id=tenant,
+                behavior_hash=f"bh-{index}-{step}",
+                samples=1,
+                true_positive=1,
+                false_positive=0,
+                precision=1.0,
+            )
+            # Mixed reads while other threads write.
+            mesh_store.status(tenant_id=tenant)
+            mesh_store.corroboration_rows(
+                tenant_id=tenant,
+                behavior_hash=behavior_hash(descriptor()),
+                since_iso="1970-01-01T00:00:00Z",
+            )
+            mesh_store.promotion_metrics(tenant_id=tenant)
+            mesh_store.list_audit(tenant_id=tenant, limit=total + 10)
+            mesh_store.privacy_budget_spent(tenant_id=tenant, window_start=window)
+
+    with ThreadPoolExecutor(max_workers=threads) as pool:
+        futures = [pool.submit(worker, index) for index in range(threads)]
+        for future in futures:
+            future.result()  # re-raises any worker exception
+
+    status = mesh_store.status(tenant_id=tenant)
+    assert status["antibodies"] == total
+    assert status["reporters"] == total
+    assert len(mesh_store.list_audit(tenant_id=tenant, limit=total + 10)) == total
+    assert mesh_store.privacy_budget_spent(
+        tenant_id=tenant, window_start=window
+    ) == pytest.approx(total * epsilon)
+    assert len(mesh_store.promotion_metrics(tenant_id=tenant)) == total
+    # Every nonce was consumed exactly once.
+    assert mesh_store.consume_nonce(
+        tenant_id=tenant, reporter_id="reporter-0-0", nonce="nonce-0-0", expires_at=now_iso()
+    ) is False
 
 
 def test_factory_and_dsn_selection() -> None:
