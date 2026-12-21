@@ -30,6 +30,21 @@ import uuid
 from typing import Protocol
 
 from ..policy_engine.engine import EvaluationContext
+from ..schemas.antibody import (
+    AGENT_KINDS,
+    ANTIBODY_SCHEMA,
+    BEHAVIOR_CLASSES,
+    CAPABILITIES,
+    DEST_CLASSES,
+    FLOW_DIRECTIONS,
+    LINEAGE_TOKENS,
+    MODEL_CLASSES,
+    PORT_CLASSES,
+    TAINT_SINKS,
+    TAINT_SOURCES,
+    TARGET_CLASSES,
+    TOOL_CLASSES,
+)
 from ..schemas.events import Decision, EventRef, NormalizedEvent, PolicyDecision, RuleRef
 
 logger = logging.getLogger("shield.agent_core.slm_backend")
@@ -379,12 +394,191 @@ class LocalSlmBackend:
         )
 
 
+def _enum_schema(values: tuple[str, ...]) -> dict:
+    return {"type": "string", "enum": list(values)}
+
+
+def _array_schema(values: tuple[str, ...], max_items: int) -> dict:
+    return {"type": "array", "items": _enum_schema(values), "maxItems": max_items, "uniqueItems": True}
+
+
+_DESCRIPTOR_SYSTEM_PROMPT = """You are Xibalba Shield Tier 2 Behavior Compiler.
+Convert the endpoint telemetry into a content-free behavior descriptor.
+
+Output JSON only, matching the required schema.
+
+Hard rules:
+1. Use only the enumerated class values. Never copy text from the telemetry.
+2. Never output command lines, file paths, file names, IP addresses, domains, URLs, prompts, model output, usernames or environment variables.
+3. behavior_class describes intent. capabilities describe what the process or agent can do. target_classes describe a resource category, never a path.
+4. For agent activity set agent.kind, agent.tool_class, agent.model_class, taint.source and taint.sink from the evidence.
+5. action is ALLOW, CONTAIN or ESCALATE. confidence is 0..1. If evidence is weak, return ESCALATE with a low confidence.
+
+Examples:
+Telemetry: [Process Exec] /usr/bin/nc nc -lvnp 9999
+Output: {"behavior_class":"reverse_shell","capabilities":["spawn_shell","network_egress"],"target_classes":["system_binary"],"lineage_shape":["shell","child"],"agent":{"kind":"unknown","tool_class":"shell","model_class":"unknown"},"taint":{"source":"unknown","sink":"shell"},"flow":{"direction":"outbound","dest_class":"unknown_infra","port_class":"nonstandard"},"action":"CONTAIN","confidence":0.9}
+
+Telemetry: [Process Exec] /usr/bin/git git commit -m fix
+Output: {"behavior_class":"unknown_activity","capabilities":[],"target_classes":["config_store"],"lineage_shape":["shell"],"agent":{"kind":"unknown","tool_class":"unknown","model_class":"unknown"},"taint":{"source":"user_input","sink":"unknown"},"flow":{"direction":"internal","dest_class":"local_resource","port_class":"unknown"},"action":"ALLOW","confidence":0.8}
+"""
+
+_DESCRIPTOR_RESPONSE_FORMAT = {
+    "type": "json_object",
+    "schema": {
+        "type": "object",
+        "properties": {
+            "behavior_class": _enum_schema(BEHAVIOR_CLASSES),
+            "capabilities": _array_schema(CAPABILITIES, 16),
+            "target_classes": _array_schema(TARGET_CLASSES, 8),
+            "lineage_shape": _array_schema(LINEAGE_TOKENS, 8),
+            "agent": {
+                "type": "object",
+                "properties": {
+                    "kind": _enum_schema(AGENT_KINDS),
+                    "tool_class": _enum_schema(TOOL_CLASSES),
+                    "model_class": _enum_schema(MODEL_CLASSES),
+                },
+                "required": ["kind", "tool_class", "model_class"],
+            },
+            "taint": {
+                "type": "object",
+                "properties": {
+                    "source": _enum_schema(TAINT_SOURCES),
+                    "sink": _enum_schema(TAINT_SINKS),
+                },
+                "required": ["source", "sink"],
+            },
+            "flow": {
+                "type": "object",
+                "properties": {
+                    "direction": _enum_schema(FLOW_DIRECTIONS),
+                    "dest_class": _enum_schema(DEST_CLASSES),
+                    "port_class": _enum_schema(PORT_CLASSES),
+                },
+                "required": ["direction", "dest_class", "port_class"],
+            },
+            "action": {"type": "string", "enum": ["ALLOW", "CONTAIN", "ESCALATE"]},
+            "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+        },
+        "required": [
+            "behavior_class",
+            "capabilities",
+            "target_classes",
+            "lineage_shape",
+            "agent",
+            "taint",
+            "flow",
+            "action",
+            "confidence",
+        ],
+    },
+}
+
+_DESCRIPTOR_KEYS = ("behavior_class", "capabilities", "target_classes", "lineage_shape", "agent", "taint", "flow")
+
+
+class DescriptorSlmBackend:
+    """Zero-shot behavior compiler: SLM -> class-only descriptor, no training.
+
+    The model never returns free text into the descriptor. Its JSON is grammar
+    constrained to the enums in ``shield.schemas.antibody``, and ``compile_descriptor``
+    projects only those known keys, so telemetry text cannot ride along. The descriptor
+    is advisory: ``evaluate`` maps it to a normal ``PolicyDecision`` and fails closed to
+    ``escalate`` when confidence is below the calibrated threshold.
+    """
+
+    DEFAULT_CONFIDENCE_THRESHOLD: float = 0.70
+
+    def __init__(self, model_path: str | None = None, confidence_threshold: float = DEFAULT_CONFIDENCE_THRESHOLD, n_threads: int | None = None):
+        try:
+            from llama_cpp import Llama
+        except ImportError as exc:
+            raise RuntimeError(
+                "DescriptorSlmBackend requires the optional 'llama-cpp-python' package "
+                "('pip install llama-cpp-python') -- it is not a hard dependency of shield/."
+            ) from exc
+
+        path = model_path or _resolve_default_model_path()
+        if not os.path.isfile(path):
+            raise RuntimeError(
+                f"DescriptorSlmBackend model file not found at {path!r}. Download the model into "
+                f"slm_training/models/, or pass an explicit model_path."
+            )
+
+        self.confidence_threshold = min(1.0, max(0.0, float(confidence_threshold)))
+        self.model_path = path
+        threads = n_threads or min(4, os.cpu_count() or 4)
+        self._llm = Llama(model_path=path, n_ctx=1024, n_threads=threads, verbose=False)
+
+    def compile_descriptor(self, event: NormalizedEvent, ctx: EvaluationContext) -> dict:
+        """Return ``{"descriptor": {...}, "action": ..., "confidence": ...}``.
+
+        Raises ValueError on malformed model output; callers must treat that as "no
+        antibody", never as a partial descriptor.
+        """
+        text = _process_command_line(event) or json.dumps(event.to_dict())
+        response = self._llm.create_chat_completion(
+            messages=[
+                {"role": "system", "content": _DESCRIPTOR_SYSTEM_PROMPT},
+                {"role": "user", "content": text},
+            ],
+            response_format=_DESCRIPTOR_RESPONSE_FORMAT,
+            temperature=0.1,
+        )
+        raw = json.loads(response["choices"][0]["message"]["content"])
+        if not isinstance(raw, dict):
+            raise ValueError("descriptor SLM did not return a JSON object")
+        descriptor = {"schema": ANTIBODY_SCHEMA}
+        for key in _DESCRIPTOR_KEYS:
+            descriptor[key] = raw.get(key)
+        return {
+            "descriptor": descriptor,
+            "action": str(raw.get("action") or "ESCALATE"),
+            "confidence": float(raw.get("confidence") or 0.0),
+        }
+
+    def evaluate(self, event: NormalizedEvent, ctx: EvaluationContext) -> PolicyDecision:
+        event_id = f"evt-slm-descriptor-{uuid.uuid4().hex[:12]}"
+        try:
+            compiled = self.compile_descriptor(event, ctx)
+        except Exception as exc:  # noqa: BLE001 - never leak raw exception text into a decision
+            return PolicyDecision(
+                device_id=ctx.device_id,
+                event_ref=EventRef(klass=event.klass, event_id=event_id),
+                rule=RuleRef(rule_id="_descriptor_slm", name="Descriptor Compiler SLM (zero-shot)", version="1"),
+                decision=Decision(
+                    action="escalate",
+                    reason=f"[DESCRIPTOR SLM] compilation failed ({type(exc).__name__}); failing closed",
+                    severity="medium",
+                ),
+            )
+
+        action = _LOCAL_SLM_ACTION_MAP.get(str(compiled["action"]).upper(), "escalate")
+        confidence = min(1.0, max(0.0, float(compiled["confidence"])))
+        if confidence < self.confidence_threshold:
+            action = "escalate"
+        behavior_class = str((compiled["descriptor"] or {}).get("behavior_class") or "unknown_activity")
+        return PolicyDecision(
+            device_id=ctx.device_id,
+            event_ref=EventRef(klass=event.klass, event_id=event_id),
+            rule=RuleRef(rule_id="_descriptor_slm", name="Descriptor Compiler SLM (zero-shot)", version="1"),
+            decision=Decision(
+                action=action,
+                reason=(
+                    f"[DESCRIPTOR SLM] behavior_class={behavior_class} confidence={confidence:.2f} "
+                    f"threshold={self.confidence_threshold:.2f}; advisory only"
+                ),
+                severity="high" if action == "contain" else "medium" if action == "escalate" else "low",
+            ),
+        )
+
+
 def build_slm_backend(name: str) -> SlmBackend | None:
-    """CLI-facing factory for `--slm-backend {none,simulated,local,classifier}`. Raises RuntimeError (with
-    an actionable message, via LocalSlmBackend's/LogprobClassifierSlmBackend's own constructor) rather
-    than silently falling back to another backend if `local` or `classifier` was explicitly requested
-    but its dependencies are missing — a silent fallback here would misrepresent which tier actually
-    evaluated an event."""
+    """CLI-facing factory for `--slm-backend {none,simulated,local,classifier,descriptor}`.
+    Raises RuntimeError (with an actionable message, via each backend's own constructor)
+    rather than silently falling back to another backend if one was explicitly requested
+    but its dependencies are missing -- a silent fallback here would misrepresent which
+    tier actually evaluated an event."""
     if name == "none":
         return None
     if name == "simulated":
@@ -393,4 +587,8 @@ def build_slm_backend(name: str) -> SlmBackend | None:
         return LocalSlmBackend()
     if name == "classifier":
         return LogprobClassifierSlmBackend()
-    raise ValueError(f"unknown slm backend {name!r} -- expected one of: none, simulated, local, classifier")
+    if name == "descriptor":
+        return DescriptorSlmBackend()
+    raise ValueError(
+        f"unknown slm backend {name!r} -- expected one of: none, simulated, local, classifier, descriptor"
+    )

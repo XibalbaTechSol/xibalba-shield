@@ -43,6 +43,7 @@ BEHAVIOR_CLASSES: tuple[str, ...] = (
     "tool_abuse",
     "prompt_injection",
     "shadow_agent",
+    "unknown_activity",
 )
 CAPABILITIES: tuple[str, ...] = (
     "read_sensitive",

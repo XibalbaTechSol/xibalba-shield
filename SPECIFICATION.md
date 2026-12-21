@@ -163,7 +163,7 @@ class SlmBackend(Protocol):
     def evaluate(self, event: NormalizedEvent, ctx: EvaluationContext) -> PolicyDecision: ...
 ```
 
-Two implementations exist:
+Implementations include:
 
 - **`SimulatedSlmBackend`** — deterministic, keyword-pattern-based, explicitly labeled synthetic
   in every decision's `reason` field. Exists so the Tier-2 escalation path is testable in CI
@@ -174,6 +174,12 @@ Two implementations exist:
   load, Flask app construction). Optional dependency (`llama-cpp-python` + a local model file);
   raises `RuntimeError` with an actionable message if either is missing, rather than silently
   falling back to another tier.
+- **`DescriptorSlmBackend`** (`--slm-backend descriptor`) — zero-shot behavior compiler for the
+  Shield Mesh (`docs/design/immunity-mesh.md`). Its JSON is grammar-constrained to the class
+  enums in `shield/schemas/antibody.py`, and it projects only those keys, so it returns a
+  content-free `BehaviorDescriptor` instead of free text. The descriptor is advisory: below the
+  calibrated confidence threshold (default 0.70) the decision fails closed to `escalate`. Same
+  optional dependencies and failure posture as `LocalSlmBackend`. No training is involved.
 
 `EventRouter` accepts an optional `slm_backend: SlmBackend | None = None`. `None` (the CLI default,
 `--slm-backend none`) preserves pre-2026-08-12 behavior exactly — the Tier-2 code path is never

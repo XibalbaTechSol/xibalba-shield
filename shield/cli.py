@@ -1567,11 +1567,12 @@ def main(argv: list[str] | None = None) -> int:
                        help="enable scoped nftables blocks only when readiness proofs pass")
     p_run.add_argument("--unsafe-local-responders", action="store_true",
                        help="DEVELOPMENT ONLY: bypass readiness proofs when explicitly marked SHIELD_ENV=development")
-    p_run.add_argument("--slm-backend", choices=("none", "simulated", "local", "classifier"), default="none",
+    p_run.add_argument("--slm-backend", choices=("none", "simulated", "local", "classifier", "descriptor"), default="none",
                        help="Tier-2 escalation backend for Tier-1 'escalate' decisions: 'none' "
                             "(default, unchanged behavior), 'simulated' (deterministic, synthetic "
                             "pattern match -- no model required), 'local' (real Qwen2.5-0.5B "
-                            "chat inference), or 'classifier' (zero-shot single-pass logprob classifier)")
+                            "chat inference), 'classifier' (zero-shot single-pass logprob classifier), "
+                            "or 'descriptor' (Shield Mesh behavior compiler -- class-only descriptor, advisory)")
     p_run.add_argument("--tier3-backend", choices=("none", "http", "tokenlab"), default="none",
                        help="Post-containment Tier-3 adjudication backend: 'none', 'http', or 'tokenlab'")
     p_run.add_argument("--tier3-endpoint", default="")
