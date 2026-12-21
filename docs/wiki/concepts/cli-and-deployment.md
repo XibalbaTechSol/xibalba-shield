@@ -23,12 +23,13 @@ source_files:
 ## Entrypoints
 
 `shield` (endpoint agent + gate), `shield-backend` (control plane),
-`shield-cortex-outbox` (memory delivery). The `shield` CLI has 24 subcommands —
+`shield-cortex-outbox` (memory delivery). The `shield` CLI has 25 subcommands —
 `status, inventory, remediation, events, codex-analyze, validate, fetch-policy,
 preflight, resume, verify-log, siem-export, policy-history, policy-rollback,
 sign-policy, sign-pack, run, local-run, pair, install, cockpit, mcp-proxy,
-gate-daemon, usage-report, entitlement-fetch` — despite a stale module docstring
-claiming four. Global `--log-path` (default `~/.xibalba-shield/decisions.jsonl`) must
+gate-daemon, usage-report, entitlement-fetch, mesh` (`mesh` has seven
+subcommands: status/list/rollback/verify/fetch/keyring/contribute) — despite a stale
+module docstring claiming four. Global `--log-path` (default `~/.xibalba-shield/decisions.jsonl`) must
 precede the subcommand.
 
 Key defaults: `shield run` requires `--sensor`, enforces by default, expects OPA at

@@ -127,7 +127,7 @@ framing:
 | Produce cryptographically verifiable evidence of a decision | **Real, but conditional** — only for decisions whose export succeeds (§3, §4) against a live, reachable `bcc_middleware` |
 | Resist a co-located root-level attacker | **Not built** — see §5 |
 | Classify metadata for DLP labels | **Real** — no raw-content inspection; see §6 |
-| Windows/macOS coverage | **Native sensors not built** — Linux-only telemetry; platform boundaries documented |
+| Windows/macOS coverage | **Native sensors not built** — Linux-only telemetry; the Shield Mesh runtime and MCP hooks are portable (Linux/macOS/Windows), platform boundaries documented |
 
 ---
 

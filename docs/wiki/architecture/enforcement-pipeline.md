@@ -35,9 +35,10 @@ tool-call path is separate and bypasses this pipeline entirely — see
 flowchart TD
     Sensor["Sensor<br/>(dev / Linux eBPF / privileged helper;<br/>Windows partial, macOS stub)"] --> Router["EventRouter.handle()"]
     Router --> Tier1["Tier 1: Policy Engine<br/>(delegates to local OPA sidecar)"]
-    Tier1 -->|"action = escalate<br/>AND slm_backend configured"| Tier2["Tier 2: SLM backend<br/>(off by default)"]
+    Tier1 --> Mesh["Mesh overlay (optional)<br/>herd rule: escalate/observe only,<br/>never allow or weaken deny"]
+    Mesh -->|"action = escalate<br/>AND slm_backend configured"| Tier2["Tier 2: SLM backend<br/>(off by default)"]
     Tier2 --> Decision["PolicyDecision"]
-    Tier1 -->|"action != escalate<br/>OR no slm_backend"| Decision
+    Mesh -->|"action != escalate<br/>OR no slm_backend"| Decision
 
     Decision -->|"action = contain"| Broker["Action Broker<br/>process freeze by default;<br/>kill/cgroup/network readiness-gated"]
     Decision -->|"AgentEvent only"| Hooks["Guardrail hooks<br/>(only if an agent runtime supplied them —<br/>empty for shield run)"]
@@ -65,25 +66,28 @@ flowchart TD
    sidecar; no-match behavior comes from the pack manifest per event class. No pack or
    OPA failure fails closed to `deny` (severity is the event's own, not forced high).
    A deterministic local risk gate can then harden allow/log_only to escalate/contain.
-4. **Tier 2 — SLM backend (optional).** Only re-evaluates events Tier 1 already flagged
-   `escalate`, and only if `shield run --slm-backend simulated|local` was passed (`none` is the
-   default — this step is a no-op by default). See
-   [SLM Cascade Tiers](../concepts/slm-cascade-tiers.md).
-5. **Decision normalization.** Any unresolved `escalate` is rewritten to `contain`;
+4. **Mesh overlay (optional).** Accepted Immunity Bundle rules match the event and can raise
+   the decision to `escalate`/`log_only`; they never allow or weaken a deny/contain. See
+   [Immunity Mesh](../concepts/immunity-mesh.md).
+5. **Tier 2 — SLM backend (optional).** Only re-evaluates events whose post-overlay decision is
+   `escalate`, and only if a backend was selected (`--slm-backend simulated|local|descriptor`;
+   `none` is the default). See [SLM Cascade Tiers](../concepts/slm-cascade-tiers.md).
+6. **Decision normalization.** Any unresolved `escalate` is rewritten to `contain`;
    observe mode rewrites deny/contain to `log_only` (would-action kept in evidence).
    A plain `deny` has no OS effect.
-6. **Action Broker, if `contain`.** Freezes the event PID if present (agent events have
+7. **Action Broker, if `contain`.** Freezes the event PID if present (agent events have
    none and record a failed outcome). Only process freeze is effective by default;
    kill/cgroup/network responders require explicit enablement plus readiness proofs.
    Containment is before export/logging, but OPA (and optional Tier-2) already ran.
-7. **Tier-3 / Jev (optional).** Tier-3 adjudication dispatches asynchronously
-   post-containment (shadow by default); Jev shadow analysis never mutates the decision.
-8. **Guardrail hooks, `AgentEvent` only, if supplied.** Empty by default for `shield run` — see
+8. **Tier-3 / Jev (optional).** Tier-3 adjudication dispatches asynchronously
+   post-containment (shadow by default) and its evidence may carry content-free mesh context;
+   Jev shadow analysis never mutates the decision.
+9. **Guardrail hooks, `AgentEvent` only, if supplied.** Empty by default for `shield run` — see
    [Guardrail Hooks](../concepts/guardrail-hooks.md) for why that's intentional.
-9. **Export — two independent, best-effort paths**, merged into one `ExportStatus`: an OTel span
+10. **Export — two independent, best-effort paths**, merged into one `ExportStatus`: an OTel span
    that always fires, and — when configured — the Integrity Exporter's real signed BCC
    commitment and raw telemetry submission.
-10. **Event Log and sinks.** The decision is appended to local JSONL (optional HMAC
+11. **Event Log and sinks.** The decision is appended to local JSONL (optional HMAC
    chain), then decision sink, Cortex memory, and Hermes publisher run best-effort.
 
 ## Related pages

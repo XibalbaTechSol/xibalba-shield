@@ -13,6 +13,9 @@ source_files:
   - shield/config/hot_reload.py
   - shield/schemas/policy_rule.py
   - shield/agent_core/slm_backend.py
+  - shield/immunity/opa.py
+  - shield/immunity/policy.py
+  - shield/immunity/rego/mesh_overlay.rego
   - tests/test_cli.py
 ---
 
@@ -213,7 +216,11 @@ verified signed pack into OPA at construction via the SDK `core.opa.OpaClient`;
 three-way contract (`permit|deny|log_only`) is translated back, recovering
 contain/escalate from reason-code markers; no pack or OPA failure fails closed to
 deny; a deterministic local risk gate (`policy_engine/risk.py`) can harden
-allow/log_only to escalate (≥0.75) or contain (≥0.90). Pack resolution precedence:
+allow/log_only to escalate (≥0.75) or contain (≥0.90). The Immunity Mesh installs a
+second Rego policy and data namespace into the same OPA at runtime
+(`shield-mesh/overlay.rego`, `data.shield.mesh.bundles.<bundle_id>`); the base pack
+stays hash-pinned and untouched, and the overlay can only escalate or observe. See
+[Immunity Mesh](immunity-mesh.md). Pack resolution precedence:
 `--pack-dir` with trusted signers → device-config profile with trusted signers →
 built-in `smb` copied and ephemeral-signed (real enforcement, no stable signer).
 Built-in packs have no committed signature; operator profiles must be signed

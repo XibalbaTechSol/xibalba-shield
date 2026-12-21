@@ -649,3 +649,22 @@
   they stay in `docs/wiki/`. `docs/archive/README.md` indexes the archive and
   records this decision. Auth0 dev-tenant host/client-ID identifiers in this log
   were replaced with `[redacted]` in this pass.
+
+## [2026-12-21] docs(wiki) | Immunity Mesh page after the mesh backlog (#171-#189)
+
+- Created `concepts/immunity-mesh.md`, `concepts/mesh-privacy-and-sharing.md` and
+  `entities/mesh-store.md`: cascade position (not Tier 4), antibody -> cluster ->
+  bundle flow, control-plane API, corroboration/clustering/promotion, shadow-first
+  automatic promotion, Laplace DP with a per-tenant budget, consent and gated
+  cross-tenant sharing, tenant vs global trust roots, mesh tables and
+  SQLite/PostgreSQL parity, portable runtime vs Linux-only sensors/EDR. Bound to
+  real source files.
+- Updated `WIKI_INDEX.md` and `index.md`: added the three pages; total 30 -> 33.
+- Refreshed pages touched by the mesh work: `event-router`, `policy-engine`,
+  `slm-cascade-tiers`, `backend-control-plane`, `edr-response-governance`,
+  `cli-and-deployment`, `architecture/enforcement-pipeline`.
+- Also in this pass: `docs/design/immunity-mesh.md` §2/§7.1,
+  `docs/runbooks/shield-mesh.md` (global trust root, API list, limitations),
+  `README.md`, `SECURITY.md`, `docs/PRODUCTION_READINESS_PLAN.md` and the privacy
+  review checkboxes now describe cross-tenant sharing as implemented but
+  off-by-default instead of blocked.

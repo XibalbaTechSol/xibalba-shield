@@ -37,8 +37,9 @@ Goals:
 Non-goals for v1:
 
 - Model training or weight changes.
-- Cross-tenant or global sharing (`global_anonymized` is reserved vocabulary and is
-  rejected server-side).
+- Cross-tenant sharing as a default. The gates are implemented (§7.1) but sharing is
+  off unless an operator enables it and a tenant opts in; `global_anonymized` is still
+  reserved vocabulary and is rejected at antibody intake.
 - macOS/Windows sensor and EDR coverage (the portable mesh runtime is covered; see §15).
 - Automatic promotion as unattended authority. Automatic promotion exists but is
   shadow-first and default-off (§4.8): it only ever promotes `observe`/`escalate`
@@ -377,6 +378,40 @@ unique descriptor combination (§14).
   global keyring refuses instead of falling back to tenant keys (see §9).
 - **Retraction:** a tenant can withdraw an antibody; derived bundles expire and are
   superseded.
+
+### 7.1 Cross-tenant sharing (gated, off by default)
+
+`shield/backend/global_sharing.py` aggregates rules across tenants only when every
+gate passes; otherwise it refuses. The answers behind these gates are recorded in
+`docs/design/cross-tenant-privacy-review.md`.
+
+- **Consent:** opt-in per tenant, default off, withdrawable. A tenant admin enables it
+  (`set_global_sharing`, `approved_by` required); stored consent is re-checked when an
+  aggregate is compiled, so withdrawal takes effect immediately. This is tenant-level
+  consent -- the antibody scope `global_anonymized` remains rejected at intake.
+- **k-anonymity and poisoning floors:** at least 3 distinct tenants, 10 distinct
+  reporters and k >= 5 subjects (`GlobalSharingPolicy`). One or two tenants can never
+  produce a global rule.
+- **Differential privacy:** published counts are Laplace-noised and charged to every
+  contributing tenant's epsilon budget; any tenant without budget suppresses the
+  aggregate. As with §6.1, the promotion gate itself is not noised.
+- **Tenant stripping:** a global rule keeps class-only match criteria, a synthetic
+  antibody id and a behavior-derived rule id. No tenant id, salt, DID or reporter id
+  is copied in; `assert_tenant_stripped` and a re-identification test enforce it.
+- **Conservative merge:** capabilities and targets are the union of the contributors
+  (never broader than any one), while action, severity and confidence are the minimum
+  across tenants. If tenants disagree on a scalar criterion, the behavior is not
+  shared.
+- **Trust domain:** global bundles are signed and verified only in the
+  `mesh-global-` namespace with a separate global keyring (§9); a tenant key never
+  verifies a global bundle.
+- **Expiry and retraction:** global bundles have a 90-day TTL; withdrawal compiles a
+  superseding version, and an empty bundle is the tombstone.
+- **Visibility:** aggregate-only. A tenant sees its participation count and epsilon
+  spend, never which peer received what.
+
+Enabling sharing is an operator action: it needs global key custody and a per-tenant
+legal basis (allowlist plus BAA or data-sharing addendum).
 
 ## 8. Threat model
 

@@ -29,6 +29,16 @@ start: **shield.local**, a proactive on-device classifier, and
 signed HTTPS A2A (`integrity.a2a/v1` envelopes, `did:integrity` identity
 for both agents, nonce replay protection, hash-chained signed receipts).
 
+## Table of contents
+
+- [Authority model](#authority-model)
+- [shield.local](#shield-local)
+- [shield.cloud](#shield-cloud)
+- [Human loop](#human-loop)
+- [Dataset, fine-tuning, evaluation](#dataset-fine-tuning-evaluation)
+- [Run it](#run-it)
+- [Real vs pluggable vs planned](#real-vs-pluggable-vs-planned)
+
 ## Authority model
 
 The signed policy-pack gate is the only enforcement authority. The local

@@ -86,8 +86,10 @@ overstated integration in this repo's own `docs/archive/2026-08/IMPLEMENTATION_P
   constrains the SLM's JSON to the class enums in `shield/schemas/antibody.py` and returns a
   content-free `BehaviorDescriptor` (no command lines, paths, addresses, prompts or model
   output). Advisory only: below the confidence threshold the decision fails closed to
-  `escalate`. No training; same optional dependencies as `LocalSlmBackend`. See
-  `docs/design/immunity-mesh.md`.
+  `escalate`. No training; same optional dependencies as `LocalSlmBackend`. Verified
+  immunity-bundle rules can also be rendered as capped (max 6), class-only herd exemplars in
+  the descriptor prompt via `--mesh-bundle-dir`, labeled as data and never as instructions.
+  See `docs/design/immunity-mesh.md` and [Immunity Mesh](immunity-mesh.md).
 
 ### Measured Tier-2 behaviour (real model, CPU, 2026-12-10)
 
@@ -134,8 +136,9 @@ clobbering evidence. The student fine-tune itself has **not** been run
 on this machine — it requires torch/transformers and a CUDA GPU. Until it is trained, the
 zero-shot numbers above are the whole of Tier 2's accuracy evidence.
 
-`EventRouter.handle()` calls the configured `slm_backend.evaluate()` **only** for events Tier 1
-already flagged `escalate` — Tier 2 is never the first evaluator an event sees. A revised
+`EventRouter.handle()` calls the configured `slm_backend.evaluate()` **only** for events whose
+post-mesh-overlay decision is `escalate` (the mesh overlay can itself raise a decision to
+`escalate`) — Tier 2 is never the first evaluator an event sees. A revised
 `contain` decision from Tier 2 still routes through the real `ActionBroker`, never through
 `LocalSlmBackend`'s own logic (it has none).
 
@@ -154,7 +157,7 @@ when one is configured, and otherwise the router fails closed to `contain`.
 Tier 3 is no longer unbuilt. The repository contains a structured escalation vocabulary
 (`EscalationRequest` / `EscalationResponse` in `shield/schemas/events.py`), an allowlisted
 bounded-evidence builder (`tier3_evidence.py`: fixed keys only, every string length-capped, tool
-input reduced to a digest), a rate-limited asynchronous consumer with an optional `enforce` mode
+input reduced to a digest, optional content-free `mesh_context` block), a rate-limited asynchronous consumer with an optional `enforce` mode
 (`tier3_consumer.py`, `tier3_safety.py`), and two provider adapters —
 `tier3_http_backend.py` (generic) and `tier3_tokenlab_backend.py` (AMD Token Lab,
 OpenAI-compatible chat completions). Every provider, serialization, or schema failure returns

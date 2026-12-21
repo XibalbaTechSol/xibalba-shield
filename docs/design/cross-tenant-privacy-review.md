@@ -57,24 +57,26 @@ Answered on 2026-12-21. Each answer is enforced in code or explicitly deferred.
 
 Each gate needs a test or an artifact attached before sign-off.
 
-- [ ] **k-anonymity.** Every shared aggregate has at least `k_min` (>= 5) contributing
+- [x] **k-anonymity.** Every shared aggregate has at least `k_min` (>= 5) contributing
       subjects, enforced server-side, with suppression rather than rounding down.
-- [ ] **Differential privacy.** Published counts carry a documented mechanism and an
+- [x] **Differential privacy.** Published counts carry a documented mechanism and an
       epsilon budget per tenant per window; budget exhaustion suppresses rather than
       leaks. The promotion quorum itself is never noised.
-- [ ] **Tenant stripping.** The global document contains no tenant id, salt, DID,
+- [x] **Tenant stripping.** The global document contains no tenant id, salt, DID,
       reporter id, timestamp finer than the bundle window, or joinable key.
-- [ ] **Consent enforcement.** `global_anonymized` is checked at intake and again when
-      a global bundle is compiled; a tenant without it contributes nothing.
-- [ ] **Re-identification test.** A test that tries to recover a tenant from the shared
+- [x] **Consent enforcement.** Tenant consent is checked when a global aggregate is
+      compiled (and re-checked from the store, so withdrawal takes effect), and a
+      tenant without it contributes nothing. `global_anonymized` is still rejected
+      at antibody intake.
+- [x] **Re-identification test.** A test that tries to recover a tenant from the shared
       document (field intersection, salt linkage, count differencing) and fails.
-- [ ] **Trust domain.** A global signer key exists only if decision question 8 is
+- [x] **Trust domain.** A global signer key exists only if decision question 8 is
       answered; verification rejects tenant keys for global bundles and vice versa.
-- [ ] **Retraction and expiry.** Withdrawal, rule retraction and bundle expiry are
+- [x] **Retraction and expiry.** Withdrawal, rule retraction and bundle expiry are
       covered by tests.
-- [ ] **Poisoning interaction.** Cross-tenant quorum cannot be reached by one tenant
+- [x] **Poisoning interaction.** Cross-tenant quorum cannot be reached by one tenant
       multiplying reporters, and trust weights still apply.
-- [ ] **Audit.** An operator-visible record of every shared aggregate, without
+- [x] **Audit.** An operator-visible record of every shared aggregate, without
       exposing contributing tenants to each other.
 
 ## 4. Threat cases to sign off
