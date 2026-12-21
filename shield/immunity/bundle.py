@@ -18,6 +18,7 @@ from integrity_sdk.did import Keypair, verify_signature
 
 from ..canonical import canonical_bytes
 from ..schemas.antibody import AntibodySchemaError, BehaviorDescriptor, BundleRule, ImmunityBundle, SignatureBlock
+from .fsutil import atomic_write
 from .keyring import KeyringError, MeshKeyring
 
 BUNDLE_SIGNATURE_SUITE = "ed25519"
