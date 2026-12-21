@@ -59,6 +59,22 @@ def test_mesh_status_and_list_read_the_cache(tmp_path, capsys):
     assert "previous: (none)" in list_out
 
 
+def test_mesh_rollback_swaps_to_previous(tmp_path, capsys):
+    signer = new_keypair()
+    trusted = {"mesh-root-1": public_key_b64(signer)}
+    first = sign_bundle(bundle(version=1), signer, key_id="mesh-root-1")
+    second = sign_bundle(bundle(version=2), signer, key_id="mesh-root-1")
+    root = tmp_path / "cache"
+    cache = BundleCache(root, tenant_id="tenant-a")
+    assert cache.install(first, trusted_keys=trusted).verified is True
+    assert cache.install(second, trusted_keys=trusted).verified is True
+
+    assert main(["mesh", "rollback", "--bundle-dir", str(root), "--tenant-id", "tenant-a"]) == 0
+    assert "rolled back to bnd-0001 v1" in capsys.readouterr().out
+    assert cache.current().version == 1
+    assert cache.previous().version == 2
+
+
 def test_mesh_contribute_spools_when_the_backend_is_unreachable(tmp_path, capsys):
     keypair = new_keypair()
     record = antibody(reporter_id="reporter-1", keypair=keypair)

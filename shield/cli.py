@@ -1438,6 +1438,15 @@ def _mesh(args: argparse.Namespace) -> int:
         }, indent=2, sort_keys=True))
         return 0
 
+    if args.mesh_command == "rollback":
+        cache = BundleCache(args.bundle_dir, tenant_id=args.tenant_id)
+        rolled = cache.rollback()
+        if rolled is None:
+            print("no previous bundle to roll back to")
+            return 1
+        print(f"rolled back to {rolled.bundle_id} v{rolled.version}")
+        return 0
+
     if args.mesh_command == "verify":
         try:
             raw = _json.loads(Path(args.bundle).read_text(encoding="utf-8"))
@@ -1916,6 +1925,10 @@ def main(argv: list[str] | None = None) -> int:
     p_mesh_list = mesh_sub.add_parser("list", help="list cached bundle versions for a tenant")
     p_mesh_list.add_argument("--bundle-dir", type=Path, required=True, help="immunity bundle cache root")
     p_mesh_list.add_argument("--tenant-id", required=True)
+
+    p_mesh_rollback = mesh_sub.add_parser("rollback", help="swap the cached bundle back to the previous version")
+    p_mesh_rollback.add_argument("--bundle-dir", type=Path, required=True, help="immunity bundle cache root")
+    p_mesh_rollback.add_argument("--tenant-id", required=True)
 
     p_mesh_verify = mesh_sub.add_parser("verify", help="verify a bundle file's signature and expiry")
     p_mesh_verify.add_argument("--bundle", type=Path, required=True, help="ImmunityBundle JSON file")
