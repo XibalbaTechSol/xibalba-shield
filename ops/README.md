@@ -3,7 +3,11 @@
 `GET /api/shield/agents` reads an `xb:FleetMembership` Turtle snapshot
 (`SHIELD_FLEET_SNAPSHOT_FILE`, or the BCC gate's `BCC_ONTOLOGY_GRANTS_FILE`).
 Generate it from the operator's control plane, not from a second roster that
-drifts:
+drifts.
+
+On a host running the Shield backend, `sudo ops/apply_fleet_snapshot.sh
+--tenant "$SHIELD_TENANT_ID"` does the whole roll-out idempotently (generate,
+install, set the env line, restart, probe). The manual equivalent:
 
 ```bash
 python -m shield.build_fleet_snapshot \
