@@ -1869,14 +1869,19 @@ def make_handler(
                         "account": store.account_for_session(session),
                         "tenant_id": session["tenant_id"],
                         "tenants": tenants,
-                        # Unified-ontology scope (v0.5): xb:Account --xb:accountOf--> xb:Tenant.
-                        # Administration only -- an account is neither a tenant nor an agent,
-                        # and this never grants fleet service.
+                        # Unified-ontology scope (v0.6): xb:Account is a login,
+                        # xb:AccountMembership scopes a role to one tenant. An
+                        # account is neither a tenant nor an agent, and this
+                        # never grants fleet service.
                         "account_scope": {
                             "type": "xb:Account",
                             "account_id": session["account_id"],
-                            "accountOf": [
-                                {"tenant_id": row["tenant_id"], "role": row["role"]}
+                            "memberships": [
+                                {
+                                    "type": "xb:AccountMembership",
+                                    "tenant_id": row["tenant_id"],
+                                    "role": row["role"],
+                                }
                                 for row in tenants
                             ],
                         },

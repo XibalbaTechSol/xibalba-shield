@@ -1148,7 +1148,8 @@ def test_backend_account_session_lifecycle_and_logout_revokes_session(tmp_path):
         status, me_scoped = _request(f"{base}/api/shield/auth/me", token=token)
         assert status == 200
         assert me_scoped["account_scope"]["type"] == "xb:Account"
-        assert {row["tenant_id"] for row in me_scoped["account_scope"]["accountOf"]} == {"account-tenant", "second-tenant"}
+        assert {row["tenant_id"] for row in me_scoped["account_scope"]["memberships"]} == {"account-tenant", "second-tenant"}
+        assert "accountOf" not in me_scoped["account_scope"]
         status, switched = _request(f"{base}/api/shield/auth/switch-tenant", method="POST", token=token, body={"current_tenant_id": "account-tenant", "target_tenant_id": "second-tenant", "email": "operator@example.com"})
         assert status == 200 and switched["tenant_id"] == "second-tenant"
         status, _ = _request(f"{base}/api/shield/dashboard-summary?tenant_id=account-tenant", token=token2)
