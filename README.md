@@ -221,6 +221,7 @@ Shield Mesh (real, tenant-only v1) adds a cross-endpoint learning layer around t
 
 - Endpoints compile a local detection into a content-free, signed **Behavior Antibody** — a class-only descriptor (behavior class, capability classes, target classes, agent/tool/model classes, taint classes) with no command lines, paths, addresses, prompts or model output.
 - The backend promotes a behavior only after corroboration by at least three independent reporters (weighted quorum), and refuses `contain` rules in v1. Tier-2-only evidence additionally requires operator approval.
+- Corroboration clusters on a **behavior hash** (behavior fields only, never the privacy salt or SLM confidence), so the same behavior from different endpoints corroborates. Clustering is a setting (`SHIELD_MESH_CLUSTERING=exact|fuzzy|adaptive`, exact by default); promotion from a widened fuzzy/adaptive cluster always requires operator approval.
 - Promoted rules ship as signed, versioned **Immunity Bundles**. Endpoints verify signature and expiry, cache atomically, support rollback, and compose rules with Tier 1 through an overlay that can only escalate or observe — never allow, never weaken a deny/contain.
 - Records project onto the shared Xibalba ontology (`xb:` v0.4) instead of inventing a parallel identity model.
 

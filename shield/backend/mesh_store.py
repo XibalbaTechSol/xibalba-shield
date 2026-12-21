@@ -13,9 +13,10 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Mapping
 
-from ..schemas.antibody import Antibody, BundleRule, ImmunityBundle
+from ..immunity.bundle import behavior_hash
+from ..schemas.antibody import Antibody, BehaviorDescriptor, BundleRule, ImmunityBundle
 
 
 def _now_iso() -> str:
@@ -48,6 +49,8 @@ class MeshStore:
                 antibody_id TEXT PRIMARY KEY,
                 tenant_id TEXT NOT NULL,
                 descriptor_hash TEXT NOT NULL,
+                behavior_hash TEXT,
+                behavior_class TEXT,
                 reporter_id TEXT NOT NULL,
                 label TEXT NOT NULL,
                 evidence_sources TEXT NOT NULL,
@@ -107,6 +110,41 @@ class MeshStore:
         columns = {row["name"] for row in self._conn.execute("PRAGMA table_info(mesh_promotions)")}
         if "retracted_at" not in columns:
             self._conn.execute("ALTER TABLE mesh_promotions ADD COLUMN retracted_at TEXT")
+        # Behavior clustering was added after the first mesh schema: add the projection
+        # columns in place and backfill from the stored descriptors.
+        antibody_columns = {row["name"] for row in self._conn.execute("PRAGMA table_info(mesh_antibodies)")}
+        if "behavior_hash" not in antibody_columns:
+            self._conn.execute("ALTER TABLE mesh_antibodies ADD COLUMN behavior_hash TEXT")
+        if "behavior_class" not in antibody_columns:
+            self._conn.execute("ALTER TABLE mesh_antibodies ADD COLUMN behavior_class TEXT")
+        self._backfill_behavior_projection()
+        self._conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_mesh_antibodies_behavior "
+            "ON mesh_antibodies(tenant_id, behavior_class, behavior_hash, received_at)"
+        )
+
+    def _backfill_behavior_projection(self) -> None:
+        """Fill behavior_hash/behavior_class for rows written before clustering existed.
+
+        An unparseable row keeps NULLs and is simply excluded from clusters; it is never
+        deleted, so its evidence stays auditable.
+        """
+        rows = self._conn.execute(
+            "SELECT antibody_id, descriptor_json FROM mesh_antibodies "
+            "WHERE behavior_hash IS NULL OR behavior_class IS NULL"
+        ).fetchall()
+        if not rows:
+            return
+        with self._conn:
+            for row in rows:
+                try:
+                    descriptor = BehaviorDescriptor.from_dict(json.loads(str(row["descriptor_json"])))
+                except (TypeError, ValueError):
+                    continue
+                self._conn.execute(
+                    "UPDATE mesh_antibodies SET behavior_hash=?, behavior_class=? WHERE antibody_id=?",
+                    (behavior_hash(descriptor), descriptor.behavior_class, str(row["antibody_id"])),
+                )
 
     # --- antibodies ---------------------------------------------------------------
 
@@ -119,18 +157,22 @@ class MeshStore:
         received = received_at or _now_iso()
         antibody_id = antibody.antibody_id()
         descriptor_hash = antibody.descriptor.descriptor_hash()
+        cluster_hash = behavior_hash(antibody.descriptor)
         with self._conn:
             cursor = self._conn.execute(
                 """
                 INSERT OR IGNORE INTO mesh_antibodies
-                    (antibody_id, tenant_id, descriptor_hash, reporter_id, label, evidence_sources,
-                     consent_scope, descriptor_json, decision_json, created_at, received_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    (antibody_id, tenant_id, descriptor_hash, behavior_hash, behavior_class,
+                     reporter_id, label, evidence_sources, consent_scope, descriptor_json,
+                     decision_json, created_at, received_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     antibody_id,
                     tenant_id,
                     descriptor_hash,
+                    cluster_hash,
+                    antibody.descriptor.behavior_class,
                     antibody.reporter_id,
                     antibody.label,
                     ",".join(antibody.evidence_sources),
@@ -175,35 +217,75 @@ class MeshStore:
         ).fetchone()
         return int(row["n"] if row is not None else 0)
 
-    def corroboration_rows(self, *, tenant_id: str, descriptor_hash: str, since_iso: str) -> list[dict[str, Any]]:
+    def behavior_hash_of(self, *, tenant_id: str, descriptor_hash: str) -> str | None:
+        row = self._conn.execute(
+            "SELECT MAX(behavior_hash) AS behavior_hash FROM mesh_antibodies WHERE tenant_id=? AND descriptor_hash=?",
+            (tenant_id, descriptor_hash),
+        ).fetchone()
+        return str(row["behavior_hash"]) if row is not None and row["behavior_hash"] else None
+
+    def corroboration_rows(self, *, tenant_id: str, behavior_hash: str, since_iso: str) -> list[dict[str, Any]]:
         rows = self._conn.execute(
             """
             SELECT a.reporter_id AS reporter_id,
                    COUNT(*) AS contributions,
                    MAX(a.received_at) AS last_received_at,
-                   COALESCE(r.trust_weight, 1.0) AS trust_weight,
+                   MAX(COALESCE(r.trust_weight, 1.0)) AS trust_weight,
                    GROUP_CONCAT(a.evidence_sources) AS evidence_sources,
                    GROUP_CONCAT(a.antibody_id) AS antibody_ids,
+                   GROUP_CONCAT(DISTINCT a.descriptor_hash) AS descriptor_hashes,
                    MIN(a.descriptor_json) AS descriptor_json,
                    MIN(a.label) AS label
             FROM mesh_antibodies a
             LEFT JOIN mesh_reporters r
               ON r.tenant_id = a.tenant_id AND r.reporter_id = a.reporter_id
-            WHERE a.tenant_id=? AND a.descriptor_hash=? AND a.received_at>=?
+            WHERE a.tenant_id=? AND a.behavior_hash=? AND a.received_at>=?
             GROUP BY a.reporter_id
             ORDER BY a.reporter_id
             """,
-            (tenant_id, descriptor_hash, since_iso),
+            (tenant_id, behavior_hash, since_iso),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def cluster_rows(
+        self, *, tenant_id: str, behavior_class: str, since_iso: str, limit: int = 200
+    ) -> list[dict[str, Any]]:
+        """Raw antibody rows in one behavior class, for fuzzy cluster computation.
+
+        Bounded by ``limit`` newest rows: clustering is an advisory widening, so it must
+        stay cheap rather than scan an unbounded tenant history.
+        """
+        rows = self._conn.execute(
+            """
+            SELECT a.descriptor_hash AS descriptor_hash,
+                   a.behavior_hash AS behavior_hash,
+                   a.reporter_id AS reporter_id,
+                   a.antibody_id AS antibody_id,
+                   a.label AS label,
+                   a.evidence_sources AS evidence_sources,
+                   a.descriptor_json AS descriptor_json,
+                   a.received_at AS received_at,
+                   COALESCE(r.trust_weight, 1.0) AS trust_weight
+            FROM mesh_antibodies a
+            LEFT JOIN mesh_reporters r
+              ON r.tenant_id = a.tenant_id AND r.reporter_id = a.reporter_id
+            WHERE a.tenant_id=? AND a.behavior_class=? AND a.behavior_hash IS NOT NULL AND a.received_at>=?
+            ORDER BY a.received_at DESC
+            LIMIT ?
+            """,
+            (tenant_id, behavior_class, since_iso, int(limit)),
         ).fetchall()
         return [dict(row) for row in rows]
 
     def candidate_descriptor_hashes(self, *, tenant_id: str, since_iso: str, limit: int = 100) -> list[str]:
         rows = self._conn.execute(
             """
-            SELECT descriptor_hash, COUNT(DISTINCT reporter_id) AS reporters, MAX(received_at) AS last_received_at
+            SELECT MAX(descriptor_hash) AS descriptor_hash,
+                   COUNT(DISTINCT reporter_id) AS reporters,
+                   MAX(received_at) AS last_received_at
             FROM mesh_antibodies
-            WHERE tenant_id=? AND received_at>=?
-            GROUP BY descriptor_hash
+            WHERE tenant_id=? AND received_at>=? AND behavior_hash IS NOT NULL
+            GROUP BY behavior_hash
             ORDER BY reporters DESC, last_received_at DESC
             LIMIT ?
             """,
@@ -246,7 +328,16 @@ class MeshStore:
 
     # --- promotions / bundles -----------------------------------------------------
 
-    def record_promotion(self, *, tenant_id: str, descriptor_hash: str, rule: BundleRule, approved_by: str, created_at: str | None = None) -> bool:
+    def record_promotion(
+        self,
+        *,
+        tenant_id: str,
+        descriptor_hash: str,
+        rule: BundleRule,
+        approved_by: str,
+        created_at: str | None = None,
+        detail: Mapping[str, Any] | None = None,
+    ) -> bool:
         now = created_at or _now_iso()
         with self._conn:
             cursor = self._conn.execute(
@@ -261,7 +352,12 @@ class MeshStore:
                 self._audit(
                     tenant_id,
                     "antibody_promoted",
-                    {"descriptor_hash": descriptor_hash, "rule_id": rule.rule_id, "approved_by": approved_by},
+                    {
+                        "descriptor_hash": descriptor_hash,
+                        "rule_id": rule.rule_id,
+                        "approved_by": approved_by,
+                        **dict(detail or {}),
+                    },
                     now,
                 )
         return cursor.rowcount == 1

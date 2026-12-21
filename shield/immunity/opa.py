@@ -28,12 +28,13 @@ import threading
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 
-from ..schemas.antibody import BundleRule, ImmunityBundle
+from ..schemas.antibody import CLUSTER_MODES, BundleRule, ImmunityBundle, MeshContext
 from ..transport_security import secure_urlopen
-from .policy import bundle_facts, mesh_namespace
+from .policy import MeshRuleMatch, bundle_facts, mesh_context_for_rule, mesh_namespace
 
 #: Policy id OPA stores the overlay under. It deliberately does not share the
 #: ``integrity-pack/`` prefix ``OpaClient.install`` owns, so reinstalling the base pack
@@ -101,6 +102,10 @@ class MeshOpaPolicy:
         self._lock = threading.Lock()
         self._rules: dict[tuple[str, str], BundleRule] = {}
         self._installed: frozenset[str] = frozenset()
+        # Bundle metadata for context annotation: the accepted documents themselves
+        # (never event data) and bundle ids an operator has since retracted.
+        self._bundles: dict[str, ImmunityBundle] = {}
+        self._retracted: set[str] = set()
 
     # ------------------------------------------------------------------ transport ---
 
@@ -162,6 +167,7 @@ class MeshOpaPolicy:
         with self._lock:
             self._rules = {}
             self._installed = frozenset()
+            self._bundles = {}
             self._request("PUT", f"/v1/policies/{MESH_POLICY_ID}", overlay_rego().encode("utf-8"), content_type="text/plain")
 
             existing = self._request("GET", self._data_path())
@@ -180,6 +186,9 @@ class MeshOpaPolicy:
             }
             self._rules = rules
             self._installed = frozenset(bundle.bundle_id for bundle, _rules in indexed.values())
+            # Keyed by OPA data segment: that is what a MeshOpaMatch reports, and it is
+            # the sanitized form of the bundle id, not the canonical id itself.
+            self._bundles = {segment: bundle for segment, (bundle, _rules) in indexed.items()}
 
     def clear(self) -> None:
         """Remove every installed fact document (the overlay itself stays)."""
@@ -207,6 +216,52 @@ class MeshOpaPolicy:
             return None
         return self._rules.get((match.bundle_id, match.rule_id))
 
+    def mark_retracted(self, bundle_id: str) -> None:
+        """Note that ``bundle_id`` was retracted after it was installed.
+
+        Retraction normally republishes and reinstalls the bundle set, which
+        removes the fact document and therefore the match itself. This exists for
+        the window where a caller still holds an old match and wants the
+        annotation to say the source bundle is no longer authoritative.
+        """
+        with self._lock:
+            self._retracted.add(str(bundle_id))
+
+    def context_for(
+        self,
+        match: MeshOpaMatch,
+        rule: BundleRule,
+        *,
+        cluster_mode: str = "exact",
+        now: datetime | None = None,
+    ) -> MeshContext:
+        """Content-free herd context for one matched rule. Annotation only.
+
+        Reads only the accepted bundle document and the typed rule: no event,
+        process, agent or identifier data enters the result. An unparseable
+        expiry is reported as expired (fail-closed for annotation honesty).
+        """
+        with self._lock:
+            bundle = self._bundles.get(match.bundle_id)
+            canonical_id = bundle.bundle_id if bundle is not None else None
+            retracted = canonical_id is not None and canonical_id in self._retracted
+        expired = False
+        if bundle is not None:
+            try:
+                expires = datetime.fromisoformat(bundle.expires_at.replace("Z", "+00:00")).astimezone(timezone.utc)
+                expired = expires <= (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+            except (TypeError, ValueError):
+                expired = True
+        return mesh_context_for_rule(
+            rule,
+            # A segment that resolves to no accepted bundle stays unnamed rather than
+            # leaking the sanitized OPA path as if it were a bundle id.
+            bundle_id=canonical_id,
+            cluster_mode=cluster_mode,
+            bundle_retracted=retracted,
+            bundle_expired=expired,
+        )
+
     def provider(
         self,
         descriptor_for: Callable[[Any], Mapping[str, Any] | None],
@@ -227,15 +282,27 @@ class MeshRuleProvider:
         self,
         policy: MeshOpaPolicy,
         descriptor_for: Callable[[Any], Mapping[str, Any] | None],
+        *,
+        cluster_mode: str = "exact",
     ):
+        if cluster_mode not in CLUSTER_MODES:
+            raise ValueError(f"cluster_mode must be one of {CLUSTER_MODES}")
         self.policy = policy
         self._descriptor_for = descriptor_for
+        # The OPA overlay matches a rule's declared criteria exactly; fuzzy token
+        # matching stays in Python and is off by default. A caller using it labels
+        # the context rather than having the provider guess.
+        self.cluster_mode = cluster_mode
 
-    def __call__(self, event: Any) -> BundleRule | None:
+    def __call__(self, event: Any) -> MeshRuleMatch | None:
         descriptor = self._descriptor_for(event)
         if descriptor is None:
             return None
-        return self.policy.rule(self.policy.match(descriptor))
+        match = self.policy.match(descriptor)
+        rule = self.policy.rule(match)
+        if match is None or rule is None:
+            return None
+        return MeshRuleMatch(rule, self.policy.context_for(match, rule, cluster_mode=self.cluster_mode))
 
 
 def _segment(bundle: ImmunityBundle) -> str:

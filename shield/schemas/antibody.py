@@ -67,6 +67,10 @@ TARGET_CLASSES: tuple[str, ...] = (
     "user_documents",
     "network_infra",
 )
+#: How a promoted rule's antibody cluster was assembled. ``exact`` is descriptor-hash
+#: clustering (the v1 default); ``fuzzy`` is the opt-in weighted-token similarity path;
+#: ``unknown`` means the producer could not say. Content-free by construction.
+CLUSTER_MODES: tuple[str, ...] = ("exact", "fuzzy", "unknown")
 LINEAGE_TOKENS: tuple[str, ...] = ("agent_runtime", "shell", "child", "service", "browser", "ide", "unknown")
 AGENT_KINDS: tuple[str, ...] = ("mcp_tool", "llm_agent", "browser_agent", "coding_agent", "unknown")
 TOOL_CLASSES: tuple[str, ...] = ("shell", "filesystem", "http", "database", "browser", "code_exec", "unknown")
@@ -392,6 +396,77 @@ class PrivacyMarker:
         data = _mapping(raw, "privacy")
         _check_keys(data, cls._FIELDS, "privacy")
         return cls(salt_id=str(data.get("salt_id") or ""), k_min=int(data.get("k_min", MIN_K_ANONYMITY)))
+
+
+@dataclass(frozen=True)
+class MeshContext:
+    """Content-free herd context attached to a Tier-3 escalation.
+
+    This is an annotation, never an authority. It records only classes and
+    counts already present in a verified immunity bundle (which rule matched,
+    what behavior class it covers, how many reporters corroborated it and
+    whether the source bundle is stale). It carries no telemetry, no device or
+    agent identifiers and no free text, so it cannot smuggle attacker-controlled
+    content to a cloud adjudicator.
+
+    A Tier-3 backend may read it to explain an escalation; a Tier-3 consumer
+    must never read it when deciding whether to release or confirm -- caps,
+    kill switches, process identity and the shadow/enforce mode are unchanged.
+    """
+
+    bundle_id: str | None = None
+    rule_id: str | None = None
+    behavior_class: str | None = None
+    reporter_count: int = 0
+    tenant_count: int = 0
+    sources: tuple[str, ...] = ()
+    cluster_mode: str = "unknown"
+    bundle_retracted: bool = False
+    bundle_expired: bool = False
+
+    _FIELDS = (
+        "bundle_id",
+        "rule_id",
+        "behavior_class",
+        "reporter_count",
+        "tenant_count",
+        "sources",
+        "cluster_mode",
+        "bundle_retracted",
+        "bundle_expired",
+    )
+
+    def __post_init__(self) -> None:
+        if self.bundle_id is not None:
+            _require(bool(_BUNDLE_ID.fullmatch(str(self.bundle_id))), "mesh_context.bundle_id must match 'bnd-...'")
+        if self.rule_id is not None:
+            _require(bool(_RULE_ID.fullmatch(str(self.rule_id))), "mesh_context.rule_id must match 'mesh-r-...'")
+        if self.behavior_class is not None:
+            _member(self.behavior_class, BEHAVIOR_CLASSES, "mesh_context.behavior_class")
+        for name in ("reporter_count", "tenant_count"):
+            value = getattr(self, name)
+            _require(
+                isinstance(value, int) and not isinstance(value, bool) and value >= 0,
+                f"mesh_context.{name} must be a non-negative int",
+            )
+        _unique_subset(self.sources, EVIDENCE_SOURCES, "mesh_context.sources", maximum=4)
+        _member(self.cluster_mode, CLUSTER_MODES, "mesh_context.cluster_mode")
+        for name in ("bundle_retracted", "bundle_expired"):
+            _require(isinstance(getattr(self, name), bool), f"mesh_context.{name} must be a bool")
+        _assert_content_free(self.to_dict(), "mesh_context")
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "bundle_id": self.bundle_id,
+            "rule_id": self.rule_id,
+            "behavior_class": self.behavior_class,
+            "reporter_count": int(self.reporter_count),
+            "tenant_count": int(self.tenant_count),
+            "sources": list(self.sources),
+            "cluster_mode": self.cluster_mode,
+            "bundle_retracted": self.bundle_retracted,
+            "bundle_expired": self.bundle_expired,
+        }
 
 
 _DESCRIPTOR_FIELDS = (
@@ -804,6 +879,7 @@ __all__ = [
     "BundleRule",
     "CANONICALIZATION",
     "CAPABILITIES",
+    "CLUSTER_MODES",
     "CONSENT_SCOPES",
     "ConsentScope",
     "DECISION_ACTIONS",
@@ -818,6 +894,7 @@ __all__ = [
     "LABELS",
     "LINEAGE_TOKENS",
     "MIN_K_ANONYMITY",
+    "MeshContext",
     "MODEL_CLASSES",
     "PORT_CLASSES",
     "PrivacyMarker",
