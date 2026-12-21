@@ -40,6 +40,8 @@ from integrity_sdk.telemetry.tracing import get_tracer
 
 from ..schemas.events import (AgentEvent, Decision, EnforcementOutcome, EscalationRequest,
                               EscalationResponse, ExportStatus, NormalizedEvent, PolicyDecision)
+from ..schemas.antibody import BundleRule
+from ..immunity.policy import mesh_overlay
 from ..policy_engine.engine import EvaluationContext, PolicyEngine
 from .action_broker import ActionBroker
 from .eventlog import EventLog
@@ -82,6 +84,7 @@ class EventRouter:
         guardrail_hooks: Iterable[Callable[[AgentEvent, PolicyDecision], None]] = (),
         event_log: EventLog | None = None,
         slm_backend: SlmBackend | None = None,
+        mesh_rule_provider: Callable[[NormalizedEvent], BundleRule | None] | None = None,
         enforcement_outcome_sink: Callable[[EnforcementOutcome], None] | None = None,
         decision_sink: Callable[[PolicyDecision], None] | None = None,
         memory_provider: MemoryProviderLike | None = None,
@@ -103,6 +106,10 @@ class EventRouter:
         self.guardrail_hooks = list(guardrail_hooks)
         self.event_log = event_log
         self.slm_backend = slm_backend
+        # Optional herd-knowledge hook: returns a matched Immunity Bundle rule for this
+        # event, or None. It is composed with the Tier-1 decision by mesh_overlay, which
+        # can only escalate/observe -- it is not a tier and never allows.
+        self.mesh_rule_provider = mesh_rule_provider
         # Optional, injectable, same pattern as `event_log`/`exporter` -- keeps this module's
         # "no policy logic, no persistence of its own" stance (see module docstring) even
         # though it now reports enforcement outcomes. A caller supplies where they go (e.g.
@@ -161,6 +168,18 @@ class EventRouter:
         # Preserve an immutable snapshot: fail-closed normalization mutates the live decision
         # from escalate to contain, but Tier 3 must receive the original trail.
         tier1_decision = deepcopy(decision.decision)
+
+        # Mesh overlay: herd knowledge can only escalate or observe, never allow, and an
+        # existing deny/contain is left untouched. Failures keep the Tier-1 decision.
+        if self.mesh_rule_provider is not None:
+            try:
+                mesh_rule = self.mesh_rule_provider(event)
+                if mesh_rule is not None:
+                    decision = mesh_overlay(decision, mesh_rule)
+            except Exception:  # noqa: BLE001 - a broken bundle must never take down the router
+                logger.exception(
+                    "mesh rule provider raised; keeping Tier-1 decision %s", decision.event_ref.event_id
+                )
 
         # Tier-2 escalation: only for events Tier 1 (the deterministic PolicyEngine) already
         # flagged `escalate` -- an SLM backend is never the first evaluator an event sees, and

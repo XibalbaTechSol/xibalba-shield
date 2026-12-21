@@ -82,6 +82,12 @@ overstated integration in this repo's own `docs/archive/2026-08/IMPLEMENTATION_P
 - `LocalSlmBackend` — a thin wrapper around real Qwen2.5-0.5B inference. It is a library-safe inference path (system prompt, JSON-schema `response_format`, model file), independent of the removed `slm_training` demo. `llama-cpp-python` is an optional dependency; construction raises a `RuntimeError` with
   an actionable message if it, or the model file, is missing — never a silent fallback to
   another backend.
+- `DescriptorSlmBackend` (`--slm-backend descriptor`) — the Shield Mesh behavior compiler. It
+  constrains the SLM's JSON to the class enums in `shield/schemas/antibody.py` and returns a
+  content-free `BehaviorDescriptor` (no command lines, paths, addresses, prompts or model
+  output). Advisory only: below the confidence threshold the decision fails closed to
+  `escalate`. No training; same optional dependencies as `LocalSlmBackend`. See
+  `docs/design/immunity-mesh.md`.
 
 ### Measured Tier-2 behaviour (real model, CPU, 2026-12-10)
 
@@ -136,7 +142,7 @@ already flagged `escalate` — Tier 2 is never the first evaluator an event sees
 Wired via CLI:
 
 ```bash
-shield run --slm-backend {none,simulated,local,classifier}   # default: none
+shield run --slm-backend {none,simulated,local,classifier,descriptor}   # default: none
 ```
 
 `none` (the default) preserves prior behavior exactly — no Tier-2 call is ever made. Any

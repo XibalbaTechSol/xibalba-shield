@@ -1,0 +1,396 @@
+"""Tenant-scoped persistence for the Shield Mesh control plane.
+
+v1 runs on ``ShieldStore``'s SQLite connection, mirroring the sub-store pattern already
+used by plans, response, sentry and remediation. Postgres parity is ``[PLANNED]``,
+following ``shield/backend/a2a_postgres.py``.
+
+Every query is scoped by ``tenant_id``; a cross-tenant read is a test failure. Stored
+antibody payloads are class-only descriptors (see ``shield/schemas/antibody.py``), never
+raw telemetry.
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime, timezone
+from typing import Any
+
+from ..schemas.antibody import Antibody, BundleRule, ImmunityBundle
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _json(doc: Any) -> str:
+    return json.dumps(doc, sort_keys=True, separators=(",", ":"))
+
+
+class MeshStore:
+    def __init__(self, conn: Any) -> None:
+        self._conn = conn
+
+    def init_schema(self) -> None:
+        self._conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS mesh_reporters (
+                tenant_id TEXT NOT NULL,
+                reporter_id TEXT NOT NULL,
+                trust_weight REAL NOT NULL DEFAULT 1.0,
+                contributed INTEGER NOT NULL DEFAULT 0,
+                promoted INTEGER NOT NULL DEFAULT 0,
+                first_seen_at TEXT NOT NULL,
+                last_seen_at TEXT NOT NULL,
+                PRIMARY KEY (tenant_id, reporter_id)
+            );
+
+            CREATE TABLE IF NOT EXISTS mesh_antibodies (
+                antibody_id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                descriptor_hash TEXT NOT NULL,
+                reporter_id TEXT NOT NULL,
+                label TEXT NOT NULL,
+                evidence_sources TEXT NOT NULL,
+                consent_scope TEXT NOT NULL,
+                descriptor_json TEXT NOT NULL,
+                decision_json TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                received_at TEXT NOT NULL,
+                UNIQUE (tenant_id, descriptor_hash, reporter_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_mesh_antibodies_descriptor
+                ON mesh_antibodies(tenant_id, descriptor_hash, received_at);
+
+            CREATE TABLE IF NOT EXISTS mesh_replays (
+                nonce TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                reporter_id TEXT NOT NULL,
+                expires_at TEXT NOT NULL,
+                consumed_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS mesh_promotions (
+                tenant_id TEXT NOT NULL,
+                descriptor_hash TEXT NOT NULL,
+                rule_id TEXT NOT NULL,
+                rule_json TEXT NOT NULL,
+                approved_by TEXT NOT NULL,
+                bundle_id TEXT,
+                created_at TEXT NOT NULL,
+                retracted_at TEXT,
+                PRIMARY KEY (tenant_id, descriptor_hash, rule_id)
+            );
+
+            CREATE TABLE IF NOT EXISTS mesh_bundles (
+                bundle_id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                version INTEGER NOT NULL,
+                bundle_hash TEXT NOT NULL,
+                bundle_json TEXT NOT NULL,
+                signer_key_id TEXT,
+                created_at TEXT NOT NULL,
+                expires_at TEXT NOT NULL,
+                UNIQUE (tenant_id, version)
+            );
+
+            CREATE TABLE IF NOT EXISTS mesh_audit (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                tenant_id TEXT NOT NULL,
+                event_type TEXT NOT NULL,
+                detail_json TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_mesh_audit_tenant ON mesh_audit(tenant_id, created_at);
+            """
+        )
+        # Pre-release databases may predate retraction; add the column in place.
+        columns = {row["name"] for row in self._conn.execute("PRAGMA table_info(mesh_promotions)")}
+        if "retracted_at" not in columns:
+            self._conn.execute("ALTER TABLE mesh_promotions ADD COLUMN retracted_at TEXT")
+
+    # --- antibodies ---------------------------------------------------------------
+
+    def record_antibody(self, *, tenant_id: str, antibody: Antibody, received_at: str | None = None) -> bool:
+        """Insert one antibody. Returns False when it is a duplicate (same tenant,
+        descriptor and reporter), which is how the mesh counts independent reporters
+        rather than repeated submissions."""
+        if not tenant_id:
+            raise ValueError("tenant_id is required")
+        received = received_at or _now_iso()
+        antibody_id = antibody.antibody_id()
+        descriptor_hash = antibody.descriptor.descriptor_hash()
+        with self._conn:
+            cursor = self._conn.execute(
+                """
+                INSERT OR IGNORE INTO mesh_antibodies
+                    (antibody_id, tenant_id, descriptor_hash, reporter_id, label, evidence_sources,
+                     consent_scope, descriptor_json, decision_json, created_at, received_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    antibody_id,
+                    tenant_id,
+                    descriptor_hash,
+                    antibody.reporter_id,
+                    antibody.label,
+                    ",".join(antibody.evidence_sources),
+                    antibody.consent_scope,
+                    _json(antibody.descriptor.to_dict()),
+                    _json(antibody.decision.to_dict()),
+                    antibody.created_at,
+                    received,
+                ),
+            )
+            if cursor.rowcount != 1:
+                return False
+            self._conn.execute(
+                """
+                INSERT INTO mesh_reporters
+                    (tenant_id, reporter_id, trust_weight, contributed, promoted, first_seen_at, last_seen_at)
+                VALUES (?, ?, 1.0, 1, 0, ?, ?)
+                ON CONFLICT(tenant_id, reporter_id) DO UPDATE SET
+                    contributed = contributed + 1,
+                    last_seen_at = excluded.last_seen_at
+                """,
+                (tenant_id, antibody.reporter_id, received, received),
+            )
+            self._audit(
+                tenant_id,
+                "antibody_accepted",
+                {
+                    "antibody_id": antibody_id,
+                    "descriptor_hash": descriptor_hash,
+                    "reporter_id": antibody.reporter_id,
+                    "label": antibody.label,
+                    "sources": list(antibody.evidence_sources),
+                },
+                received,
+            )
+        return True
+
+    def count_recent_antibodies(self, *, tenant_id: str, reporter_id: str, since_iso: str) -> int:
+        row = self._conn.execute(
+            "SELECT COUNT(*) AS n FROM mesh_antibodies WHERE tenant_id=? AND reporter_id=? AND received_at>=?",
+            (tenant_id, reporter_id, since_iso),
+        ).fetchone()
+        return int(row["n"] if row is not None else 0)
+
+    def corroboration_rows(self, *, tenant_id: str, descriptor_hash: str, since_iso: str) -> list[dict[str, Any]]:
+        rows = self._conn.execute(
+            """
+            SELECT a.reporter_id AS reporter_id,
+                   COUNT(*) AS contributions,
+                   MAX(a.received_at) AS last_received_at,
+                   COALESCE(r.trust_weight, 1.0) AS trust_weight,
+                   GROUP_CONCAT(a.evidence_sources) AS evidence_sources,
+                   GROUP_CONCAT(a.antibody_id) AS antibody_ids,
+                   MIN(a.descriptor_json) AS descriptor_json,
+                   MIN(a.label) AS label
+            FROM mesh_antibodies a
+            LEFT JOIN mesh_reporters r
+              ON r.tenant_id = a.tenant_id AND r.reporter_id = a.reporter_id
+            WHERE a.tenant_id=? AND a.descriptor_hash=? AND a.received_at>=?
+            GROUP BY a.reporter_id
+            ORDER BY a.reporter_id
+            """,
+            (tenant_id, descriptor_hash, since_iso),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def candidate_descriptor_hashes(self, *, tenant_id: str, since_iso: str, limit: int = 100) -> list[str]:
+        rows = self._conn.execute(
+            """
+            SELECT descriptor_hash, COUNT(DISTINCT reporter_id) AS reporters, MAX(received_at) AS last_received_at
+            FROM mesh_antibodies
+            WHERE tenant_id=? AND received_at>=?
+            GROUP BY descriptor_hash
+            ORDER BY reporters DESC, last_received_at DESC
+            LIMIT ?
+            """,
+            (tenant_id, since_iso, int(limit)),
+        ).fetchall()
+        return [str(row["descriptor_hash"]) for row in rows]
+
+    # --- replay / trust -----------------------------------------------------------
+
+    def consume_nonce(self, *, tenant_id: str, reporter_id: str, nonce: str, expires_at: str, consumed_at: str | None = None) -> bool:
+        with self._conn:
+            cursor = self._conn.execute(
+                "INSERT OR IGNORE INTO mesh_replays (nonce, tenant_id, reporter_id, expires_at, consumed_at) VALUES (?, ?, ?, ?, ?)",
+                (nonce, tenant_id, reporter_id, expires_at, consumed_at or _now_iso()),
+            )
+        return cursor.rowcount == 1
+
+    def reporter_trust(self, *, tenant_id: str, reporter_id: str) -> float:
+        row = self._conn.execute(
+            "SELECT trust_weight FROM mesh_reporters WHERE tenant_id=? AND reporter_id=?",
+            (tenant_id, reporter_id),
+        ).fetchone()
+        return float(row["trust_weight"]) if row is not None else 1.0
+
+    def set_reporter_trust(self, *, tenant_id: str, reporter_id: str, trust_weight: float) -> None:
+        weight = float(trust_weight)
+        if not 0.0 <= weight <= 1.0:
+            raise ValueError("trust_weight must be in [0, 1]")
+        now = _now_iso()
+        with self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO mesh_reporters (tenant_id, reporter_id, trust_weight, contributed, promoted, first_seen_at, last_seen_at)
+                VALUES (?, ?, ?, 0, 0, ?, ?)
+                ON CONFLICT(tenant_id, reporter_id) DO UPDATE SET trust_weight=excluded.trust_weight
+                """,
+                (tenant_id, reporter_id, weight, now, now),
+            )
+            self._audit(tenant_id, "reporter_trust_set", {"reporter_id": reporter_id, "trust_weight": weight}, now)
+
+    # --- promotions / bundles -----------------------------------------------------
+
+    def record_promotion(self, *, tenant_id: str, descriptor_hash: str, rule: BundleRule, approved_by: str, created_at: str | None = None) -> bool:
+        now = created_at or _now_iso()
+        with self._conn:
+            cursor = self._conn.execute(
+                """
+                INSERT OR IGNORE INTO mesh_promotions
+                    (tenant_id, descriptor_hash, rule_id, rule_json, approved_by, bundle_id, created_at)
+                VALUES (?, ?, ?, ?, ?, NULL, ?)
+                """,
+                (tenant_id, descriptor_hash, rule.rule_id, _json(rule.to_dict()), approved_by, now),
+            )
+            if cursor.rowcount == 1:
+                self._audit(
+                    tenant_id,
+                    "antibody_promoted",
+                    {"descriptor_hash": descriptor_hash, "rule_id": rule.rule_id, "approved_by": approved_by},
+                    now,
+                )
+        return cursor.rowcount == 1
+
+    def promoted_rules(self, *, tenant_id: str) -> list[BundleRule]:
+        rows = self._conn.execute(
+            "SELECT rule_json FROM mesh_promotions WHERE tenant_id=? AND retracted_at IS NULL ORDER BY created_at, rule_id",
+            (tenant_id,),
+        ).fetchall()
+        return [BundleRule.from_dict(json.loads(str(row["rule_json"]))) for row in rows]
+
+    def record_retraction(self, *, tenant_id: str, rule_id: str, approved_by: str, created_at: str | None = None) -> bool:
+        now = created_at or _now_iso()
+        with self._conn:
+            cursor = self._conn.execute(
+                "UPDATE mesh_promotions SET retracted_at=? WHERE tenant_id=? AND rule_id=? AND retracted_at IS NULL",
+                (now, tenant_id, rule_id),
+            )
+            if cursor.rowcount == 1:
+                self._audit(tenant_id, "antibody_retracted", {"rule_id": rule_id, "approved_by": approved_by}, now)
+        return cursor.rowcount == 1
+
+    def active_rule_ids(self, *, tenant_id: str) -> list[str]:
+        rows = self._conn.execute(
+            "SELECT rule_id FROM mesh_promotions WHERE tenant_id=? AND retracted_at IS NULL ORDER BY rule_id",
+            (tenant_id,),
+        ).fetchall()
+        return [str(row["rule_id"]) for row in rows]
+
+    def active_promotions(self, *, tenant_id: str) -> list[dict[str, Any]]:
+        rows = self._conn.execute(
+            "SELECT rule_id, descriptor_hash, approved_by, created_at FROM mesh_promotions WHERE tenant_id=? AND retracted_at IS NULL ORDER BY created_at, rule_id",
+            (tenant_id,),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def next_bundle_version(self, *, tenant_id: str) -> int:
+        row = self._conn.execute(
+            "SELECT COALESCE(MAX(version), 0) + 1 AS next FROM mesh_bundles WHERE tenant_id=?",
+            (tenant_id,),
+        ).fetchone()
+        return int(row["next"] if row is not None else 1)
+
+    def save_bundle(self, *, tenant_id: str, bundle: ImmunityBundle) -> bool:
+        with self._conn:
+            cursor = self._conn.execute(
+                """
+                INSERT OR IGNORE INTO mesh_bundles
+                    (bundle_id, tenant_id, version, bundle_hash, bundle_json, signer_key_id, created_at, expires_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    bundle.bundle_id,
+                    tenant_id,
+                    int(bundle.version),
+                    bundle.bundle_hash(),
+                    _json(bundle.to_dict()),
+                    bundle.signature.key_id if bundle.signature is not None else None,
+                    bundle.created_at,
+                    bundle.expires_at,
+                ),
+            )
+            if cursor.rowcount == 1:
+                self._audit(
+                    tenant_id,
+                    "bundle_published",
+                    {"bundle_id": bundle.bundle_id, "version": int(bundle.version), "rules": len(bundle.rules)},
+                    _now_iso(),
+                )
+        return cursor.rowcount == 1
+
+    def latest_bundle(self, *, tenant_id: str) -> dict[str, Any] | None:
+        row = self._conn.execute(
+            """
+            SELECT bundle_id, version, bundle_hash, bundle_json, signer_key_id, created_at, expires_at
+            FROM mesh_bundles WHERE tenant_id=? ORDER BY version DESC LIMIT 1
+            """,
+            (tenant_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        return {
+            "bundle_id": str(row["bundle_id"]),
+            "version": int(row["version"]),
+            "bundle_hash": str(row["bundle_hash"]),
+            "bundle": json.loads(str(row["bundle_json"])),
+            "signer_key_id": row["signer_key_id"],
+            "created_at": str(row["created_at"]),
+            "expires_at": str(row["expires_at"]),
+        }
+
+    def status(self, *, tenant_id: str) -> dict[str, Any]:
+        def count(sql: str) -> int:
+            row = self._conn.execute(sql, (tenant_id,)).fetchone()
+            return int(row["n"] if row is not None else 0)
+
+        return {
+            "tenant_id": tenant_id,
+            "antibodies": count("SELECT COUNT(*) AS n FROM mesh_antibodies WHERE tenant_id=?"),
+            "reporters": count("SELECT COUNT(*) AS n FROM mesh_reporters WHERE tenant_id=?"),
+            "promotions": count("SELECT COUNT(*) AS n FROM mesh_promotions WHERE tenant_id=? AND retracted_at IS NULL"),
+            "retracted": count("SELECT COUNT(*) AS n FROM mesh_promotions WHERE tenant_id=? AND retracted_at IS NOT NULL"),
+            "bundles": count("SELECT COUNT(*) AS n FROM mesh_bundles WHERE tenant_id=?"),
+        }
+
+    # --- retention / audit --------------------------------------------------------
+
+    def prune(self, *, antibody_before_iso: str, audit_before_iso: str, replay_before_iso: str) -> dict[str, int]:
+        with self._conn:
+            antibodies = self._conn.execute("DELETE FROM mesh_antibodies WHERE received_at < ?", (antibody_before_iso,)).rowcount
+            audit = self._conn.execute("DELETE FROM mesh_audit WHERE created_at < ?", (audit_before_iso,)).rowcount
+            replays = self._conn.execute("DELETE FROM mesh_replays WHERE expires_at < ?", (replay_before_iso,)).rowcount
+        return {"antibodies": antibodies, "audit": audit, "replays": replays}
+
+    def list_audit(self, *, tenant_id: str, limit: int = 100) -> list[dict[str, Any]]:
+        rows = self._conn.execute(
+            "SELECT id, event_type, detail_json, created_at FROM mesh_audit WHERE tenant_id=? ORDER BY id DESC LIMIT ?",
+            (tenant_id, int(limit)),
+        ).fetchall()
+        return [
+            {"id": int(row["id"]), "event_type": str(row["event_type"]), "detail": json.loads(str(row["detail_json"])), "created_at": str(row["created_at"])}
+            for row in rows
+        ]
+
+    def _audit(self, tenant_id: str, event_type: str, detail: dict[str, Any], created_at: str) -> None:
+        self._conn.execute(
+            "INSERT INTO mesh_audit (tenant_id, event_type, detail_json, created_at) VALUES (?, ?, ?, ?)",
+            (tenant_id, event_type, _json(detail), created_at),
+        )
+
+
+__all__ = ["MeshStore"]

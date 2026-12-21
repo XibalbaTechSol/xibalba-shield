@@ -1,0 +1,90 @@
+"""Composition of immunity-bundle rules with the local cascade.
+
+The mesh is **not** a tier. :func:`mesh_overlay` composes with whatever Tier 1
+already decided:
+
+- an existing ``deny``/``contain`` is never weakened;
+- a mesh rule can only ``escalate`` or turn a would-be ``allow`` into ``log_only``;
+- a mesh rule can never produce ``allow``;
+- a bundle ``contain`` rule is applied as ``escalate`` in v1 (promotion refuses
+  ``contain`` until measured false-positive rates exist).
+
+:func:`bundle_facts` emits the OPA data document for ``data.shield.mesh.<bundle_id>``.
+Installing that document into the signed OPA pack is deliberately deferred: the base
+pack is hash-pinned, so v1 applies the same semantics in-process via the overlay.
+"""
+
+from __future__ import annotations
+
+import re
+from copy import deepcopy
+from typing import Any
+
+from ..schemas.antibody import BundleRule, ImmunityBundle
+from ..schemas.events import PolicyDecision
+
+_DECISION_SEVERITY_RANK = {"low": 0, "medium": 1, "high": 2, "critical": 3}
+_SEVERITY_TO_DECISION = {
+    "informational": "low",
+    "low": "low",
+    "medium": "medium",
+    "high": "high",
+    "critical": "critical",
+}
+
+
+def mesh_namespace(bundle: ImmunityBundle) -> str:
+    segment = re.sub(r"[^A-Za-z0-9_]", "_", bundle.bundle_id)
+    return f"shield.mesh.{segment}"
+
+
+def bundle_facts(bundle: ImmunityBundle) -> dict[str, Any]:
+    """OPA data document for ``data.shield.mesh.<bundle_id>`` (facts only)."""
+    return {
+        "bundle_id": bundle.bundle_id,
+        "version": int(bundle.version),
+        "created_at": bundle.created_at,
+        "expires_at": bundle.expires_at,
+        "rules": {
+            rule.rule_id: {
+                "action": rule.action,
+                "severity": rule.severity,
+                "confidence": float(rule.confidence),
+                "match": dict(rule.match),
+            }
+            for rule in bundle.rules
+        },
+    }
+
+
+def mesh_overlay(base: PolicyDecision, rule: BundleRule) -> PolicyDecision:
+    """Return a copy of ``base`` adjusted by one mesh rule, never weakened.
+
+    The returned decision keeps the base ``rule`` reference and ``tier``: the mesh
+    contributes evidence, not a new decision tier.
+    """
+    out = deepcopy(base)
+    out.decision.evidence.append(f"mesh rule {rule.rule_id}: {rule.action} ({rule.severity})")
+
+    if out.decision.action in ("deny", "contain"):
+        return out
+
+    if rule.action == "observe":
+        if out.decision.action == "allow":
+            out.decision.action = "log_only"
+            out.decision.reason = f"MESH_OBSERVE: {out.decision.reason}"
+    elif rule.action == "contain":
+        # v1 never introduces containment through the mesh; escalate instead.
+        out.decision.action = "escalate"
+        out.decision.reason = f"MESH_CONTAIN_DEFERRED({rule.rule_id}): {out.decision.reason}"
+    else:
+        out.decision.action = "escalate"
+        out.decision.reason = f"MESH_ESCALATE({rule.rule_id}): {out.decision.reason}"
+
+    mapped = _SEVERITY_TO_DECISION.get(rule.severity, "low")
+    if _DECISION_SEVERITY_RANK.get(mapped, 0) > _DECISION_SEVERITY_RANK.get(out.decision.severity, 0):
+        out.decision.severity = mapped
+    return out
+
+
+__all__ = ["bundle_facts", "mesh_namespace", "mesh_overlay"]

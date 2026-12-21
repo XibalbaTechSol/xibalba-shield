@@ -56,12 +56,18 @@ shield/
 ├── slm_backend.py       # Tier 2 of the A2A cascade — local SLM (Qwen2.5-0.5B) for semantic
 │                        # judgment beyond static Rego rules; `--slm-backend {none,simulated,local}`
 ├── guardrail_hooks/     # all 6 hook points, all real — spec §4.4
+├── immunity/            # Shield Mesh endpoint side: class-only behavior compiler (Tier-2
+│                        # DescriptorSlmBackend), consent/pseudonymization, signed antibody
+│                        # and bundle crypto, bundle cache/matcher/rollback, best-effort
+│                        # client + outbox, unified-ontology (`xb:` v0.4) projection
 ├── integrity_exporter/  # Wraps integrity-sdk: real BCC signing + telemetry — spec §4.5
 │                        # spool.py: durable SQLite retry queue for failed BCC submissions
 │                        # (2026-09-05); preflight.py: real DID/bcc_middleware/Oracle
 │                        # readback check, `shield preflight` CLI command
 ├── integrations/        # SIEM/SOAR export adapters (siem.py)
 ├── backend/              # FastAPI-style backend API + store — separate `shield-backend` CLI entry
+│                        # mesh control plane: backend/mesh.py (intake, corroboration quorum,
+│                        # promotion, signed bundles) + mesh_store.py (tenant-scoped tables)
 ├── config/               # Config loader, hot reload, policy-pack distribution
 ├── schemas/             # Event classes (§5) + policy rule shape (§7), canonical, no renaming
 ├── release/             # Package signing + versioned-release/symlink rollback (2026-09-06)

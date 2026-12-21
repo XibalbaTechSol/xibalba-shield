@@ -213,6 +213,17 @@ Tier 3 (A2A Escalation):                  └──────→ Cloud Frontie
 2. **Tier 2 (Local Xibalba SLM, real inference, observation-only):** A local Small Language Model analyzes semantic intent and detects zero-day anomalies without sending telemetry to the cloud. Measured on the real 491 MB Qwen2.5-0.5B quantized model (CPU, 2026-12-10): 2.9–5.3 s per decision, and a CONTAIN bias — `git status --porcelain` was contained at 0.844 confidence. It is wired and tested, but it is not accurate enough to freeze processes with, so it stays observation-only until the trained student model exists.
 3. **Tier 3 (Cloud Frontier Inference, real and exercised live):** When the local SLM encounters ambiguous events, Shield escalates bounded, redacted evidence to a cloud frontier model through a structured Agent-to-Agent (A2A) payload. Implemented end to end (`tier3_evidence.py`, `tier3_consumer.py`, `tier3_safety.py`, `tier3_tokenlab_backend.py`) and exercised against AMD Token Lab on 2026-12-10: reverse shell → `confirm`, credential exfiltration → `confirm`, benign build → `uncertain`. It fails closed on every provider error, and it is `shadow` by default: its `release` verdict is not yet gated on adjudicator quality, so `enforce` mode should not be used yet.
 
+### Shield Mesh: herd immunity without raw telemetry
+
+Shield Mesh (real, tenant-only v1) adds a cross-endpoint learning layer around the cascade. It is **not a fourth tier** and never sits on the enforcement path:
+
+- Endpoints compile a local detection into a content-free, signed **Behavior Antibody** — a class-only descriptor (behavior class, capability classes, target classes, agent/tool/model classes, taint classes) with no command lines, paths, addresses, prompts or model output.
+- The backend promotes a behavior only after corroboration by at least three independent reporters (weighted quorum), and refuses `contain` rules in v1. Tier-2-only evidence additionally requires operator approval.
+- Promoted rules ship as signed, versioned **Immunity Bundles**. Endpoints verify signature and expiry, cache atomically, support rollback, and compose rules with Tier 1 through an overlay that can only escalate or observe — never allow, never weaken a deny/contain.
+- Records project onto the shared Xibalba ontology (`xb:` v0.4) instead of inventing a parallel identity model.
+
+Current limits: tenant-only sharing (no cross-tenant or global), Linux + MCP runtime first, zero-shot Qwen2.5-0.5B as the descriptor compiler (no training), and in-process rule application — OPA fact documents are generated but not yet installed into the hash-pinned policy pack. See `docs/design/immunity-mesh.md`.
+
 
 ### Community: help build Tier 2
 

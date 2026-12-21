@@ -163,7 +163,7 @@ class SlmBackend(Protocol):
     def evaluate(self, event: NormalizedEvent, ctx: EvaluationContext) -> PolicyDecision: ...
 ```
 
-Two implementations exist:
+Implementations include:
 
 - **`SimulatedSlmBackend`** — deterministic, keyword-pattern-based, explicitly labeled synthetic
   in every decision's `reason` field. Exists so the Tier-2 escalation path is testable in CI
@@ -174,11 +174,23 @@ Two implementations exist:
   load, Flask app construction). Optional dependency (`llama-cpp-python` + a local model file);
   raises `RuntimeError` with an actionable message if either is missing, rather than silently
   falling back to another tier.
+- **`DescriptorSlmBackend`** (`--slm-backend descriptor`) — zero-shot behavior compiler for the
+  Shield Mesh (`docs/design/immunity-mesh.md`). Its JSON is grammar-constrained to the class
+  enums in `shield/schemas/antibody.py`, and it projects only those keys, so it returns a
+  content-free `BehaviorDescriptor` instead of free text. The descriptor is advisory: below the
+  calibrated confidence threshold (default 0.70) the decision fails closed to `escalate`. Same
+  optional dependencies and failure posture as `LocalSlmBackend`. No training is involved.
 
 `EventRouter` accepts an optional `slm_backend: SlmBackend | None = None`. `None` (the CLI default,
 `--slm-backend none`) preserves pre-2026-08-12 behavior exactly — the Tier-2 code path is never
 entered. A backend raising an exception must never take down the router; the router falls back to
 Tier 1's original decision and logs the failure loudly.
+
+Shield Mesh bundles are consumed as signed, versioned data alongside the cascade, never as a new
+tier: `shield/immunity/bundle.py` verifies signature and expiry, caches atomically with rollback,
+and matches class-only descriptors; `shield/immunity/policy.py` composes a matched rule with the
+Tier-1 decision so it can only escalate or observe, never allow or weaken a deny/contain. See
+`docs/design/immunity-mesh.md`.
 
 ### 3.4.3 Community Dependency (explicit, not implied)
 
