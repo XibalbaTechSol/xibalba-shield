@@ -144,6 +144,43 @@ Promotion requires quorum (default: 3 independent reporters, weighted sum ≥ 2.
 within the 30-day decay window. Advisory-only (Tier 2) evidence additionally
 requires `approved_by`.
 
+## Storage backend (SQLite default, PostgreSQL)
+
+`MeshStore` runs on SQLite by default (the backend's normal state file) and on
+PostgreSQL when configured. Only the mesh tables move; the rest of the backend
+keeps its SQLite file.
+
+| Setting | Purpose | Default |
+|---|---|---|
+| `SHIELD_MESH_POSTGRES_URL` | `postgres://`/`postgresql://` DSN for the mesh store | unset (SQLite) |
+
+It is intentionally **not** `DATABASE_URL`: that variable points at the Supabase
+snapshot the backend restores/checkpoints its SQLite state from, and mesh tables
+must not land there. `psycopg[binary]` is already a base dependency
+(`pyproject.toml`), so no extra install is needed. Tables are unqualified, so they
+live in the connection's `search_path` (normally `public`). `MeshStore.init_schema()`
+creates every table/index and applies the same in-place migrations as SQLite
+(`information_schema` replaces `PRAGMA table_info`). JSON documents and ISO
+timestamps stay `TEXT` on both backends so reads and aggregates behave identically.
+
+Run the shared contract suite locally against a disposable server:
+
+```bash
+docker run --rm -d --name shield-mesh-pg \
+  -e POSTGRES_USER=shield -e POSTGRES_PASSWORD=shield -e POSTGRES_DB=shield \
+  -p 5432:5432 postgres:16
+export SHIELD_TEST_POSTGRES_DSN=postgresql://shield:shield@127.0.0.1:5432/shield
+.venv/bin/python -m pytest -q tests/test_mesh_store_contract.py
+
+# Without the DSN the same module runs SQLite and skips PostgreSQL cleanly.
+.venv/bin/python -m pytest -q tests/test_mesh_store_contract.py
+```
+
+Each PostgreSQL test creates a uniquely named throwaway schema and drops it on
+teardown, so runs never collide. CI runs the same module in the
+`mesh-postgres-tests` job (a `postgres:16` service container) only when mesh or
+backend files change.
+
 ## Distribution and rollback
 
 `POST /api/shield/mesh/promote` promotes a candidate and compiles the next bundle
@@ -277,6 +314,7 @@ The mesh runtime is portable Python and runs on Linux, macOS and Windows:
 | Part | Linux | macOS | Windows |
 |---|---|---|---|
 | Backend control plane + SQLite store | yes | yes | yes |
+| Backend mesh store on PostgreSQL | yes | yes | yes |
 | `shield mesh` client, bundle cache, outbox | yes | yes | yes |
 | Descriptor compiler and policy overlay | yes | yes | yes |
 | MCP / agent runtime event source | yes | yes | yes |
@@ -285,7 +323,9 @@ The mesh runtime is portable Python and runs on Linux, macOS and Windows:
 CI runs `tests/test_mesh_store.py`, `tests/test_immunity_bundle.py`,
 `tests/test_mesh_client.py` and `tests/test_mesh_policy_precedence.py` on all three
 OSes (`.github/workflows/ci.yml`, job `mesh-cross-platform`); the full suite still
-runs on Linux.
+runs on Linux. The PostgreSQL parity contract
+(`tests/test_mesh_store_contract.py`) runs in the path-filtered
+`mesh-postgres-tests` job against a `postgres:16` service container.
 
 Filesystem differences are handled in one place, `shield/immunity/fsutil.py`:
 
