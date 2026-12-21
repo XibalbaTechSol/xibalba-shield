@@ -1423,6 +1423,7 @@ def _mesh(args: argparse.Namespace) -> int:
 
     from .immunity.bundle import BundleCache, verify_bundle_document
     from .immunity.client import MeshClient, MeshClientConfig, MeshOutbox
+    from .immunity.keyring import KeyringError, load_keyring
     from .schemas.antibody import Antibody
 
     try:
@@ -1430,6 +1431,30 @@ def _mesh(args: argparse.Namespace) -> int:
     except ValueError as exc:
         print(f"error: {exc}")
         return 2
+
+    # A keyring can come from --keyring or $SHIELD_MESH_KEYRING. It carries key
+    # state and validity windows; the flat --trusted-key mapping stays supported.
+    keyring_path = getattr(args, "keyring", None)
+    if keyring_path is None and args.mesh_command in ("verify", "fetch", "keyring"):
+        env_value = os.environ.get("SHIELD_MESH_KEYRING")
+        keyring_path = Path(env_value) if env_value else None
+    trusted = trusted_keys
+    if keyring_path is not None:
+        if trusted_keys:
+            print("error: use either --keyring/SHIELD_MESH_KEYRING or --trusted-key, not both")
+            return 2
+        try:
+            trusted = load_keyring(keyring_path)
+        except KeyringError as exc:
+            print(f"error: {exc}")
+            return 2
+
+    if args.mesh_command == "keyring":
+        if keyring_path is None:
+            print("error: --keyring or SHIELD_MESH_KEYRING is required")
+            return 2
+        print(_json.dumps({"source": trusted.source, "keys": trusted.describe()}, indent=2, sort_keys=True))
+        return 0
 
     if args.mesh_command in ("status", "list"):
         cache = BundleCache(args.bundle_dir, tenant_id=args.tenant_id)
@@ -1473,7 +1498,9 @@ def _mesh(args: argparse.Namespace) -> int:
         except (OSError, _json.JSONDecodeError) as exc:
             print(f"error: cannot read bundle: {exc}")
             return 2
-        result = verify_bundle_document(raw, trusted_keys=trusted_keys)
+        result = verify_bundle_document(
+            raw, trusted_keys=trusted, require_current_key=getattr(args, "require_current_key", False)
+        )
         print("verified" if result.verified else f"rejected: {result.reason}")
         return 0 if result.verified else 1
 
@@ -1499,7 +1526,7 @@ def _mesh(args: argparse.Namespace) -> int:
             print("no immunity bundle published for this tenant")
             return 0
         result = BundleCache(args.bundle_dir, tenant_id=args.tenant_id).install(
-            bundle, trusted_keys=trusted_keys
+            bundle, trusted_keys=trusted
         )
         if not result.verified:
             print(f"rejected: {result.reason}")
@@ -1956,6 +1983,12 @@ def main(argv: list[str] | None = None) -> int:
     p_mesh_verify = mesh_sub.add_parser("verify", help="verify a bundle file's signature and expiry")
     p_mesh_verify.add_argument("--bundle", type=Path, required=True, help="ImmunityBundle JSON file")
     p_mesh_verify.add_argument("--trusted-key", action="append", default=[], metavar="KEY_ID=BASE64_PUBKEY")
+    p_mesh_verify.add_argument("--keyring", type=Path, default=None, help="mesh keyring JSON (default: $SHIELD_MESH_KEYRING)")
+    p_mesh_verify.add_argument(
+        "--require-current-key",
+        action="store_true",
+        help="accept only if the signing key is also trusted now (acceptance, not audit)",
+    )
 
     p_mesh_fetch = mesh_sub.add_parser("fetch", help="fetch, verify and install the latest tenant bundle")
     p_mesh_fetch.add_argument("--backend-url", required=True)
@@ -1964,6 +1997,10 @@ def main(argv: list[str] | None = None) -> int:
     p_mesh_fetch.add_argument("--device-token", default="")
     p_mesh_fetch.add_argument("--bundle-dir", type=Path, required=True, help="immunity bundle cache root")
     p_mesh_fetch.add_argument("--trusted-key", action="append", default=[], metavar="KEY_ID=BASE64_PUBKEY")
+    p_mesh_fetch.add_argument("--keyring", type=Path, default=None, help="mesh keyring JSON (default: $SHIELD_MESH_KEYRING)")
+
+    p_mesh_keyring = mesh_sub.add_parser("keyring", help="inspect a mesh signing keyring and its key states")
+    p_mesh_keyring.add_argument("--keyring", type=Path, default=None, help="mesh keyring JSON (default: $SHIELD_MESH_KEYRING)")
 
     p_mesh_contribute = mesh_sub.add_parser("contribute", help="contribute a signed antibody file, spooling on failure")
     p_mesh_contribute.add_argument("--backend-url", required=True)

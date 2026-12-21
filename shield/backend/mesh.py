@@ -26,6 +26,7 @@ from typing import Any, Callable, Mapping
 
 from ..immunity.antibody import verify_antibody_signature
 from ..immunity.bundle import bundle_id_for, descriptor_tokens, rule_id_for, sign_bundle, token_set_similarity
+from ..immunity.keyring import KeyringError, MeshKeyring
 from ..schemas.antibody import Antibody, BehaviorDescriptor, BundleProvenance, BundleRule, ImmunityBundle
 from .mesh_store import MeshStore
 
@@ -116,6 +117,7 @@ class MeshControlPlane:
         bundle_ttl_days: int = 30,
         signer_keypair: Any = None,
         signer_key_id: str = "mesh-root-1",
+        signer_keyring: MeshKeyring | None = None,
         clustering: str | None = None,
         fuzzy_threshold: float | None = None,
         adaptive_floor: float | None = None,
@@ -132,6 +134,7 @@ class MeshControlPlane:
         self.bundle_ttl_days = max(1, int(bundle_ttl_days))
         self.signer_keypair = signer_keypair
         self.signer_key_id = signer_key_id
+        self.signer_keyring = signer_keyring
         # Clustering is a setting: exact (default), fuzzy, or adaptive. Adaptive picks a
         # threshold per query from the observed similarity distribution, clamped to
         # [floor, ceiling] -- the bounds are the security parameter, not the quantile.
@@ -444,6 +447,11 @@ class MeshControlPlane:
             rules=rules,
         )
         if self.signer_keypair is not None:
+            if self.signer_keyring is not None:
+                try:
+                    self.signer_keyring.resolve(self.signer_key_id, at=now)
+                except KeyringError as exc:
+                    raise MeshError(f"mesh signer key is not usable: {exc}") from exc
             bundle = sign_bundle(bundle, self.signer_keypair, key_id=self.signer_key_id)
         self.store.save_bundle(tenant_id=tenant_id, bundle=bundle)
         return bundle
@@ -463,7 +471,9 @@ class MeshControlPlane:
     def latest_bundle(self, *, tenant_id: str) -> dict[str, Any] | None:
         return self.store.latest_bundle(tenant_id=tenant_id)
 
-    def trusted_bundle_keys(self) -> dict[str, str]:
+    def trusted_bundle_keys(self) -> Mapping[str, str] | MeshKeyring:
+        if self.signer_keyring is not None:
+            return self.signer_keyring
         if self.signer_keypair is None:
             return {}
         import base64

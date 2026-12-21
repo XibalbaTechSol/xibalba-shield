@@ -19,8 +19,13 @@ from integrity_sdk.did import Keypair, verify_signature
 from ..canonical import canonical_bytes
 from ..schemas.antibody import AntibodySchemaError, BehaviorDescriptor, BundleRule, ImmunityBundle, SignatureBlock
 from .fsutil import atomic_write
+from .keyring import KeyringError, MeshKeyring
 
 BUNDLE_SIGNATURE_SUITE = "ed25519"
+
+# The legacy flat ``{key_id: base64_public_key}`` mapping stays accepted; a
+# :class:`~shield.immunity.keyring.MeshKeyring` adds state and validity windows.
+TrustedKeys = Mapping[str, str] | MeshKeyring
 
 
 def bundle_signing_bytes(bundle: ImmunityBundle) -> bytes:
@@ -54,13 +59,33 @@ def sign_bundle(bundle: ImmunityBundle, keypair: Keypair, *, key_id: str) -> Imm
     )
 
 
-def verify_bundle_signature(bundle: ImmunityBundle, trusted_keys: Mapping[str, str]) -> bool:
-    """Verify against ``{key_id: base64_public_key}``. False on any malformed input."""
+def _resolve_public_key(
+    trusted_keys: TrustedKeys,
+    key_id: str,
+    *,
+    at: datetime,
+    historical: bool = False,
+) -> tuple[str | None, str | None]:
+    """Return ``(public_key_b64, reason)``. Exactly one of the two is None.
+
+    A keyring applies state and validity-window checks at ``at``; the legacy
+    mapping trusts every key it lists, exactly as before. ``historical`` audits a
+    past moment (window only) instead of present-tense trust.
+    """
+    if isinstance(trusted_keys, MeshKeyring):
+        try:
+            return trusted_keys.public_key_for(key_id, at=at, historical=historical), None
+        except KeyringError as exc:
+            return None, str(exc)
+    public_key_b64 = trusted_keys.get(key_id)
+    if not public_key_b64:
+        return None, f"signing key {key_id!r} is not trusted"
+    return public_key_b64, None
+
+
+def _verify_with_public_key(bundle: ImmunityBundle, public_key_b64: str) -> bool:
     block = bundle.signature
     if block is None or block.alg != BUNDLE_SIGNATURE_SUITE:
-        return False
-    public_key_b64 = trusted_keys.get(block.key_id)
-    if not public_key_b64:
         return False
     try:
         signature = base64.b64decode(block.sig, validate=True)
@@ -71,6 +96,30 @@ def verify_bundle_signature(bundle: ImmunityBundle, trusted_keys: Mapping[str, s
         return verify_signature(public_key, bundle_signing_bytes(bundle), signature, suite=BUNDLE_SIGNATURE_SUITE)
     except Exception:  # noqa: BLE001 - malformed keys must verify False, never raise
         return False
+
+
+def verify_bundle_signature(
+    bundle: ImmunityBundle,
+    trusted_keys: TrustedKeys,
+    *,
+    at: datetime | None = None,
+) -> bool:
+    """Verify a bundle's signature. False on any malformed input.
+
+    ``trusted_keys`` is either the legacy ``{key_id: base64_public_key}``
+    mapping or a :class:`MeshKeyring`. For a keyring, ``at`` is the reference
+    time for key state and validity windows (default: verification time) --
+    :func:`verify_bundle` passes the bundle's ``created_at`` instead.
+    """
+    block = bundle.signature
+    if block is None or block.alg != BUNDLE_SIGNATURE_SUITE:
+        return False
+    public_key_b64, _reason = _resolve_public_key(
+        trusted_keys, block.key_id, at=at or datetime.now(timezone.utc)
+    )
+    if public_key_b64 is None:
+        return False
+    return _verify_with_public_key(bundle, public_key_b64)
 
 
 def _parse_timestamp(value: str) -> datetime:
@@ -90,17 +139,48 @@ class BundleVerification:
 def verify_bundle(
     bundle: ImmunityBundle,
     *,
-    trusted_keys: Mapping[str, str],
+    trusted_keys: TrustedKeys,
     now: datetime | None = None,
+    require_current_key: bool = False,
 ) -> BundleVerification:
-    """Verify signature and expiry. Fail-closed; never raises on untrusted input."""
-    if not verify_bundle_signature(bundle, trusted_keys):
+    """Verify signature and expiry. Fail-closed; never raises on untrusted input.
+
+    Two modes, both keeping the signature check:
+
+    - **Historical** (default, ``require_current_key=False``): a keyring is
+      evaluated at the bundle's signed ``created_at``. A bundle signed while a key
+      was valid stays verifiable after that key's window closes -- useful for
+      auditing and for explaining an old bundle.
+    - **Acceptance** (``require_current_key=True``): additionally require the key
+      to be trusted at ``now``. This is what admits a bundle into the herd, and it
+      closes the backdating hole where a holder of a retired/expired key mints a
+      new bundle dated inside the old key's window.
+
+    The legacy flat mapping carries no state or windows, so both modes treat it
+    exactly as before.
+    """
+    block = bundle.signature
+    if block is None or block.alg != BUNDLE_SIGNATURE_SUITE:
+        return BundleVerification(False, "bundle is unsigned or uses an unsupported signature algorithm")
+    try:
+        created = _parse_timestamp(bundle.created_at)
+    except (TypeError, ValueError):
+        return BundleVerification(False, "bundle has a malformed created_at")
+    current = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    public_key_b64, reason = _resolve_public_key(trusted_keys, block.key_id, at=created, historical=True)
+    if public_key_b64 is None:
+        return BundleVerification(False, reason or "bundle signing key is not trusted")
+    if require_current_key and isinstance(trusted_keys, MeshKeyring):
+        try:
+            trusted_keys.resolve(block.key_id, at=current)
+        except KeyringError as exc:
+            return BundleVerification(False, f"signing key is not trusted at verification time: {exc}")
+    if not _verify_with_public_key(bundle, public_key_b64):
         return BundleVerification(False, "bundle signature does not verify against a trusted key")
     try:
         expires = _parse_timestamp(bundle.expires_at)
     except (TypeError, ValueError):
         return BundleVerification(False, "bundle has a malformed expires_at")
-    current = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     if expires <= current:
         return BundleVerification(False, f"bundle expired at {bundle.expires_at}")
     return BundleVerification(True, None, bundle)
@@ -109,14 +189,17 @@ def verify_bundle(
 def verify_bundle_document(
     raw: Any,
     *,
-    trusted_keys: Mapping[str, str],
+    trusted_keys: TrustedKeys,
     now: datetime | None = None,
+    require_current_key: bool = False,
 ) -> BundleVerification:
     try:
         bundle = ImmunityBundle.from_dict(raw)
     except (AntibodySchemaError, TypeError, ValueError) as exc:
         return BundleVerification(False, f"malformed bundle ({type(exc).__name__})")
-    return verify_bundle(bundle, trusted_keys=trusted_keys, now=now)
+    return verify_bundle(
+        bundle, trusted_keys=trusted_keys, now=now, require_current_key=require_current_key
+    )
 
 
 class BundleCache:
@@ -163,14 +246,18 @@ class BundleCache:
         self,
         bundle: ImmunityBundle | Mapping[str, Any],
         *,
-        trusted_keys: Mapping[str, str],
+        trusted_keys: TrustedKeys,
         now: datetime | None = None,
     ) -> BundleVerification:
         try:
             candidate = bundle if isinstance(bundle, ImmunityBundle) else ImmunityBundle.from_dict(bundle)
         except (AntibodySchemaError, TypeError, ValueError) as exc:
             return BundleVerification(False, f"malformed bundle ({type(exc).__name__})")
-        verification = verify_bundle(candidate, trusted_keys=trusted_keys, now=now)
+        # Admission, not audit: a backdated bundle from a retired/expired key
+        # must not enter the herd even though its created_at was in-window.
+        verification = verify_bundle(
+            candidate, trusted_keys=trusted_keys, now=now, require_current_key=True
+        )
         if not verification.verified:
             return verification
         active = self.current()
