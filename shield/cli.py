@@ -695,6 +695,26 @@ def _run(args: argparse.Namespace) -> int:
         from .agent_core.slm_backend import build_slm_backend
 
         slm_backend = build_slm_backend(args.slm_backend)
+        bundle_dir = getattr(args, "mesh_bundle_dir", None)
+        if bundle_dir is not None:
+            from .immunity.bundle import BundleCache
+            from .immunity.policy import bundle_exemplars
+
+            cached = BundleCache(bundle_dir, tenant_id=device_config.tenant_id).current()
+            if cached is None:
+                print(
+                    f"shield run: no cached immunity bundle for tenant {device_config.tenant_id!r} "
+                    f"under {bundle_dir}; continuing without herd exemplars",
+                    file=sys.stderr,
+                )
+            elif not hasattr(slm_backend, "set_exemplars"):
+                print(
+                    "shield run: --mesh-bundle-dir feeds the descriptor SLM; "
+                    f"it has no effect on --slm-backend {args.slm_backend}",
+                    file=sys.stderr,
+                )
+            else:
+                slm_backend.set_exemplars(bundle_exemplars(cached))
     except (RuntimeError, ValueError) as exc:
         print(f"shield run: {exc}", file=sys.stderr)
         return 1
@@ -1688,6 +1708,9 @@ def main(argv: list[str] | None = None) -> int:
                             "pattern match -- no model required), 'local' (real Qwen2.5-0.5B "
                             "chat inference), 'classifier' (zero-shot single-pass logprob classifier), "
                             "or 'descriptor' (Shield Mesh behavior compiler -- class-only descriptor, advisory)")
+    p_run.add_argument("--mesh-bundle-dir", type=Path, default=None,
+                       help="local immunity bundle cache root; the tenant's cached bundle supplies "
+                            "class-level herd exemplars to --slm-backend descriptor (advisory only)")
     p_run.add_argument("--tier3-backend", choices=("none", "http", "tokenlab"), default="none",
                        help="Post-containment Tier-3 adjudication backend: 'none', 'http', or 'tokenlab'")
     p_run.add_argument("--tier3-endpoint", default="")
