@@ -39,15 +39,18 @@ Key states:
 - `active` — authorized to sign; trusted to verify.
 - `next` — staged successor; trusted to verify during the overlap, not yet the
   signing key.
-- `retired` — withdrawn (rotation complete or suspected compromise). Always
-  rejected, whatever its window says. This is the revocation path.
+- `retired` — withdrawn (rotation complete or suspected compromise). Never
+  trusted in the present, whatever its window says. This is the revocation path.
 
 Each entry may also carry `not_before` / `not_after`. An entry is trusted only
 when its state is `active` or `next` **and** the reference time is inside that
-window. A bundle is checked at its signed `created_at`; undated material is
-checked at verification time. Expiry is evaluated at that reference time, and
-`retired` wins over every window. Unknown key ids and malformed keyrings fail
-closed.
+window. Historical verification checks a bundle at its signed `created_at`;
+**acceptance** (fetch/install, and `shield mesh verify --require-current-key`)
+additionally requires the key to be trusted at verification time. Undated
+material is checked at verification time. Expiry is evaluated at the relevant
+reference time. A retired key can still audit-verify old material dated inside
+its window, but is never accepted now. Unknown key ids and malformed keyrings
+fail closed.
 
 ```json
 {

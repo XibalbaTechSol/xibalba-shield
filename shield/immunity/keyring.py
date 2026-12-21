@@ -8,8 +8,11 @@ key that is still current. :class:`MeshKeyring` adds the missing state:
 - ``active`` -- authorized to sign and trusted to verify.
 - ``next`` -- the staged successor; trusted to verify during the overlap, not yet
   the key an operator signs with.
-- ``retired`` -- withdrawn (rotation complete, or a suspected compromise). Always
-  rejected, whatever its validity window says. This is the revocation path.
+- ``retired`` -- withdrawn (rotation complete, or a suspected compromise). Not
+  trusted in the present, whatever its validity window says. This is the
+  revocation path. A historical audit may still verify material dated inside the
+  key's window, because that asks "was this valid when signed", not "do we admit
+  it now".
 
 Each entry may also carry ``not_before`` / ``not_after``. An entry is trusted at a
 moment only when its state is ``active`` or ``next`` *and* the moment falls inside
@@ -19,14 +22,18 @@ contain the moment -- no extra "overlap" field is needed.
 Reference-time rule (chosen deliberately, mirrored in the docs):
 
 - Dated material (an ``ImmunityBundle``) is checked against the keyring at the
-  bundle's ``created_at``: a bundle signed while a key was valid stays verifiable
-  after the window closes. ``created_at`` is inside the signed body, so an
-  attacker cannot move it without breaking the signature.
+  bundle's ``created_at`` for *historical* verification: a bundle signed while a
+  key was valid stays verifiable after the window closes. ``created_at`` is inside
+  the signed body, so an attacker cannot move it without breaking the signature.
+- *Acceptance* (``BundleCache.install``, fetch, anything that admits a bundle
+  into the herd) additionally requires the key to be trusted at verification
+  time. A holder of a retired or expired key can otherwise mint a new bundle with
+  a backdated ``created_at`` inside the old key's window.
 - Undated material (a bare signature check with no bundle timestamp) is checked
   at verification time.
 
-Expiry is evaluated at that reference time. A key that is ``retired`` is rejected
-at every reference time, so revocation is never softened by the window rule.
+Expiry is evaluated at the relevant reference time. Present-tense trust rejects
+``retired`` at every time; historical trust applies the validity window only.
 
 The vocabulary here is Shield-internal. It mints no new ``xb:`` ontology term;
 the shared ontology projection in ``shield/immunity/ontology.py`` is unchanged.
@@ -120,19 +127,35 @@ class KeyringEntry:
         object.__setattr__(self, "not_before", start)
         object.__setattr__(self, "not_after", end)
 
-    def effective_state(self, at: datetime) -> str:
-        """``retired`` / ``expired`` / ``not_yet_valid``, else the declared state."""
+    def window_state(self, at: datetime) -> str | None:
+        """``not_yet_valid`` / ``expired`` for the validity window, else None."""
         moment = _as_utc(at)
-        if self.state == "retired":
-            return "retired"
         if self.not_before is not None and moment < self.not_before:
             return "not_yet_valid"
         if self.not_after is not None and moment >= self.not_after:
             return "expired"
-        return self.state
+        return None
 
-    def trusted_at(self, at: datetime) -> bool:
-        return self.effective_state(at) in ("active", "next")
+    def effective_state(self, at: datetime) -> str:
+        """Present-tense state: ``retired`` wins, else the window, else declared."""
+        window = self.window_state(at)
+        if self.state == "retired":
+            return "retired"
+        return window or self.state
+
+    def trusted_at(self, at: datetime, *, historical: bool = False) -> bool:
+        """Whether this key may verify at ``at``.
+
+        Present-tense (default): only non-retired keys inside their window.
+        Historical: the window only -- a now-retired key still verifies material
+        dated inside the window, because that is an audit of the past, not an
+        admission decision.
+        """
+        if self.window_state(at) is not None:
+            return False
+        if historical:
+            return True
+        return self.state in ("active", "next")
 
     def describe(self, at: datetime) -> dict[str, Any]:
         state = self.effective_state(at)
@@ -172,11 +195,25 @@ class MeshKeyring:
                 return entry
         return None
 
-    def resolve(self, key_id: str, *, at: datetime) -> KeyringEntry:
-        """Return the entry for ``key_id`` if trusted at ``at``; else raise."""
+    def resolve(self, key_id: str, *, at: datetime, historical: bool = False) -> KeyringEntry:
+        """Return the entry for ``key_id`` if trusted at ``at``; else raise.
+
+        ``historical=True`` audits a past moment: a currently retired key is
+        accepted when ``at`` falls inside its validity window. The default is
+        present-tense trust, which is what an acceptance path must use.
+        """
         entry = self.entry(key_id)
         if entry is None:
             raise KeyringError(f"unknown mesh signing key {key_id!r}")
+        if historical:
+            window = entry.window_state(at)
+            if window == "expired":
+                raise KeyringError(f"mesh signing key {key_id!r} expired at {_iso(entry.not_after)}")
+            if window == "not_yet_valid":
+                raise KeyringError(
+                    f"mesh signing key {key_id!r} is not valid before {_iso(entry.not_before)}"
+                )
+            return entry
         state = entry.effective_state(at)
         if state not in ("active", "next"):
             if state == "retired":
@@ -188,11 +225,13 @@ class MeshKeyring:
             )
         return entry
 
-    def public_key_for(self, key_id: str, *, at: datetime) -> str:
-        return self.resolve(key_id, at=at).public_key
+    def public_key_for(self, key_id: str, *, at: datetime, historical: bool = False) -> str:
+        return self.resolve(key_id, at=at, historical=historical).public_key
 
-    def trusted_key_ids(self, *, at: datetime) -> tuple[str, ...]:
-        return tuple(entry.key_id for entry in self.entries if entry.trusted_at(at))
+    def trusted_key_ids(self, *, at: datetime, historical: bool = False) -> tuple[str, ...]:
+        return tuple(
+            entry.key_id for entry in self.entries if entry.trusted_at(at, historical=historical)
+        )
 
     def describe(self, *, at: datetime | None = None) -> list[dict[str, Any]]:
         moment = _as_utc(at or datetime.now(timezone.utc))

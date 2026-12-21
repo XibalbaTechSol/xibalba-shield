@@ -1478,7 +1478,9 @@ def _mesh(args: argparse.Namespace) -> int:
         except (OSError, _json.JSONDecodeError) as exc:
             print(f"error: cannot read bundle: {exc}")
             return 2
-        result = verify_bundle_document(raw, trusted_keys=trusted)
+        result = verify_bundle_document(
+            raw, trusted_keys=trusted, require_current_key=getattr(args, "require_current_key", False)
+        )
         print("verified" if result.verified else f"rejected: {result.reason}")
         return 0 if result.verified else 1
 
@@ -1959,6 +1961,11 @@ def main(argv: list[str] | None = None) -> int:
     p_mesh_verify.add_argument("--bundle", type=Path, required=True, help="ImmunityBundle JSON file")
     p_mesh_verify.add_argument("--trusted-key", action="append", default=[], metavar="KEY_ID=BASE64_PUBKEY")
     p_mesh_verify.add_argument("--keyring", type=Path, default=None, help="mesh keyring JSON (default: $SHIELD_MESH_KEYRING)")
+    p_mesh_verify.add_argument(
+        "--require-current-key",
+        action="store_true",
+        help="accept only if the signing key is also trusted now (acceptance, not audit)",
+    )
 
     p_mesh_fetch = mesh_sub.add_parser("fetch", help="fetch, verify and install the latest tenant bundle")
     p_mesh_fetch.add_argument("--backend-url", required=True)

@@ -13,7 +13,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from shield.immunity.bundle import sign_bundle, verify_bundle, verify_bundle_signature
+from shield.immunity.bundle import BundleCache, sign_bundle, verify_bundle, verify_bundle_signature
 from shield.immunity.keyring import (
     KEYRING_SCHEMA,
     KeyringEntry,
@@ -26,6 +26,7 @@ from shield.immunity.keyring import (
 from tests.mesh_test_support import bundle, new_keypair, public_key_b64
 
 NOW = datetime(2026, 12, 20, 12, 0, tzinfo=timezone.utc)
+LATER = NOW + timedelta(days=10)
 BUNDLE_TIME = "2026-12-20T10:00:00Z"
 
 
@@ -90,10 +91,15 @@ def test_explicit_reference_time_for_undated_signature_checks():
 # --- fail-closed states -------------------------------------------------------------
 
 
-def test_retired_key_is_rejected_even_with_an_open_window():
+def test_retired_key_is_rejected_for_acceptance():
     signer = new_keypair()
-    ring = _keyring(_entry("mesh-root-1", signer, "retired"))
-    result = verify_bundle(_signed(signer), trusted_keys=ring, now=NOW)
+    ring = _keyring(
+        _entry(
+            "mesh-root-1", signer, "retired",
+            not_before=NOW - timedelta(days=30), not_after=NOW + timedelta(days=60),
+        )
+    )
+    result = verify_bundle(_signed(signer), trusted_keys=ring, now=NOW, require_current_key=True)
     assert result.verified is False
     assert "retired" in (result.reason or "")
 
@@ -120,6 +126,71 @@ def test_unknown_key_id_is_rejected():
     result = verify_bundle(_signed(signer), trusted_keys=ring, now=NOW)
     assert result.verified is False
     assert "unknown" in (result.reason or "")
+
+
+# --- acceptance vs historical auditing ----------------------------------------------
+
+
+def test_retired_key_backdated_bundle_audits_but_is_not_accepted(tmp_path):
+    signer = new_keypair()
+    ring = _keyring(
+        _entry(
+            "mesh-root-1", signer, "retired",
+            not_before=NOW - timedelta(days=30), not_after=NOW + timedelta(days=60),
+        )
+    )
+    signed = _signed(signer)  # created_at 10:00, inside the old key's window
+
+    assert verify_bundle(signed, trusted_keys=ring, now=LATER).verified is True
+
+    rejected = verify_bundle(signed, trusted_keys=ring, now=LATER, require_current_key=True)
+    assert rejected.verified is False
+    assert "verification time" in (rejected.reason or "")
+    assert "retired" in (rejected.reason or "")
+
+    cache = BundleCache(tmp_path / "cache", tenant_id="tenant-a")
+    assert cache.install(signed, trusted_keys=ring, now=LATER).verified is False
+    assert cache.current() is None
+
+
+def test_expired_window_backdated_bundle_audits_but_is_not_accepted(tmp_path):
+    signer = new_keypair()
+    ring = _keyring(
+        _entry(
+            "mesh-root-1", signer, "active",
+            not_before=NOW - timedelta(days=30), not_after=NOW + timedelta(days=1),
+        )
+    )
+    signed = _signed(signer)
+
+    assert verify_bundle(signed, trusted_keys=ring, now=LATER).verified is True
+
+    rejected = verify_bundle(signed, trusted_keys=ring, now=LATER, require_current_key=True)
+    assert rejected.verified is False
+    assert "verification time" in (rejected.reason or "")
+    assert "expired" in (rejected.reason or "")
+
+    cache = BundleCache(tmp_path / "cache", tenant_id="tenant-a")
+    assert cache.install(signed, trusted_keys=ring, now=LATER).verified is False
+    assert cache.current() is None
+
+
+def test_active_key_is_accepted_now(tmp_path):
+    signer = new_keypair()
+    ring = _keyring(
+        _entry(
+            "mesh-root-1", signer, "active",
+            not_before=NOW - timedelta(days=30), not_after=NOW + timedelta(days=60),
+        )
+    )
+    signed = _signed(signer)
+
+    assert verify_bundle(signed, trusted_keys=ring, now=LATER).verified is True
+    assert verify_bundle(signed, trusted_keys=ring, now=LATER, require_current_key=True).verified is True
+
+    cache = BundleCache(tmp_path / "cache", tenant_id="tenant-a")
+    assert cache.install(signed, trusted_keys=ring, now=LATER).verified is True
+    assert cache.current() is not None
 
 
 # --- malformed keyrings -------------------------------------------------------------
