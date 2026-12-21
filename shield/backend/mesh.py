@@ -57,7 +57,6 @@ from .global_sharing import (
     GlobalSharingPolicy,
     compile_global_bundle as _compile_global_bundle,
     global_status as _global_status,
-    verify_global_bundle as _verify_global_bundle,
 )
 from .mesh_store import MeshStore
 
@@ -327,6 +326,7 @@ class MeshControlPlane:
         signer_keypair: Any = None,
         signer_key_id: str = "mesh-root-1",
         signer_keyring: MeshKeyring | None = None,
+        global_policy: GlobalSharingPolicy | None = None,
         global_signer_keypair: Any = None,
         global_signer_key_id: str = "mesh-global-1",
         global_signer_keyring: MeshKeyring | None = None,
@@ -342,9 +342,6 @@ class MeshControlPlane:
         privacy_window_seconds: int | None = None,
         privacy_rng: UniformRandom | None = None,
         auto_promotion: AutoPromotionPolicy | None = None,
-        global_policy: GlobalSharingPolicy | None = None,
-        global_signer_keypair: Any = None,
-        global_signer_key_id: str = "mesh-global-1",
     ) -> None:
         self.store = store
         self._clock = clock or _utcnow
@@ -430,8 +427,6 @@ class MeshControlPlane:
         # Cross-tenant sharing is a separate trust domain and a separate opt-in:
         # disabled unless the operator enables it and a tenant consents.
         self.global_policy = global_policy or GlobalSharingPolicy.from_env()
-        self.global_signer_keypair = global_signer_keypair
-        self.global_signer_key_id = global_signer_key_id
         self._global_rng = privacy_rng
 
     # --- cross-tenant (global) sharing --------------------------------------------
@@ -466,9 +461,6 @@ class MeshControlPlane:
 
     def global_status(self) -> dict[str, Any]:
         return _global_status(self.store, self.global_policy)
-
-    def verify_global_bundle(self, bundle: ImmunityBundle, *, global_keys: Mapping[str, str]) -> bool:
-        return _verify_global_bundle(bundle, global_keys=global_keys, now=self._clock())
 
     # --- intake -------------------------------------------------------------------
 

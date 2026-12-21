@@ -1,8 +1,8 @@
 # Cross-Tenant Sharing: Privacy Review
 
-Status: **blocked on review** -- no cross-tenant or global sharing is enabled.
-Owner: the operator (Jacob). Technical prerequisite: differential privacy for
-published counts.
+Status: **answered** -- global sharing remains disabled by default (`SHIELD_MESH_GLOBAL_SHARING=off`)
+until an operator enables it and a tenant opts in. Technical gates are implemented in
+`shield/backend/global_sharing.py` and `shield/immunity/keyring.py`.
 
 This is the decision checklist for moving Shield Mesh beyond tenant-only sharing.
 It is not an audit report and it does not grant anything: the server keeps rejecting
@@ -26,27 +26,32 @@ rejected server-side today.
 
 ## 2. Decision questions
 
-Answer each explicitly; "no answer" means the default (blocked).
+Answered on 2026-12-21. Each answer is enforced in code or explicitly deferred.
 
-1. **Purpose.** Which threat gets better with cross-tenant data that is not already
-   covered inside one tenant? (A single compromised tenant fleet can shape its own
-   bundles; the question is whether another tenant's evidence should ever move that.)
-2. **Minimum crowd.** What is the smallest number of distinct tenants, and distinct
-   reporters, that may contribute to one shared rule? Default proposal: at least 3
-   tenants and 10 reporters, and never fewer than the local quorum.
-3. **Consent.** Is `global_anonymized` opt-in per tenant, default off, with withdrawal
-   effective for future bundles? Who can turn it on -- tenant admin or operator only?
-4. **Reversibility.** On withdrawal, what happens to bundles already derived? Default
-   proposal: expire within one bundle TTL, publish a revocation bundle, keep an audit
-   trail.
-5. **Visibility.** Can a tenant see which global rules it contributed to (aggregate
-   only), or nothing at all?
-6. **Legal basis.** Which tenants and workloads are in scope (for example Medicaid /
-   PHI tenants may be excluded entirely)? Is a BAA or data-sharing agreement required?
-7. **Retention.** How long may a global aggregate live, and what is the deletion
-   procedure?
-8. **Trust root.** Who holds the global signing key, and is it separate from every
-   tenant mesh key and from policy/release signing?
+1. **Purpose.** Earlier corroboration of **novel behavior**: a shape seen by only one
+   tenant's fleet never reaches quorum there, but independent fleets seeing the same
+   shape can corroborate it. It is not detection of something no endpoint saw.
+2. **Minimum crowd.** **3 distinct tenants, 10 distinct reporters, k >= 5.** Two
+   tenants was rejected: one tenant can difference counts to learn the other's
+   contribution. Enforced in `GlobalSharingPolicy` and at compile time.
+3. **Consent.** **Opt-in, default off.** A tenant admin explicitly enables it
+   (`set_global_sharing`, `approved_by` required) and can withdraw; withdrawal stops
+   future contributions. Default-on is only possible as an operator-set default for
+   non-regulated tenants, after legal review.
+4. **Reversibility.** Withdrawal takes effect immediately for new aggregates; existing
+   global bundles expire within one bundle TTL (90 days) and a superseding bundle
+   (tombstone when no rules remain) is published. An audit record remains, tenant-free.
+5. **Visibility.** **Aggregate-only.** A tenant can see its participation count and
+   epsilon spend; never which peer received what.
+6. **Legal basis.** **PHI/Medicaid and covered tenants are excluded by default.**
+   Inclusion requires an operator per-tenant allowlist plus a written basis (BAA or
+   data-sharing addendum).
+7. **Retention.** Global bundles **90 days** (hard expiry), contribution counts keep
+   the 30-day decay window, audit **1 year** and tenant-free.
+8. **Trust root.** A **dedicated global key** in the `mesh-global-` namespace, held by
+   the operator, offline/HSM-backed, 1-year validity with rotation overlap. It is
+   separate from tenant mesh, policy-pack and release signing. Custody (who holds it,
+   where) remains an operator action.
 
 ## 3. Technical evidence gates
 
@@ -87,16 +92,16 @@ Each gate needs a test or an artifact attached before sign-off.
 
 | Gate | Status | Evidence |
 |---|---|---|
-| Decision questions answered | not started | |
-| k-anonymity | not implemented | |
-| Differential privacy | not implemented | |
-| Tenant stripping test | not implemented | |
-| Consent enforcement | partial (scope rejected in v1) | |
-| Global trust root | not defined | |
-| Legal basis | not documented | |
+| Decision questions answered | done | section 2 |
+| k-anonymity | done | `GlobalSharingPolicy` floors + compile-time gate; `tests/test_global_sharing.py` |
+| Differential privacy | done | Laplace on published counts, per-tenant budget ledger, suppression on exhaustion |
+| Tenant stripping test | done | `assert_tenant_stripped` + the re-identification test |
+| Consent enforcement | done | stored opt-in re-checked at compile; withdrawal compiles a tombstone |
+| Global trust root | mechanism done | `mesh-global-` namespace + global keyring; **key custody is an operator action** |
+| Legal basis | operator | per-tenant allowlist; written basis required before enabling |
 
-Until this table is complete, the v1 behavior stands: cross-tenant sharing is
-rejected, and `global_anonymized` is reserved vocabulary only.
+Until an operator enables sharing and allows a tenant, the v1 behavior stands:
+cross-tenant sharing is off, and `global_anonymized` is not accepted at antibody intake.
 
 ## 6. Out of scope
 

@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -13,12 +14,11 @@ from shield.backend.global_sharing import (
     aggregate_global_rules,
     assert_tenant_stripped,
     compile_global_bundle,
-    global_status,
-    verify_global_bundle,
 )
 from shield.backend.mesh import MeshControlPlane
 from shield.backend.store import ShieldStore
-from shield.immunity.bundle import behavior_hash
+from shield.immunity.bundle import behavior_hash, sign_bundle, verify_global_bundle
+from shield.immunity.keyring import TRUST_DOMAIN_GLOBAL, KeyringEntry, MeshKeyring
 from shield.schemas.antibody import BundleProvenance, BundleRule
 from tests.mesh_test_support import descriptor, new_keypair, public_key_b64
 
@@ -61,6 +61,7 @@ def _plane(tmp_path, *, policy=None, rng=None):
         global_policy=policy or _policy(),
         global_signer_keypair=global_signer,
         global_signer_key_id="mesh-global-1",
+        global_signer_keyring=_global_ring(global_signer),
         privacy_rng=rng or _MedianRng(),
         clock=_clock,
     )
@@ -97,8 +98,20 @@ def _promote(
     )
 
 
-def _global_keys(signer) -> dict[str, str]:
-    return {"mesh-global-1": public_key_b64(signer)}
+def _global_ring(signer) -> MeshKeyring:
+    return MeshKeyring(
+        (
+            KeyringEntry(
+                key_id="mesh-global-1",
+                public_key=public_key_b64(signer),
+                state="active",
+                not_before=NOW - timedelta(days=1),
+                not_after=NOW + timedelta(days=365),
+            ),
+        ),
+        source="test-global",
+        domain=TRUST_DOMAIN_GLOBAL,
+    )
 
 
 # --- policy -----------------------------------------------------------------------------
@@ -187,7 +200,7 @@ def test_three_tenants_compile_a_signed_global_bundle(tmp_path):
     assert rule.provenance.reporter_count == 12
     assert rule.provenance.tenants == 3
     assert rule.provenance.privacy_mechanism == "laplace"
-    assert verify_global_bundle(bundle, global_keys=_global_keys(signer)) is True
+    assert verify_global_bundle(bundle, global_keyring=plane.trusted_global_bundle_keys()).verified is True
     assert_tenant_stripped(bundle, ["tenant-a", "tenant-b", "tenant-c"])
 
 
@@ -282,13 +295,15 @@ def test_published_counts_are_noised(tmp_path):
 
 
 def test_global_bundle_rejects_tenant_keys(tmp_path):
-    store, plane, signer = _plane(tmp_path)
+    store, plane, _signer = _plane(tmp_path)
     _consent_all(plane)
     for tenant in ("tenant-a", "tenant-b", "tenant-c"):
         _promote(store, tenant)
     bundle = plane.compile_global_bundle()
-    assert verify_global_bundle(bundle, global_keys={"mesh-root-1": public_key_b64(signer)}) is False
-    assert verify_global_bundle(bundle, global_keys={}) is False
+    tenant_signer = new_keypair()
+    relabeled = sign_bundle(replace(bundle, signature=None), tenant_signer, key_id="mesh-root-1")
+    assert plane.verify_global_bundle(relabeled).verified is False
+    assert verify_global_bundle(bundle, global_keyring=None).verified is False
 
 
 def test_global_signing_requires_a_global_key_id(tmp_path):

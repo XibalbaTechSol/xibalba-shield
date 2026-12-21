@@ -37,7 +37,6 @@ from typing import Any, Callable, Iterable, Mapping
 
 from ..immunity.bundle import (
     sign_bundle,
-    verify_bundle,
 )
 from ..immunity.privacy import UniformRandom, laplace_noise
 from ..schemas.antibody import (
@@ -325,30 +324,6 @@ def compile_global_bundle(
     return bundle
 
 
-def verify_global_bundle(
-    bundle: ImmunityBundle,
-    *,
-    global_keys: Mapping[str, str],
-    now: datetime | None = None,
-    require_current_key: bool = True,
-) -> bool:
-    """Verify a global bundle inside the global trust domain only.
-
-    Fail closed: a tenant key id, a tenant key in the mapping, or a missing global
-    keyring all refuse. Acceptance additionally requires a current (non-retired) key.
-    """
-    key_id = bundle.signature.key_id if bundle.signature is not None else ""
-    if not key_id.startswith(GLOBAL_KEY_PREFIX):
-        return False
-    if any(not key.startswith(GLOBAL_KEY_PREFIX) for key in global_keys):
-        return False
-    if key_id not in global_keys:
-        return False
-    return verify_bundle(
-        bundle, trusted_keys=global_keys, now=now, require_current_key=require_current_key
-    ).verified
-
-
 def assert_tenant_stripped(bundle: ImmunityBundle, tenant_ids: Iterable[str]) -> None:
     """Refuse a global bundle that still carries tenant-identifying material."""
     document = json.dumps(bundle.to_dict(), sort_keys=True)
@@ -398,5 +373,4 @@ __all__ = [
     "assert_tenant_stripped",
     "compile_global_bundle",
     "global_status",
-    "verify_global_bundle",
 ]
