@@ -298,6 +298,61 @@ class BundleCache:
 
 SEVERITY_RANK = {"informational": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}
 
+#: Fields that describe behavior. Everything else in a descriptor (privacy salt, SLM
+#: evidence, schema tag) is per-endpoint noise and must not fragment a herd cluster.
+BEHAVIOR_FIELDS: tuple[str, ...] = (
+    "behavior_class",
+    "capabilities",
+    "target_classes",
+    "lineage_shape",
+    "flow",
+    "agent",
+    "taint",
+)
+
+_ORDERED_BEHAVIOR_FIELDS = frozenset({"capabilities", "target_classes", "lineage_shape"})
+
+
+def behavior_document(descriptor: BehaviorDescriptor) -> dict[str, Any]:
+    """The behavior-relevant projection of a descriptor, stable across endpoints."""
+    raw = descriptor.to_dict()
+    document: dict[str, Any] = {}
+    for key in BEHAVIOR_FIELDS:
+        value = raw.get(key)
+        if key in _ORDERED_BEHAVIOR_FIELDS and isinstance(value, (list, tuple)):
+            value = sorted(str(item) for item in value)
+        document[key] = value
+    return document
+
+
+def behavior_hash(descriptor: BehaviorDescriptor) -> str:
+    """Cluster key: same behavior, regardless of privacy salt or SLM confidence.
+
+    Never equal for different ``behavior_class`` values, because that field is part of
+    the projection.
+    """
+    return hashlib.sha256(canonical_bytes(behavior_document(descriptor))).hexdigest()
+
+
+def token_set_similarity(left: set[str], right: set[str]) -> float:
+    """Weighted Jaccard overlap of two class-token sets, in [0, 1]."""
+    if not left or not right:
+        return 0.0
+    intersection = sum(_token_weight(token) for token in left & right)
+    union = sum(_token_weight(token) for token in left | right)
+    return intersection / union if union else 0.0
+
+
+def descriptor_pair_similarity(left: BehaviorDescriptor, right: BehaviorDescriptor) -> float:
+    """Weighted Jaccard overlap of two descriptors' class tokens, in [0, 1].
+
+    A different behavior class scores 0, mirroring :func:`descriptor_similarity`: fuzzy
+    clustering may generalize secondary attributes, never the behavior itself.
+    """
+    if left.behavior_class != right.behavior_class:
+        return 0.0
+    return token_set_similarity(descriptor_tokens(left), descriptor_tokens(right))
+
 
 def rule_matches(rule: BundleRule, descriptor: BehaviorDescriptor) -> bool:
     match = rule.match
@@ -435,16 +490,22 @@ __all__ = [
     "BUNDLE_SIGNATURE_SUITE",
     "BundleCache",
     "BundleVerification",
+    "BEHAVIOR_FIELDS",
     "SEVERITY_RANK",
+    "behavior_document",
+    "behavior_hash",
     "bundle_id_for",
     "bundle_signing_bytes",
+    "descriptor_pair_similarity",
     "descriptor_similarity",
+    "descriptor_tokens",
     "descriptor_tokens",
     "match_descriptor",
     "rule_id_for",
     "rule_matches",
     "rule_tokens",
     "sign_bundle",
+    "token_set_similarity",
     "verify_bundle",
     "verify_bundle_document",
     "verify_bundle_signature",

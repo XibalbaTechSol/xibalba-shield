@@ -207,6 +207,30 @@ Expected v1 acceptance report on a healthy checkout:
 The herd is explicitly synthetic (hand-built fixtures plus the dev generator);
 it measures the loop, not real-world detection quality.
 
+## Clustering settings
+
+Corroboration groups antibodies by a **behavior hash** over behavior fields only
+(`behavior_class`, capabilities, target classes, lineage shape, flow, agent, taint). The
+privacy salt and SLM confidence are excluded: they differ per endpoint and used to
+fragment the herd.
+
+| Setting | Values | Default |
+|---|---|---|
+| `SHIELD_MESH_CLUSTERING` | `exact`, `fuzzy`, `adaptive` | `exact` |
+| `SHIELD_MESH_FUZZY_THRESHOLD` | (0, 1] | `0.85` |
+| `SHIELD_MESH_ADAPTIVE_FLOOR` | (0, 1] | `0.80` |
+| `SHIELD_MESH_ADAPTIVE_CEILING` | (0, 1] | `0.95` |
+
+- `exact` groups identical behavior projections. Reporters are deduplicated, so one
+  endpoint filing several variants never inflates quorum.
+- `fuzzy` widens the cluster to descriptors whose weighted-token similarity is at least
+  the threshold. Similarity is always 0 across behavior classes.
+- `adaptive` picks the threshold per query from the observed similarity upper quartile,
+  clamped to `[floor, ceiling]`. The bounds, not the observed pool, are the security
+  parameter: a shaped pool cannot push the threshold below the floor.
+- A rule promoted from a `fuzzy`/`adaptive` cluster requires `approved_by`, even with
+  strong evidence.
+
 ## Limitations (`[PLANNED]`)
 
 - Cross-tenant/global sharing and differential privacy.
