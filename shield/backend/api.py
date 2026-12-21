@@ -1864,7 +1864,24 @@ def make_handler(
             if parsed.path == "/api/shield/auth/me":
                 session = store.session_for_token(self._current_admin_token())
                 if session is not None:
-                    self._send_json({"account": store.account_for_session(session), "tenant_id": session["tenant_id"], "tenants": store.list_account_tenants(account_id=session["account_id"]), "session_expires_at": session["expires_at"]})
+                    tenants = store.list_account_tenants(account_id=session["account_id"])
+                    self._send_json({
+                        "account": store.account_for_session(session),
+                        "tenant_id": session["tenant_id"],
+                        "tenants": tenants,
+                        # Unified-ontology scope (v0.5): xb:Account --xb:accountOf--> xb:Tenant.
+                        # Administration only -- an account is neither a tenant nor an agent,
+                        # and this never grants fleet service.
+                        "account_scope": {
+                            "type": "xb:Account",
+                            "account_id": session["account_id"],
+                            "accountOf": [
+                                {"tenant_id": row["tenant_id"], "role": row["role"]}
+                                for row in tenants
+                            ],
+                        },
+                        "session_expires_at": session["expires_at"],
+                    })
                     return
                 if not self._require_admin():
                     return

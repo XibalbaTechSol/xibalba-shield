@@ -139,6 +139,8 @@ rules) stays Shield-internal until the ontology owner extends the shared model.
 | Agent↔tenant association | `xb:FleetMembership` (`memberAgent`, `memberOf`, `registrationState`, `observedOn`) | Fleet projection remains the authority. |
 | DID trust model | `xb:didClass` `SubjectId` / `LegacyKeyId` | A legacy key pointer is never silently promoted to a subject. |
 | Membership evidence | `xb:assertedBy` (evidence source) + `xb:observedOn` (UI surface) | The two are deliberately distinct. |
+| Account administration | `xb:Account` + `xb:accountOf` → `xb:Tenant` | Exposed as `account_scope` on `/api/shield/auth/me`; administration is not identity or fleet service. |
+| Harness / role | `xb:harness` + `xb:agentRole` | Display classification derived from producer labels; grants nothing. |
 | Antibody record | `xb:EpisodicMemory` | `xb:ownedBy` tenant; `prov:wasAttributedTo` reporter. |
 | Label warrant | `xb:epistemicClass` `EpistemicObservation` / `EpistemicInference` | SLM-only evidence is an inference. |
 | Shareability | `xb:visibilityScope` `VisibilityPrivate` / `VisibilityTenant` / `VisibilityShared` | Maps `local_only` / `tenant_shared` / reserved global. |
