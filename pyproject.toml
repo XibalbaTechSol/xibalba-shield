@@ -64,6 +64,7 @@ shield = [
     "policies/rego/*.rego",
     "policies/packs/*/*.yaml",
     "policies/packs/*/*.rego",
+    "immunity/rego/*.rego",
     "sensors/ebpf/*.bpf.c",
     "schemas/*.json",
 ]

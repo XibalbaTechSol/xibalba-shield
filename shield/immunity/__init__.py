@@ -30,6 +30,7 @@ from .ontology import (
     to_turtle,
     visibility_scope_for_consent,
 )
+from .opa import MeshOpaError, MeshOpaMatch, MeshOpaPolicy, MeshRuleProvider, overlay_rego
 from .policy import bundle_facts, mesh_namespace, mesh_overlay
 
 __all__ = [
@@ -42,7 +43,11 @@ __all__ = [
     "MeshClient",
     "MeshClientConfig",
     "MeshClientError",
+    "MeshOpaError",
+    "MeshOpaMatch",
+    "MeshOpaPolicy",
     "MeshOutbox",
+    "MeshRuleProvider",
     "SHAREABLE_SCOPES_V1",
     "SimulatedDescriptorBackend",
     "Triple",
@@ -56,6 +61,7 @@ __all__ = [
     "memory_record_triples",
     "mesh_namespace",
     "mesh_overlay",
+    "overlay_rego",
     "pseudonymize_identifier",
     "sign_antibody",
     "sign_bundle",

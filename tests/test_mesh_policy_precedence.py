@@ -82,7 +82,7 @@ def test_bundle_facts_are_deterministic_and_typeless():
 
 def test_mesh_namespace_sanitizes_the_bundle_id():
     renamed = replace(bundle(), bundle_id="bnd-abc.def")
-    assert mesh_namespace(renamed) == "shield.mesh.bnd_abc_def"
+    assert mesh_namespace(renamed) == "shield.mesh.bundles.bnd_abc_def"
 
 
 class _Engine:
