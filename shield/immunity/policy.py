@@ -9,9 +9,11 @@ already decided:
 - a bundle ``contain`` rule is applied as ``escalate`` in v1 (promotion refuses
   ``contain`` until measured false-positive rates exist).
 
-:func:`bundle_facts` emits the OPA data document for ``data.shield.mesh.<bundle_id>``.
-Installing that document into the signed OPA pack is deliberately deferred: the base
-pack is hash-pinned, so v1 applies the same semantics in-process via the overlay.
+:func:`bundle_facts` emits the OPA data document for
+``data.shield.mesh.bundles.<bundle_id>``; :mod:`shield.immunity.opa` installs those
+documents into OPA and the ``shield.mesh.overlay`` Rego package does the matching there.
+The base policy pack stays hash-pinned and untouched: mesh facts are separate runtime
+data, signed by the mesh trust domain, not files folded into the pack.
 """
 
 from __future__ import annotations
@@ -34,12 +36,17 @@ _SEVERITY_TO_DECISION = {
 
 
 def mesh_namespace(bundle: ImmunityBundle) -> str:
+    """Rego data namespace for one bundle's facts: ``shield.mesh.bundles.<segment>``."""
     segment = re.sub(r"[^A-Za-z0-9_]", "_", bundle.bundle_id)
-    return f"shield.mesh.{segment}"
+    return f"shield.mesh.bundles.{segment}"
 
 
 def bundle_facts(bundle: ImmunityBundle) -> dict[str, Any]:
-    """OPA data document for ``data.shield.mesh.<bundle_id>`` (facts only)."""
+    """OPA data document for ``data.shield.mesh.bundles.<bundle_id>`` (facts only).
+
+    No signature and no provenance: OPA matches content-free predicates, and the
+    typed rule is resolved back from the verified bundle in Python.
+    """
     return {
         "bundle_id": bundle.bundle_id,
         "version": int(bundle.version),

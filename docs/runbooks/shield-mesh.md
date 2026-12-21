@@ -150,7 +150,6 @@ it measures the loop, not real-world detection quality.
 ## Limitations (`[PLANNED]`)
 
 - Cross-tenant/global sharing and differential privacy.
-- OPA pack installation of `bundle_facts` (v1 applies rules in-process).
 - Tier-2 exemplar injection from bundles.
 - macOS/Windows mesh coverage.
 - Signer key custody and rotation.

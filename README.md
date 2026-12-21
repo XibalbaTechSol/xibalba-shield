@@ -222,7 +222,7 @@ Shield Mesh (real, tenant-only v1) adds a cross-endpoint learning layer around t
 - Promoted rules ship as signed, versioned **Immunity Bundles**. Endpoints verify signature and expiry, cache atomically, support rollback, and compose rules with Tier 1 through an overlay that can only escalate or observe — never allow, never weaken a deny/contain.
 - Records project onto the shared Xibalba ontology (`xb:` v0.4) instead of inventing a parallel identity model.
 
-Current limits: tenant-only sharing (no cross-tenant or global), Linux + MCP runtime first, zero-shot Qwen2.5-0.5B as the descriptor compiler (no training), and in-process rule application — OPA fact documents are generated but not yet installed into the hash-pinned policy pack. See `docs/design/immunity-mesh.md`.
+Current limits: tenant-only sharing (no cross-tenant or global), Linux + MCP runtime first, and zero-shot Qwen2.5-0.5B as the descriptor compiler (no training). Mesh facts are installed into OPA as runtime data (`data.shield.mesh.bundles.<bundle_id>`) and matched by the `shield.mesh.overlay` Rego package; the base policy pack stays hash-pinned and untouched. See `docs/design/immunity-mesh.md`.
 
 
 ### Community: help build Tier 2
