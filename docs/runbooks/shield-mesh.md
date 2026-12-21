@@ -210,7 +210,6 @@ it measures the loop, not real-world detection quality.
 ## Limitations (`[PLANNED]`)
 
 - Cross-tenant/global sharing and differential privacy.
-- Tier-2 exemplar injection from bundles.
 - macOS/Windows mesh coverage.
 - Signer key custody (HSM/offline root); rotation itself is keyring-based.
 - UI promotion queue (CLI/API only today).
