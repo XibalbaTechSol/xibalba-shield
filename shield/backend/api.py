@@ -49,6 +49,8 @@ from integrity_sdk.agent_identity import resolve_agent_identities
 from ..config import ConfigError
 from .fleet_projection import associated_agent_ids, build_fleet_projection, load_snapshot_memberships, snapshot_path
 from .store import ShieldStore
+from .mesh import MeshError, MeshPromotionError, MeshRateLimitError, MeshReplayError
+from ..schemas.antibody import Antibody, AntibodySchemaError
 from .pairing_security import PairingRedemptionError
 from ..telemetry import demo_mode_enabled, labeled
 from ..transport_security import (is_production, redact_secrets_in_text, secure_urlopen,
@@ -162,6 +164,8 @@ _DEVICE_ROUTES = frozenset({
     ("POST", "/api/shield/detection-quality"),
     ("POST", "/api/shield/exporter-status"),
     ("POST", "/api/shield/enforcement-outcomes"),
+    ("POST", "/api/shield/mesh/antibodies"),
+    ("GET", "/api/shield/mesh/bundles/latest"),
 })
 _OPERATOR_OR_DEVICE_ROUTES = frozenset({
     ("POST", "/api/shield/response-intents"),
@@ -2279,6 +2283,33 @@ def make_handler(
                 self._send_json({"passport": passport, "source": "demo", "synthetic": True})
                 return
 
+            if parsed.path == "/api/shield/mesh/bundles/latest":
+                tenant_id = str((query.get("tenant_id") or [""])[0] or self.headers.get("X-Shield-Tenant-ID", ""))
+                device_id = str((query.get("device_id") or [""])[0] or self.headers.get("X-Shield-Device-ID", ""))
+                if not self._require_device_token(tenant_id=tenant_id, device_id=device_id):
+                    return
+                record = store.mesh.latest_bundle(tenant_id=tenant_id)
+                if record is None:
+                    self._send_error(HTTPStatus.NOT_FOUND, "no immunity bundle for this tenant")
+                    return
+                self._send_json({"ok": True, **record})
+                return
+
+            if parsed.path == "/api/shield/mesh/status":
+                tenant_id = self._tenant_from_query_or_error(query)
+                if tenant_id is None or not self._require_operator(tenant_id=tenant_id):
+                    return
+                self._send_json({"ok": True, **store.mesh.status(tenant_id=tenant_id)})
+                return
+
+            if parsed.path == "/api/shield/mesh/queue":
+                tenant_id = self._tenant_from_query_or_error(query)
+                if tenant_id is None or not self._require_operator(tenant_id=tenant_id):
+                    return
+                candidates = store.mesh_control.candidates(tenant_id=tenant_id)
+                self._send_json({"ok": True, "candidates": [candidate.to_dict() for candidate in candidates]})
+                return
+
             # Last, so every API route above wins: static files from the built console.
             if self._serve_ui(parsed.path):
                 return
@@ -3799,6 +3830,54 @@ def make_handler(
                     self._send_error(HTTPStatus.BAD_REQUEST, str(exc))
                 except KeyError as exc:
                     self._send_error(HTTPStatus.NOT_FOUND, str(exc))
+                return
+
+            if parsed.path == "/api/shield/mesh/antibodies":
+                tenant_id = str(body.get("tenant_id") or self.headers.get("X-Shield-Tenant-ID", ""))
+                device_id = str(body.get("device_id") or self.headers.get("X-Shield-Device-ID", ""))
+                if not self._require_device_token(tenant_id=tenant_id, device_id=device_id):
+                    return
+                try:
+                    antibody = Antibody.from_dict(body.get("antibody"))
+                    result = store.mesh_control.contribute(tenant_id=tenant_id, antibody=antibody)
+                except MeshReplayError as exc:
+                    self._send_error(HTTPStatus.CONFLICT, str(exc))
+                    return
+                except MeshRateLimitError as exc:
+                    self._send_error(HTTPStatus.TOO_MANY_REQUESTS, str(exc))
+                    return
+                except (AntibodySchemaError, MeshError, KeyError, TypeError, ValueError) as exc:
+                    self._send_error(HTTPStatus.BAD_REQUEST, str(exc))
+                    return
+                self._send_json(
+                    {"ok": True, **result},
+                    status=HTTPStatus.CREATED if result["stored"] else HTTPStatus.OK,
+                )
+                return
+
+            if parsed.path == "/api/shield/mesh/promote":
+                tenant_id = str(body.get("tenant_id") or "")
+                if not tenant_id:
+                    self._send_error(HTTPStatus.BAD_REQUEST, "tenant_id is required")
+                    return
+                if not self._require_operator(tenant_id=tenant_id):
+                    return
+                try:
+                    rule = store.mesh_control.promote(
+                        tenant_id=tenant_id,
+                        descriptor_hash=str(body.get("descriptor_hash") or ""),
+                        approved_by=str(body.get("approved_by") or ""),
+                        action=str(body.get("action") or "escalate"),
+                        severity=str(body.get("severity") or "medium"),
+                        confidence=float(body.get("confidence") or 0.7),
+                    )
+                    bundle = store.mesh_control.compile_bundle(tenant_id=tenant_id)
+                except (MeshError, ValueError) as exc:
+                    self._send_error(HTTPStatus.BAD_REQUEST, str(exc))
+                    return
+                self._send_json(
+                    {"ok": True, "rule": rule.to_dict(), "bundle": bundle.to_dict() if bundle is not None else None}
+                )
                 return
 
             self._send_error(HTTPStatus.NOT_FOUND, "not found")

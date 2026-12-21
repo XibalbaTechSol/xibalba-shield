@@ -82,6 +82,24 @@ Endpoint node                         Mesh control plane                  Endpoi
 8. Endpoints fetch, verify, hot-reload, and match future events.
 9. Operator confirmations and Tier 3 adjudications feed back as labels.
 
+### 4.7 Control-plane API (v1)
+
+Implemented in `shield/backend/api.py` on top of `shield/backend/mesh.py` and
+`mesh_store.py`.
+
+| Method | Route | Credential | Purpose |
+|---|---|---|---|
+| POST | `/api/shield/mesh/antibodies` | device | Contribute one signed antibody; 201 stored, 200 duplicate, 409 replay, 429 rate-limited, 400 invalid |
+| GET | `/api/shield/mesh/bundles/latest` | device | Fetch the tenant's latest signed bundle (404 when none) |
+| GET | `/api/shield/mesh/status` | operator | Counts of antibodies, reporters, promotions, bundles |
+| GET | `/api/shield/mesh/queue` | operator | Promotion candidates with reporter count, weight, sources and eligibility |
+| POST | `/api/shield/mesh/promote` | operator | Promote an eligible cluster and compile the next signed bundle |
+
+Intake order is signature → rate limit → nonce → store, so an invalid antibody
+never burns a nonce and a replay is always reported. Promotion requires quorum
+(3 independent reporters and weighted ≥ 2.0 by default), refuses `contain` in v1,
+and requires operator approval when the only evidence is Tier 2 advisory.
+
 ## 5. Data contracts
 
 Canonical dataclasses live in `shield/schemas/antibody.py`; this section is the intent,
