@@ -21,7 +21,8 @@ import {
   Wifi,
   Users,
   Code,
-  Search
+  Search,
+  Bug
 } from 'lucide-react'
 import { ShieldApi } from '../api'
 import { Brand } from './Brand'
@@ -85,6 +86,12 @@ export const PAGE_HEADER_CONFIG = {
     kicker: 'INCIDENT RESPONSE & DEFENSE · CONTAINMENT',
     subtitle: 'Incident triage, agent isolation/quarantine, and automated remediation',
     badge: 'DEFENSE RESPONSE',
+  },
+  mesh: {
+    title: 'Immunity Mesh',
+    kicker: 'HERD IMMUNITY · CORROBORATED BEHAVIOR',
+    subtitle: 'Tenant-scoped antibodies, promotion queue, and signed immunity bundles',
+    badge: 'MESH CONTROL',
   },
   agents: {
     title: 'Agent Fleet & Roster',
@@ -211,6 +218,14 @@ export const PAGE_SUBTABS = {
       { id: 'logs', label: 'Provisioning Logs' },
     ],
   },
+  mesh: {
+    placeholder: 'Search behavior classes, sources, or descriptor hashes…',
+    tabs: [
+      { id: 'feed', label: 'Immunity Feed' },
+      { id: 'queue', label: 'Promotion Queue' },
+      { id: 'bundles', label: 'Bundle Versions' },
+    ],
+  },
 }
 
 const NAV_GROUPS = [
@@ -227,6 +242,7 @@ const NAV_GROUPS = [
     items: [
       ['scanning', Radar, 'Continuous Scanning'],
       ['response', ShieldAlert, 'Response & Forensics'],
+      ['mesh', Bug, 'Immunity Mesh'],
       ['graph', Share2, 'AI Knowledge Graph'],
     ],
   },

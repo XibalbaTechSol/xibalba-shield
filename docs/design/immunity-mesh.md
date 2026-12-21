@@ -94,6 +94,7 @@ Implemented in `shield/backend/api.py` on top of `shield/backend/mesh.py` and
 | GET | `/api/shield/mesh/status` | operator | Counts of antibodies, reporters, promotions, bundles |
 | GET | `/api/shield/mesh/queue` | operator | Promotion candidates with reporter count, weight, sources and eligibility |
 | POST | `/api/shield/mesh/promote` | operator | Promote an eligible cluster and compile the next signed bundle |
+| POST | `/api/shield/mesh/retract` | operator | Retract an active rule and publish the next signed bundle (a zero-rule tombstone is valid) |
 
 Intake order is signature → rate limit → nonce → store, so an invalid antibody
 never burns a nonce and a replay is always reported. Promotion requires quorum

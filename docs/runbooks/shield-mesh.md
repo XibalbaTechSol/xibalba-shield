@@ -97,6 +97,21 @@ Rollback procedure:
 Never delete `current.json` to "reset" a device: use rollback, or fetch a known-good
 bundle.
 
+## Retraction
+
+Retract from the console (**Immunity Mesh → Bundle Versions → Retract rule**) or directly:
+
+```bash
+curl -s -X POST -H "Authorization: Bearer $ADMIN" -H 'Content-Type: application/json' \
+  -d '{"tenant_id":"tenant-a","rule_id":"mesh-r-...","approved_by":"operator@example"}' \
+  "https://shield.example/api/shield/mesh/retract"
+```
+
+A retraction publishes a new signed bundle immediately. If it removed the last
+active rule, the new bundle is a signed tombstone with zero rules; endpoints accept
+it because an empty rule set is a valid revocation state, and its version still
+supersedes the old bundle.
+
 ## Outage behavior
 
 | Failure | Behavior |

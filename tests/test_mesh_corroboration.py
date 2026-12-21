@@ -175,6 +175,25 @@ def test_duplicate_from_same_reporter_does_not_inflate_quorum(tmp_path):
     assert second["corroboration"]["reporter_count"] == 1
 
 
+def test_retraction_removes_the_rule_and_publishes_a_tombstone(tmp_path):
+    _store, plane, _signer = _plane(tmp_path)
+    for index in range(3):
+        _contribute(plane, index)
+    rule = plane.promote(tenant_id="tenant-1", descriptor_hash=descriptor().descriptor_hash())
+    assert plane.compile_bundle(tenant_id="tenant-1").version == 1
+
+    with pytest.raises(MeshPromotionError, match="approved_by"):
+        plane.retract(tenant_id="tenant-1", rule_id=rule.rule_id, approved_by="")
+    assert plane.retract(tenant_id="tenant-1", rule_id=rule.rule_id, approved_by="operator-1") is True
+
+    tombstone = plane.compile_bundle(tenant_id="tenant-1", force=True)
+    assert tombstone is not None
+    assert tombstone.version == 2
+    assert tombstone.rules == ()
+    with pytest.raises(MeshPromotionError, match="no active"):
+        plane.retract(tenant_id="tenant-1", rule_id=rule.rule_id, approved_by="operator-1")
+
+
 def test_candidates_are_tenant_scoped(tmp_path):
     _store, plane, _signer = _plane(tmp_path)
     for index in range(3):

@@ -113,6 +113,46 @@ def test_mesh_api_contribute_promote_fetch_round_trip(tmp_path):
         assert status == 200
         assert summary["antibodies"] == 3
         assert summary["bundles"] == 1
+        assert summary["latest_bundle"]["version"] == 1
+        assert len(summary["active_promotions"]) == 1
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_mesh_api_retract_publishes_a_tombstone(tmp_path):
+    server, store, base = _start_backend(tmp_path)
+    try:
+        store.mesh_control = MeshControlPlane(store.mesh, signer_keypair=new_keypair())
+        device_token = _enroll(base, "tenant-a", "dev-a")
+        for index in range(3):
+            keypair = new_keypair()
+            store.mesh_control.trusted_reporter_keys[f"reporter-{index}"] = public_key_b64(keypair)
+            _, _payload = _contribute(
+                base, device_token, "tenant-a", "dev-a",
+                antibody(reporter_id=f"reporter-{index}", keypair=keypair, nonce=f"nonce-{index}", tenant_ref="tenant-a"),
+            )
+        _, queue = _request(f"{base}/api/shield/mesh/queue?tenant_id=tenant-a")
+        descriptor_hash = queue["candidates"][0]["descriptor_hash"]
+        _, promoted = _request(
+            f"{base}/api/shield/mesh/promote",
+            method="POST",
+            body={"tenant_id": "tenant-a", "descriptor_hash": descriptor_hash, "approved_by": "operator-1"},
+        )
+
+        status, retracted = _request(
+            f"{base}/api/shield/mesh/retract",
+            method="POST",
+            body={"tenant_id": "tenant-a", "rule_id": promoted["rule"]["rule_id"], "approved_by": "operator-1"},
+        )
+        assert status == 200
+        assert retracted["bundle"]["version"] == 2
+        assert retracted["bundle"]["rules"] == []
+
+        _, summary = _request(f"{base}/api/shield/mesh/status?tenant_id=tenant-a")
+        assert summary["promotions"] == 0
+        assert summary["retracted"] == 1
+        assert summary["latest_bundle"]["version"] == 2
     finally:
         server.shutdown()
         server.server_close()

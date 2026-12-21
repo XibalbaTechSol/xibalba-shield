@@ -77,6 +77,7 @@ class MeshStore:
                 approved_by TEXT NOT NULL,
                 bundle_id TEXT,
                 created_at TEXT NOT NULL,
+                retracted_at TEXT,
                 PRIMARY KEY (tenant_id, descriptor_hash, rule_id)
             );
 
@@ -102,6 +103,10 @@ class MeshStore:
             CREATE INDEX IF NOT EXISTS idx_mesh_audit_tenant ON mesh_audit(tenant_id, created_at);
             """
         )
+        # Pre-release databases may predate retraction; add the column in place.
+        columns = {row["name"] for row in self._conn.execute("PRAGMA table_info(mesh_promotions)")}
+        if "retracted_at" not in columns:
+            self._conn.execute("ALTER TABLE mesh_promotions ADD COLUMN retracted_at TEXT")
 
     # --- antibodies ---------------------------------------------------------------
 
@@ -263,10 +268,35 @@ class MeshStore:
 
     def promoted_rules(self, *, tenant_id: str) -> list[BundleRule]:
         rows = self._conn.execute(
-            "SELECT rule_json FROM mesh_promotions WHERE tenant_id=? ORDER BY created_at, rule_id",
+            "SELECT rule_json FROM mesh_promotions WHERE tenant_id=? AND retracted_at IS NULL ORDER BY created_at, rule_id",
             (tenant_id,),
         ).fetchall()
         return [BundleRule.from_dict(json.loads(str(row["rule_json"]))) for row in rows]
+
+    def record_retraction(self, *, tenant_id: str, rule_id: str, approved_by: str, created_at: str | None = None) -> bool:
+        now = created_at or _now_iso()
+        with self._conn:
+            cursor = self._conn.execute(
+                "UPDATE mesh_promotions SET retracted_at=? WHERE tenant_id=? AND rule_id=? AND retracted_at IS NULL",
+                (now, tenant_id, rule_id),
+            )
+            if cursor.rowcount == 1:
+                self._audit(tenant_id, "antibody_retracted", {"rule_id": rule_id, "approved_by": approved_by}, now)
+        return cursor.rowcount == 1
+
+    def active_rule_ids(self, *, tenant_id: str) -> list[str]:
+        rows = self._conn.execute(
+            "SELECT rule_id FROM mesh_promotions WHERE tenant_id=? AND retracted_at IS NULL ORDER BY rule_id",
+            (tenant_id,),
+        ).fetchall()
+        return [str(row["rule_id"]) for row in rows]
+
+    def active_promotions(self, *, tenant_id: str) -> list[dict[str, Any]]:
+        rows = self._conn.execute(
+            "SELECT rule_id, descriptor_hash, approved_by, created_at FROM mesh_promotions WHERE tenant_id=? AND retracted_at IS NULL ORDER BY created_at, rule_id",
+            (tenant_id,),
+        ).fetchall()
+        return [dict(row) for row in rows]
 
     def next_bundle_version(self, *, tenant_id: str) -> int:
         row = self._conn.execute(
@@ -332,7 +362,8 @@ class MeshStore:
             "tenant_id": tenant_id,
             "antibodies": count("SELECT COUNT(*) AS n FROM mesh_antibodies WHERE tenant_id=?"),
             "reporters": count("SELECT COUNT(*) AS n FROM mesh_reporters WHERE tenant_id=?"),
-            "promotions": count("SELECT COUNT(*) AS n FROM mesh_promotions WHERE tenant_id=?"),
+            "promotions": count("SELECT COUNT(*) AS n FROM mesh_promotions WHERE tenant_id=? AND retracted_at IS NULL"),
+            "retracted": count("SELECT COUNT(*) AS n FROM mesh_promotions WHERE tenant_id=? AND retracted_at IS NOT NULL"),
             "bundles": count("SELECT COUNT(*) AS n FROM mesh_bundles WHERE tenant_id=?"),
         }
 

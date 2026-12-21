@@ -24,6 +24,7 @@ import { NetworkView } from './NetworkView'
 import { HermesAgentView } from './HermesAgentView'
 import { ResponseWorkspace } from './ResponseWorkspace'
 import { BillingView } from './BillingView'
+import { MeshView } from './MeshView'
 
 export function RollbackForm({ api }) {
   const [message, setMessage] = useState('')
@@ -552,6 +553,16 @@ export function ResourceView({
         onTabChange={onSubTabChange}
         searchQuery={searchQuery}
         onSearchChange={onSearchQueryChange}
+      />
+    )
+  }
+  if (view === 'mesh') {
+    return (
+      <MeshView
+        api={api}
+        activeTab={activeSubTab || 'feed'}
+        onTabChange={onSubTabChange}
+        searchQuery={searchQuery}
       />
     )
   }

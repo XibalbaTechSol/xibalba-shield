@@ -743,7 +743,9 @@ class ImmunityBundle:
         created = _timestamp(self.created_at, "bundle.created_at")
         expires = _timestamp(self.expires_at, "bundle.expires_at")
         _require(expires > created, "bundle.expires_at must be after created_at")
-        _require(isinstance(self.rules, tuple) and bool(self.rules), "bundle.rules must be a non-empty tuple")
+        # An empty rules tuple is legal: it is the signed revocation tombstone published
+        # after the last active promotion is retracted.
+        _require(isinstance(self.rules, tuple), "bundle.rules must be a tuple")
         rule_ids: list[str] = []
         for rule in self.rules:
             _require(isinstance(rule, BundleRule), "bundle.rules entries must be BundleRule")

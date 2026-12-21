@@ -2299,7 +2299,14 @@ def make_handler(
                 tenant_id = self._tenant_from_query_or_error(query)
                 if tenant_id is None or not self._require_operator(tenant_id=tenant_id):
                     return
-                self._send_json({"ok": True, **store.mesh.status(tenant_id=tenant_id)})
+                summary = store.mesh.status(tenant_id=tenant_id)
+                latest = store.mesh.latest_bundle(tenant_id=tenant_id)
+                summary["latest_bundle"] = None if latest is None else {
+                    key: latest[key]
+                    for key in ("bundle_id", "version", "bundle_hash", "signer_key_id", "created_at", "expires_at")
+                }
+                summary["active_promotions"] = store.mesh.active_promotions(tenant_id=tenant_id)
+                self._send_json({"ok": True, **summary})
                 return
 
             if parsed.path == "/api/shield/mesh/queue":
@@ -3878,6 +3885,26 @@ def make_handler(
                 self._send_json(
                     {"ok": True, "rule": rule.to_dict(), "bundle": bundle.to_dict() if bundle is not None else None}
                 )
+                return
+
+            if parsed.path == "/api/shield/mesh/retract":
+                tenant_id = str(body.get("tenant_id") or "")
+                if not tenant_id:
+                    self._send_error(HTTPStatus.BAD_REQUEST, "tenant_id is required")
+                    return
+                if not self._require_operator(tenant_id=tenant_id):
+                    return
+                try:
+                    store.mesh_control.retract(
+                        tenant_id=tenant_id,
+                        rule_id=str(body.get("rule_id") or ""),
+                        approved_by=str(body.get("approved_by") or ""),
+                    )
+                    bundle = store.mesh_control.compile_bundle(tenant_id=tenant_id, force=True)
+                except (MeshError, ValueError) as exc:
+                    self._send_error(HTTPStatus.BAD_REQUEST, str(exc))
+                    return
+                self._send_json({"ok": True, "bundle": bundle.to_dict() if bundle is not None else None})
                 return
 
             self._send_error(HTTPStatus.NOT_FOUND, "not found")

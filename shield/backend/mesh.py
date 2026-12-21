@@ -272,9 +272,9 @@ class MeshControlPlane:
         logger.info("mesh promotion recorded tenant=%s rule=%s reporters=%d", tenant_id, rule.rule_id, candidate.reporter_count)
         return rule
 
-    def compile_bundle(self, *, tenant_id: str) -> ImmunityBundle | None:
+    def compile_bundle(self, *, tenant_id: str, force: bool = False) -> ImmunityBundle | None:
         rules = tuple(self.store.promoted_rules(tenant_id=tenant_id))
-        if not rules:
+        if not rules and not force:
             return None
         now = self._clock()
         version = self.store.next_bundle_version(tenant_id=tenant_id)
@@ -289,6 +289,18 @@ class MeshControlPlane:
             bundle = sign_bundle(bundle, self.signer_keypair, key_id=self.signer_key_id)
         self.store.save_bundle(tenant_id=tenant_id, bundle=bundle)
         return bundle
+
+    def retract(self, *, tenant_id: str, rule_id: str, approved_by: str) -> bool:
+        """Retract an active promotion. The caller compiles the next bundle."""
+        if not approved_by:
+            raise MeshPromotionError("approved_by is required to retract a rule")
+        removed = self.store.record_retraction(
+            tenant_id=tenant_id, rule_id=rule_id, approved_by=approved_by, created_at=_iso(self._clock())
+        )
+        if not removed:
+            raise MeshPromotionError("no active promotion with that rule_id")
+        logger.info("mesh promotion retracted tenant=%s rule=%s", tenant_id, rule_id)
+        return True
 
     def latest_bundle(self, *, tenant_id: str) -> dict[str, Any] | None:
         return self.store.latest_bundle(tenant_id=tenant_id)

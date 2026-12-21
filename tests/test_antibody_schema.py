@@ -269,9 +269,10 @@ def test_bundle_rejects_malformed_rule_id():
         _rule(rule_id="rule-1")
 
 
-def test_bundle_requires_at_least_one_rule():
-    with pytest.raises(AntibodySchemaError, match="non-empty"):
-        _bundle(rules=())
+def test_bundle_allows_empty_rules_for_revocation():
+    tombstone = _bundle(rules=())
+    assert tombstone.to_dict()["rules"] == []
+    assert ImmunityBundle.from_dict(tombstone.to_dict()) == tombstone
 
 
 def test_bundle_rule_action_vocabulary():

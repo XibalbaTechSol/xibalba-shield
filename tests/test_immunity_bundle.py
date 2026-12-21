@@ -56,7 +56,7 @@ def test_reject_expired_bundle():
 def test_verify_bundle_document_rejects_malformed_input():
     signed, trusted, _keypair = _signed()
     raw = signed.to_dict()
-    raw.pop("rules")
+    raw.pop("bundle_id")
     result = verify_bundle_document(raw, trusted_keys=trusted, now=NOW)
     assert result.verified is False
     assert "malformed" in (result.reason or "")

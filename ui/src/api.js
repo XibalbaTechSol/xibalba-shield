@@ -83,6 +83,22 @@ export class ShieldApi {
   }
   commissioningMetrics(deviceId = '') { return this.request(`/api/shield/commissioning-metrics${deviceId ? `?device_id=${encodeURIComponent(deviceId)}` : ''}`) }
   enforcementOutcomes(deviceId = '') { return this.request(`/api/shield/enforcement-outcomes${deviceId ? `?device_id=${encodeURIComponent(deviceId)}` : ''}`) }
+  meshStatus() { return this.request('/api/shield/mesh/status') }
+  meshQueue() { return this.request('/api/shield/mesh/queue') }
+  promoteMeshRule({ descriptorHash, action = 'escalate', approvedBy = 'tenant-admin' }) {
+    return this.request('/api/shield/mesh/promote', {
+      method: 'POST',
+      body: { tenant_id: this.tenantId, descriptor_hash: descriptorHash, action, approved_by: approvedBy },
+      tenant: false,
+    })
+  }
+  retractMeshRule({ ruleId, approvedBy = 'tenant-admin' }) {
+    return this.request('/api/shield/mesh/retract', {
+      method: 'POST',
+      body: { tenant_id: this.tenantId, rule_id: ruleId, approved_by: approvedBy },
+      tenant: false,
+    })
+  }
   deployPolicy(deviceId, policy) { return this.request(`/api/shield/policies/${encodeURIComponent(this.tenantId)}/${encodeURIComponent(deviceId)}`, { method: 'POST', body: policy, tenant: false }) }
   policyHistory(deviceId) { return this.request(`/api/shield/policy-history?device_id=${encodeURIComponent(deviceId)}`) }
   rollbackPolicy(deviceId, historyId) { return this.request('/api/shield/policy-history/rollback', { method: 'POST', body: { tenant_id: this.tenantId, device_id: deviceId, history_id: historyId }, tenant: false }) }
