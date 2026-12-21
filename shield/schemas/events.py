@@ -17,6 +17,10 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+# The mesh context is part of the escalation envelope, but its vocabulary is owned by
+# the mesh schema module. The dependency is one-way: antibody never imports events.
+from .antibody import MeshContext
+
 
 # Tier 3 adjudication vocabulary. Deliberately separate from Decision.action (the in-path
 # enforcement vocabulary gate_daemon.py collapses): adding "release" there would change every
@@ -404,6 +408,10 @@ class EscalationRequest:
     tier2_decision: Decision
     reason: str = ""
     time: str = field(default_factory=_now_iso)
+    # Herd context from a matched immunity-bundle rule, or None when the mesh is not
+    # configured. Content-free by construction (see MeshContext). It annotates the
+    # escalation only: it is never an input to a cap, kill switch, verdict or mode.
+    mesh_context: MeshContext | None = None
 
 
 @dataclass
