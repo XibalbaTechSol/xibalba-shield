@@ -40,10 +40,12 @@ Non-goals for v1:
 - Cross-tenant or global sharing (`global_anonymized` is reserved vocabulary and is
   rejected server-side).
 - macOS/Windows sensor and EDR coverage (the portable mesh runtime is covered; see §15).
-- Automatic promotion. Behavior-hash clustering is a setting (`exact` by
-  default; `fuzzy`/`adaptive` opt-in, with operator approval required for
-  promotion from a widened cluster). Differential privacy for published counts
-  is implemented (§6.1).
+- Automatic promotion as unattended authority. Automatic promotion exists but is
+  shadow-first and default-off (§4.8): it only ever promotes `observe`/`escalate`
+  from exact clusters with a current signer key, and never `contain`. Behavior-hash
+  clustering is a setting (`exact` by default; `fuzzy`/`adaptive` opt-in, with
+  operator approval required for promotion from a widened cluster). Differential
+  privacy for published counts is implemented (§6.1).
 - Replacing EDR connectors, MDM posture, or the Integrity BCC path.
 
 ## 3. Position in the cascade (binding invariants)
@@ -111,6 +113,63 @@ Intake order is signature → rate limit → nonce → store, so an invalid anti
 never burns a nonce and a replay is always reported. Promotion requires quorum
 (3 independent reporters and weighted ≥ 2.0 by default), refuses `contain` in v1,
 and requires operator approval when the only evidence is Tier 2 advisory.
+
+### 4.8 Automatic promotion (shadow-first, default-off)
+
+`MeshControlPlane.evaluate_auto_promotion()` is an opt-in path over the same
+candidates and the same quorum; the operator routes are unchanged. The policy is
+`AutoPromotionPolicy` (`shield/backend/mesh.py`), env-backed:
+
+| Setting | Values | Default |
+|---|---|---|
+| `SHIELD_MESH_AUTO_PROMOTE` | `off` / `shadow` / `enforce` | `off` |
+| `SHIELD_MESH_AUTO_PROMOTE_MIN_PRECISION` | `[0, 1]` | `0.95` |
+| `SHIELD_MESH_AUTO_PROMOTE_MAX_FP_RATE` | `[0, 1]` | `0.05` |
+| `SHIELD_MESH_AUTO_PROMOTE_MIN_SAMPLES` | `>= 1` | `5` |
+| `SHIELD_MESH_AUTO_PROMOTE_ACTION` | `observe` / `escalate` / `contain` (`contain` always refused) | `escalate` |
+| `SHIELD_MESH_AUTO_PROMOTE_SEVERITY` | bundle severity | `medium` |
+| `SHIELD_MESH_AUTO_PROMOTE_CONFIDENCE` | `[0, 1]` | `0.7` |
+| `SHIELD_MESH_AUTO_PROMOTE_KILL_SWITCH` | truthy | off |
+
+Modes:
+
+- `off` -- no reads beyond the candidate list, no metrics, no audit, no promotion.
+- `shadow` -- computes metrics, upserts the metrics row and appends an
+  `auto_promote_shadow` audit row describing what *would* be promoted. It never
+  writes to `mesh_promotions`.
+- `enforce` -- promotes only when every gate passes, appends
+  `auto_promote_promoted`, and retracts an existing automatic rule when its
+  measured precision/FP regresses (`auto_promote_rolled_back`).
+
+The gate reuses the existing corroboration quorum (independent reporters and
+weighted count) and then refuses, in order: `action=contain`; widened
+(`fuzzy`/`adaptive`) clusters; advisory-only evidence (no `tier1`/`tier3`/`operator`
+source); a signer key that is absent, or whose keyring entry is retired/expired at
+evaluation time; observation volume below `min_samples`; estimated precision below
+`min_precision`; false-positive rate above `max_fp_rate`.
+
+**Metrics and estimator.** `mesh_promotion_metrics` stores one row per tenant and
+behavior hash: `samples`, `true_positive`, `false_positive`, `precision`,
+`updated_at`. The estimator is a labeled-count estimator over the decay window:
+one stored antibody is one observation, `label=malicious` is a true positive,
+`label=benign` is a false positive, `label=suspicious` is unlabeled and excluded;
+therefore `samples = TP + FP`, `precision = TP / samples` and the derived
+false-positive rate is `FP / samples`. It reads only the tenant's own stored rows.
+
+**Limitation, stated deliberately.** These labels are what reporters asserted at
+contribution time, not verified post-deployment outcomes: the store has no
+closed-loop ground-truth signal. The estimate measures label agreement within a
+cluster, not validated accuracy, and unanimous malicious labels score 1.0 by
+construction. That is why the default is off, enforcement requires a minimum
+sample, and the operator retraction path stays authoritative. No synthetic
+outcome signal is invented to fill the gap.
+
+Kill switch and rollback: `MeshControlPlane.disable_auto_promotion()` (or the env
+kill switch) forces `effective_mode = off`. `rollback_auto_promotion(tenant_id,
+rule_id, reason)` retracts only rules whose approver starts with `automatic:`;
+operator promotions are refused and remain retractable through the existing
+`retract` route. Metrics rows are pruned by `updated_at` through
+`MeshStore.prune(metrics_before_iso=...)`.
 
 ## 5. Data contracts
 
@@ -299,9 +358,10 @@ unique descriptor combination (§14).
 | T10 | Mesh DoS / spool exhaustion | Telemetry loss | Bounded spool, backpressure, best-effort contribution, local enforcement unaffected | `test_mesh_client.py` |
 | T11 | Supply-chain compromise of mesh signer | Herd-wide compromise | Separate key domain, offline root, signed bundle audit log | release runbook |
 | T12 | Insider at the mesh operator | Silent promotion | Append-only audit log, quorum, operator approval, BCC anchoring option | `test_mesh_store.py` |
+| T13 | Automatic promotion from a poisoned label sample | Herd-wide false rule without an operator | Shadow-first default-off, existing quorum, minimum volume, precision/FP floors, exact-cluster-only, current signer key, kill switch, full audit, per-rule rollback | `test_mesh_auto_promotion.py` |
 
 Threats T2, T8, T11 and T12 are only partially mitigated in v1 and are recorded as
-open risks.
+open risks. T13 is bounded by measurement, not by ground truth (see §14.7).
 
 ## 9. Cryptographic design
 
@@ -385,6 +445,11 @@ labels.
    marker itself reveals that a count is below k-min or the budget is spent -- a
    bounded, documented leak. Noised values are not exact: consumers must not use
    them for promotion or capacity decisions.
+7. Automatic promotion's precision is estimated from reporter-declared antibody
+   labels. There is no verified outcome signal in the store, so a colluding or
+   systematically mistaken reporter set can look precise. The defaults (off,
+   shadow first, minimum volume, 95% precision, 5% FP) and the rollback path bound
+   the blast radius; they do not replace ground-truth feedback.
 
 ## 15. Platform coverage
 
