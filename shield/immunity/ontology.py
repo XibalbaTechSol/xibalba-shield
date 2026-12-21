@@ -1,12 +1,13 @@
-"""Projection of Shield Mesh records onto the unified Xibalba ontology (``xb:`` v0.4).
+"""Projection of Shield Mesh records onto the unified Xibalba ontology (``xb:`` v0.5).
 
 The ontology is owned by ``xibalba-ontology``; Shield must not mint new ``xb:`` terms.
 This module only *reuses* existing terms:
 
-- identity: ``xb:Agent``/``xb:SoftwareAgent``, ``xb:Tenant``, ``xb:Host``,
-  ``xb:FleetMembership``, ``xb:did``, ``xb:withinTenant``, ``xb:runsOn``,
+- identity and control (v0.5 fleet/control axis): ``xb:Agent``/``xb:SoftwareAgent``,
+  ``xb:Tenant``, ``xb:Host``, ``xb:FleetMembership``, ``xb:did``, ``xb:didClass``
+  (``xb:SubjectId`` / ``xb:LegacyKeyId``), ``xb:withinTenant``, ``xb:runsOn``,
   ``xb:deploymentScope``, ``xb:registrationState``, ``xb:observedOn``,
-  ``xb:memberAgent``, ``xb:memberOf``;
+  ``xb:assertedBy``, ``xb:livenessState``, ``xb:memberAgent``, ``xb:memberOf``;
 - the antibody record as an episodic memory with the five axes:
   ``xb:EpisodicMemory``, ``xb:ownedBy``, ``xb:epistemicClass``,
   ``xb:lifecycleStatus``, ``xb:visibilityScope``, ``xb:contentHash``,
@@ -47,6 +48,10 @@ TERMS: frozenset[str] = frozenset(
         "Host",
         "FleetMembership",
         "did",
+        "didClass",
+        "DidClass",
+        "SubjectId",
+        "LegacyKeyId",
         "withinTenant",
         "runsOn",
         "deploymentScope",
@@ -54,6 +59,14 @@ TERMS: frozenset[str] = frozenset(
         "SharedCloud",
         "registrationState",
         "observedOn",
+        "assertedBy",
+        "livenessState",
+        "LivenessState",
+        "LivenessActive",
+        "LivenessIdle",
+        "LivenessEnforcing",
+        "LivenessQuarantined",
+        "LivenessUnknown",
         "memberAgent",
         "memberOf",
         "Registered",
@@ -101,6 +114,24 @@ _CONTROL_ZONE_BY_SEVERITY = {
     "critical": "RedZone",
 }
 
+# v0.5 fleet/control axis. A membership must name the evidence that asserted it,
+# not just the UI surface that displayed it.
+ASSERTION_SOURCES_V05: tuple[str, ...] = (
+    "local-control-plane",
+    "oracle-directory",
+    "shield-store",
+    "cortex-roster",
+    "userapi-ownership",
+)
+_LIVENESS_STATES = {
+    "active": "LivenessActive",
+    "idle": "LivenessIdle",
+    "enforcing": "LivenessEnforcing",
+    "quarantined": "LivenessQuarantined",
+    "unknown": "LivenessUnknown",
+}
+_SUBJECT_DID_PREFIX = "did:integrity:agent:"
+
 
 def xb(local: str) -> str:
     if local not in TERMS:
@@ -130,6 +161,15 @@ def tenant_iri(tenant_id: str) -> str:
     if not value or "/" in value or "#" in value:
         raise ValueError("tenant_id must be a non-empty token without '/' or '#'")
     return f"{XBI}tenant/{value}"
+
+
+def did_class_for(did: str) -> str:
+    """v0.5 DID trust model: durable subject vs legacy key pointer.
+
+    ``did:integrity:agent:<base32>`` is a subject that survives rotation;
+    ``did:integrity:<hex>`` is a key pointer and is never silently promoted.
+    """
+    return xb("SubjectId") if str(did).startswith(_SUBJECT_DID_PREFIX) else xb("LegacyKeyId")
 
 
 def visibility_scope_for_consent(consent_scope: str) -> str:
@@ -176,24 +216,43 @@ def fleet_membership_triples(
     host_name: str | None = None,
     deployment_scope: str | None = None,
     registration_state: str = "Registered",
+    asserted_by: str = "oracle-directory",
+    liveness_state: str | None = None,
+    did_class: str | None = None,
 ) -> list[Triple]:
     """Project one agent into the ontology's fleet shape (mirrors
-    ``shield/build_fleet_snapshot.py`` but emits triples instead of a TTL file)."""
+    ``shield/build_fleet_snapshot.py`` but emits triples instead of a TTL file).
+
+    v0.5 requires a DID class and an assertion source on every membership;
+    ``livenessState`` is optional because absence means unknown, never active.
+    """
     did = str(agent_did or "")
     if not did.startswith("did:"):
         raise ValueError("agent_did must be a DID")
+    if asserted_by not in ASSERTION_SOURCES_V05:
+        raise ValueError(f"asserted_by must be one of {ASSERTION_SOURCES_V05}")
+    if liveness_state is not None and liveness_state not in _LIVENESS_STATES:
+        raise ValueError(f"liveness_state must be one of {tuple(_LIVENESS_STATES)}")
+    resolved_class = did_class or did_class_for(did)
+    if resolved_class not in (xb("SubjectId"), xb("LegacyKeyId")):
+        raise ValueError("did_class must be xb:SubjectId or xb:LegacyKeyId")
+
     tenant = tenant_iri(tenant_id)
     membership = f"{XBI}membership/{surface}/{hashlib.sha256(did.encode('utf-8')).hexdigest()[:16]}"
     triples = [
         Triple(did, RDF_TYPE, xb("SoftwareAgent")),
         Triple(did, xb("did"), did, object_is_literal=True),
+        Triple(did, xb("didClass"), resolved_class),
         Triple(did, xb("withinTenant"), tenant),
         Triple(membership, RDF_TYPE, xb("FleetMembership")),
         Triple(membership, xb("memberAgent"), did),
         Triple(membership, xb("memberOf"), tenant),
         Triple(membership, xb("registrationState"), xb(registration_state)),
         Triple(membership, xb("observedOn"), surface, object_is_literal=True),
+        Triple(membership, xb("assertedBy"), asserted_by, object_is_literal=True),
     ]
+    if liveness_state is not None:
+        triples.append(Triple(membership, xb("livenessState"), xb(_LIVENESS_STATES[liveness_state])))
     if host_name:
         host = f"{XBI}host/{str(host_name).strip().replace(' ', '-').lower()}"
         triples.extend(

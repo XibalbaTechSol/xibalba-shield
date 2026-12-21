@@ -113,6 +113,11 @@ def build_snapshot_graph(
             agent_node = URIRef(did)
             graph.add((agent_node, RDF.type, XB.Agent))
             graph.add((agent_node, XB.did, Literal(did, datatype=XSD.string)))
+            graph.add((
+                agent_node,
+                XB.didClass,
+                XB.SubjectId if did.startswith("did:integrity:agent:") else XB.LegacyKeyId,
+            ))
             display = entry.get("display_name") or oracle.get("name") or oracle.get("handle")
             if display:
                 graph.add((agent_node, XB.displayName, Literal(str(display))))
@@ -138,6 +143,10 @@ def build_snapshot_graph(
             graph.add((membership, XB.memberOf, tenant_node))
             graph.add((membership, XB.registrationState, XB.Registered))
             graph.add((membership, XB.observedOn, Literal(surface)))
+            # v0.5: a roster row without an evidence source is indistinguishable
+            # from a hardcoded constant. This snapshot is generated from the
+            # Oracle directory, so that is the assertion it may honestly make.
+            graph.add((membership, XB.assertedBy, Literal("oracle-directory")))
             created = oracle.get("created_at")
             if created:
                 graph.add((membership, XB.enrolledAt, Literal(str(created), datatype=XSD.dateTime)))

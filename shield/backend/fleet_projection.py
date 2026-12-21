@@ -96,6 +96,10 @@ def load_snapshot_memberships(path: str | None) -> tuple[list[dict[str, Any]], d
         state_ref = graph.value(membership, term("registrationState"))
         host_ref = graph.value(agent_ref, term("runsOn"))
         scope_ref = graph.value(agent_ref, term("deploymentScope"))
+        did_class_ref = graph.value(agent_ref, term("didClass"))
+        asserted_by = graph.value(membership, term("assertedBy"))
+        observed_on = graph.value(membership, term("observedOn"))
+        liveness_ref = graph.value(membership, term("livenessState"))
         memberships.append(
             {
                 "agent_id": did_text,
@@ -107,6 +111,10 @@ def load_snapshot_memberships(path: str | None) -> tuple[list[dict[str, Any]], d
                 "host": (str(host_ref) if host_ref else None),
                 "host_name": (str(graph.value(host_ref, term("hostName")) or "") or None) if host_ref else None,
                 "deployment_scope": _tail(scope_ref) if scope_ref else None,
+                "did_class": _tail(did_class_ref) if did_class_ref else None,
+                "asserted_by": str(asserted_by) if asserted_by else None,
+                "observed_on": str(observed_on) if observed_on else None,
+                "liveness_state": _tail(liveness_ref) if liveness_ref else None,
             }
         )
     status.update({"available": True, "membership_count": len(memberships), "skipped_no_did": skipped})
@@ -196,6 +204,18 @@ def build_fleet_projection(
             entry["snapshot_deployment_scope"] = m["deployment_scope"]
         if m.get("last_seen_at") and not entry.get("snapshot_last_seen_at"):
             entry["snapshot_last_seen_at"] = m["last_seen_at"]
+        # v0.5 fleet/control axis: carry the DID trust model and the assertion
+        # evidence through the projection instead of dropping them in the parser.
+        if m.get("did_class") and not entry.get("did_class"):
+            entry["did_class"] = m["did_class"]
+        if m.get("asserted_by") and not entry.get("asserted_by"):
+            entry["asserted_by"] = m["asserted_by"]
+        if m.get("liveness_state") and not entry.get("liveness_state"):
+            entry["liveness_state"] = m["liveness_state"]
+        if m.get("observed_on"):
+            observed = entry.setdefault("observed_on", [])
+            if m["observed_on"] not in observed:
+                observed.append(m["observed_on"])
 
     projected: list[dict[str, Any]] = []
     for agent_id in sorted(agents):
@@ -238,6 +258,11 @@ def build_fleet_projection(
                 "memory_scope": entry.get("memory_scope"),
                 "enrolled_at": entry.get("enrolled_at"),
                 "last_seen_at": entry.get("snapshot_last_seen_at"),
+                "did_class": entry.get("did_class")
+                or ("SubjectId" if agent_id.startswith("did:integrity:agent:") else "LegacyKeyId"),
+                "asserted_by": entry.get("asserted_by") or ("shield-store" if devices else None),
+                "observed_on": entry.get("observed_on") or [],
+                "liveness_state": entry.get("liveness_state"),
                 "available_agents": available,
                 "source": entry["sources"][0] if entry["sources"] else "enrolled_device",
                 "sources": entry["sources"],
