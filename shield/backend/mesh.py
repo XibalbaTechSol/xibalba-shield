@@ -25,8 +25,22 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Mapping
 
 from ..immunity.antibody import verify_antibody_signature
-from ..immunity.bundle import bundle_id_for, descriptor_tokens, rule_id_for, sign_bundle, token_set_similarity
-from ..immunity.keyring import KeyringError, MeshKeyring
+from ..immunity.bundle import (
+    BundleVerification,
+    bundle_id_for,
+    descriptor_tokens,
+    rule_id_for,
+    sign_bundle,
+    token_set_similarity,
+    verify_global_bundle,
+)
+from ..immunity.keyring import (
+    TRUST_DOMAIN_GLOBAL,
+    TRUST_DOMAIN_TENANT,
+    KeyringError,
+    MeshKeyring,
+    key_id_domain,
+)
 from ..immunity.privacy import (
     DEFAULT_EPSILON_BUDGET,
     DEFAULT_EPSILON_PER_QUERY,
@@ -313,6 +327,9 @@ class MeshControlPlane:
         signer_keypair: Any = None,
         signer_key_id: str = "mesh-root-1",
         signer_keyring: MeshKeyring | None = None,
+        global_signer_keypair: Any = None,
+        global_signer_key_id: str = "mesh-global-1",
+        global_signer_keyring: MeshKeyring | None = None,
         clustering: str | None = None,
         fuzzy_threshold: float | None = None,
         adaptive_floor: float | None = None,
@@ -340,6 +357,27 @@ class MeshControlPlane:
         self.signer_keypair = signer_keypair
         self.signer_key_id = signer_key_id
         self.signer_keyring = signer_keyring
+        # The global trust root is a separate domain: its own key, its own keyring,
+        # its own key-id namespace. It is never derived from the tenant signer.
+        if key_id_domain(signer_key_id) != TRUST_DOMAIN_TENANT:
+            raise ValueError(
+                f"tenant mesh signer key id {signer_key_id!r} must not use the global namespace"
+            )
+        if key_id_domain(global_signer_key_id) != TRUST_DOMAIN_GLOBAL:
+            raise ValueError(
+                f"global mesh signer key id {global_signer_key_id!r} must start with 'mesh-global-'"
+            )
+        if global_signer_keyring is not None and global_signer_keyring.domain != TRUST_DOMAIN_GLOBAL:
+            raise ValueError("global_signer_keyring must be a global-domain keyring")
+        if (
+            global_signer_keypair is not None
+            and signer_keypair is not None
+            and global_signer_keypair.public_bytes() == signer_keypair.public_bytes()
+        ):
+            raise ValueError("global mesh signer must not reuse the tenant mesh signer key")
+        self.global_signer_keypair = global_signer_keypair
+        self.global_signer_key_id = global_signer_key_id
+        self.global_signer_keyring = global_signer_keyring
         # Clustering is a setting: exact (default), fuzzy, or adaptive. Adaptive picks a
         # threshold per query from the observed similarity distribution, clamped to
         # [floor, ceiling] -- the bounds are the security parameter, not the quantile.
@@ -1093,6 +1131,29 @@ class MeshControlPlane:
         import base64
 
         return {self.signer_key_id: base64.b64encode(self.signer_keypair.public_bytes()).decode("ascii")}
+
+    def trusted_global_bundle_keys(self) -> MeshKeyring | None:
+        """The global trust root, or None. Never falls back to the tenant signer."""
+        return self.global_signer_keyring
+
+    def verify_global_bundle(
+        self,
+        bundle: ImmunityBundle,
+        *,
+        now: datetime | None = None,
+        require_current_key: bool = True,
+    ) -> BundleVerification:
+        """Verify a GLOBAL bundle against the global root only.
+
+        With no global keyring configured this refuses; it never borrows the
+        tenant mesh keyring.
+        """
+        return verify_global_bundle(
+            bundle,
+            global_keyring=self.global_signer_keyring,
+            now=now,
+            require_current_key=require_current_key,
+        )
 
 
 __all__ = [

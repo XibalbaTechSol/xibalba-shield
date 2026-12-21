@@ -21,7 +21,8 @@ Tenant-only endpoint and agent immunity. Architecture authority:
 | Key | Purpose | v1 status |
 |---|---|---|
 | Device/reporter key | Signs antibodies | Ed25519; public key registered in the mesh's trusted reporter map |
-| Mesh bundle signer | Signs Immunity Bundles | Ed25519; `key_id` defaults to `mesh-root-1` |
+| Mesh bundle signer | Signs tenant Immunity Bundles | Ed25519; `key_id` defaults to `mesh-root-1` |
+| Global bundle signer | Signs cross-tenant global Immunity Bundles | Dedicated `mesh-global-1`; `SHIELD_MESH_GLOBAL_KEYRING`; sharing still blocked |
 | Policy signer | Signs policy bundles | Separate trust domain (unchanged) |
 | Release signer | Signs releases | Separate trust domain (unchanged) |
 
@@ -85,6 +86,29 @@ shield mesh keyring
 
 It prints each key id with its declared state, effective state
 (`active`/`next`/`retired`/`expired`/`not_yet_valid`) and validity window.
+
+### Global trust root (cross-tenant bundles)
+
+Global bundles use a **separate** root, never the tenant mesh key:
+
+- Key id namespace: `mesh-global-*` (recommended `mesh-global-1`). Any other id is
+  a tenant key. This namespace is the explicit domain marker in the bundle's
+  signature block.
+- Keyring: its own file, read from `SHIELD_MESH_GLOBAL_KEYRING` (not
+  `SHIELD_MESH_KEYRING`), same `shield.mesh_keyring/v1` JSON schema. A keyring
+  mixes domains only by mistake: a global file listing `mesh-root-*` (or the
+  reverse) is rejected as malformed.
+- Validity: every global key must declare `not_before`/`not_after`, spanning one
+  year at most. Rotate exactly like the tenant keyring -- add the successor as
+  `next` for the overlap, switch the signer, then `retire` the old entry.
+- Fail-closed: with no global keyring configured, global bundle verification
+  refuses (`no global mesh keyring is configured`). It never falls back to tenant
+  keys. Acceptance requires a current non-retired key; historical audit of an old
+  global bundle still uses its signed `created_at`.
+
+Cross-tenant sharing itself remains blocked by
+`docs/design/cross-tenant-privacy-review.md`; this root only satisfies its
+trust-domain technical gate.
 
 ## Endpoint operations
 
@@ -365,7 +389,8 @@ true counts.
 
 ## Limitations (`[PLANNED]`)
 
-- Cross-tenant/global sharing.
+- Cross-tenant/global sharing (the global trust root exists; the privacy review
+  gates and key custody decision do not).
 - macOS/Windows sensors and EDR response (the mesh runtime itself is covered).
 - Signer key custody and rotation.
 - UI promotion queue (CLI/API only today).
