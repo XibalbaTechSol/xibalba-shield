@@ -1,0 +1,220 @@
+# Shield Mesh: Endpoint and Agent Immunity
+
+Status: design, Phase 0 (v1)
+Plan: `docs/superpowers/plans/2026-12-20-shield-mesh-v1.md`
+Schema: `shield/schemas/antibody.py`
+
+## 1. Summary
+
+Shield Mesh is the network-effect layer around Shield's existing Hybrid Cascading
+Architecture (A2A). Each endpoint compiles a local detection into a content-free,
+signed **Behavior Antibody**. Independently corroborated antibodies are compiled into a
+signed **Immunity Bundle** that other endpoints consume as Tier 1 facts and Tier 2
+exemplars.
+
+The mesh is knowledge distribution, not a decision tier. Local enforcement never
+depends on it, and no mesh artifact can widen a base-policy allow.
+
+v1 is tenant-only, covers the Linux sensor path and the MCP agent runtime, and uses
+the current Qwen2.5-0.5B SLM with no training.
+
+## 2. Goals and non-goals
+
+Goals:
+
+- Propagate a confirmed malicious behavior from the endpoint that saw it to endpoints
+  that did not, without sharing raw telemetry.
+- Preserve T1/T2/T3 semantics and local containment during mesh outage.
+- Make every distributed rule explainable and retractable (provenance, signature,
+  version, rollback).
+- Resist poisoning and sybil contribution before a rule reaches the herd.
+- Attribute agent behavior (MCP tool, model class, taint) rather than only process
+  behavior.
+
+Non-goals for v1:
+
+- Model training or weight changes.
+- Cross-tenant or global sharing (`global_anonymized` is reserved vocabulary and is
+  rejected server-side).
+- macOS/Windows mesh coverage.
+- Fuzzy behavior matching, differential privacy, automatic promotion.
+- Replacing EDR connectors, MDM posture, or the Integrity BCC path.
+
+## 3. Position in the cascade (binding invariants)
+
+The mesh is **not Tier 4**. Every mesh feature names the tier it informs.
+
+| Layer | Invariant |
+|---|---|
+| Tier 1 (OPA/Rego) | Hot path and only inline enforcement authority. Mesh rules are a separate signed package under `shield.mesh.<bundle_id>`. Base-policy precedence is unchanged; a mesh rule can add `escalate`/`log_only`, never `allow`. |
+| Tier 2 (SLM) | Protocol unchanged (`evaluate(event, ctx) -> PolicyDecision`). `DescriptorSlmBackend` is another `build_slm_backend()` option; its verdict is advisory. |
+| Tier 3 (cloud/A2A) | Envelope, `release`/`confirm`/`uncertain` vocabulary, shadow default, caps and kill switches unchanged. The mesh may annotate an escalation with herd context; it cannot bypass Tier 3 controls. |
+| Router | `EventRouter.handle()` order unchanged: containment first, then best-effort export. Descriptor compilation runs after containment. |
+| Decision schema | No new `tier` values and no renamed fields. Antibodies reference `invocation_id`/`event_ref` and the decision trail. |
+| Distribution | Bundle verification fails closed to the last good bundle or none. It never blocks Tier 1. Mesh signing is a separate trust domain from policy and release signing. |
+| SLM authority | The SLM may compile a descriptor, give an advisory verdict, and fill the review queue. It may not be the sole source of a herd-wide `contain`, promote an antibody, or override an explicit Tier 1 allow/deny. |
+
+Invariant test (Phase 3): mesh-enabled and mesh-disabled runs must yield identical
+Tier 1 decisions for events outside the mesh namespace.
+
+## 4. Components and data flow
+
+```
+Endpoint node                         Mesh control plane                  Endpoint
+- sensors / agent hooks               - intake + signature verify          - bundle cache
+- local cascade T1 -> T2 -> T3        - dedupe / cluster                   - local matcher
+- action broker / containment         - corroboration quorum               - T1 facts
+- behavior compiler (SLM)             - reputation / anti-poisoning        - T2 exemplars
+- consent filter                      - bundle compiler + signer           - hot reload
+- evidence ledger                    - transparency log
+```
+
+1. A sensor or agent hook emits a `NormalizedEvent`.
+2. The local cascade decides; containment happens first when required.
+3. After containment, the compiler produces a `BehaviorDescriptor` from the event and
+   decision trail (T1 action/rule/tier, T2 advisory, agent context, taint).
+4. The consent filter applies the tenant scope, keys identifiers, and drops the
+   antibody when scope is `local_only`.
+5. The antibody is signed with the device key and contributed best-effort through a
+   spool.
+6. The mesh verifies, dedupes by descriptor hash, and increments corroboration.
+7. At quorum, the bundle compiler emits and signs an `ImmunityBundle`.
+8. Endpoints fetch, verify, hot-reload, and match future events.
+9. Operator confirmations and Tier 3 adjudications feed back as labels.
+
+## 5. Data contracts
+
+Canonical dataclasses live in `shield/schemas/antibody.py`; this section is the intent,
+the module is the authority.
+
+- **BehaviorDescriptor** (`shield.antibody/v1`) describes classes only:
+  `behavior_class`, `capabilities`, `target_classes`, `lineage_shape`, `flow`,
+  `agent`, `taint`, `slm.confidence`, `privacy`.
+- **Antibody** wraps a descriptor with `label`, `evidence_sources`
+  (`tier1`/`tier2_advisory`/`tier3`/`operator`), a `decision` summary,
+  `reporter_id` pseudonym, `tenant_ref`, `consent_scope`, `created_at`, `nonce`, and
+  `signature`.
+- **ImmunityBundle** (`shield.immunity_bundle/v1`) carries `bundle_id`, monotonic
+  `version`, `created_at`/`expires_at`, typed `rules` with `provenance`, and a
+  `signature` block.
+
+Serialization uses the ecosystem's SDK JCS (`xibalba.canonical-json.v2` via
+`shield/canonical.py`). IDs are SHA-256 over canonical bytes.
+
+`from_dict()` rejects unknown keys at every level, so a payload cannot smuggle a
+forbidden field past the typed schema. `find_forbidden_content()` is the second line of
+defence and runs on every shareable object.
+
+## 6. Privacy boundary
+
+What may never leave an endpoint in a descriptor or antibody (test-enforced):
+
+- Raw command lines or argv.
+- File paths, file names, file contents, or file hashes.
+- IP addresses, domains, URLs, DNS queries.
+- Prompts, model output, completions, retrieved context.
+- Usernames, environment variables.
+
+What is shared instead: behavior class, capability set, target class, abstract lineage
+shape, flow class, agent/tool/model class, taint source/sink class, and a confidence.
+
+Identifiers are keyed per tenant. `privacy.salt_id` is an opaque reference, never a
+secret, and `privacy.k_min` must be at least 5 for `tenant_shared` antibodies.
+
+Residual risk: a sufficiently unique combination of classes can still fingerprint a
+niche workflow. v1 mitigates with a minimum k and class-only vocabulary; differential
+privacy for counts is post-v1.
+
+## 7. Trust and consent
+
+- **Consent scopes:** `local_only` (default; nothing leaves), `tenant_shared` (v1
+  server accepts this), `global_anonymized` (reserved; server rejects in v1).
+- **Tenant isolation:** every stored row and bundle query is tenant-scoped.
+- **Identity:** device/agent DIDs from enrollment; requests are signed. Reuse the
+  `shield/a2a/envelope.py` and `replay.py` patterns where they fit instead of inventing
+  a new crypto format.
+- **Key domains:** mesh bundle signing is separate from policy signing
+  (`shield/config/signing.py`) and release signing (`shield/release/`), each with its
+  own trust root.
+- **Retraction:** a tenant can withdraw an antibody; derived bundles expire and are
+  superseded.
+
+## 8. Threat model
+
+| # | Threat | Impact | v1 control | Test |
+|---|---|---|---|---|
+| T1 | Poisoned antibody from one endpoint | False rule for the herd | Corroboration quorum (≥3 independent device keys), Tier 1 evidence or operator approval, observe/escalate before contain | `test_mesh_corroboration.py` |
+| T2 | Sybil reporters | Fake quorum | Reporter identity from enrollment, per-key rate limits, trust weights, tenant scoping | `test_mesh_api.py` |
+| T3 | Replay of a valid antibody | Inflated corroboration | Nonce + replay store, timestamp window | `test_mesh_api.py` |
+| T4 | Descriptor inference / re-identification | Privacy loss | Class-only fields, forbidden-content scanner, k-anonymity, tenant salts | `test_antibody_schema.py` |
+| T5 | Cross-tenant read or bundle leak | Tenant data exposure | Tenant-scoped queries, signed tenant-bound bundles | `test_mesh_store.py` |
+| T6 | Bundle forgery / tampering | Arbitrary herd rule | Signature over canonical bytes, pinned trust root, fail closed | `test_immunity_bundle.py` |
+| T7 | Bundle downgrade / rollback attack | Reintroduce bad rule | Monotonic version, expiry, last-good cache, explicit rollback path | `test_immunity_bundle.py` |
+| T8 | Compromised endpoint key | Malicious contribution | Trust weighting, quorum diversity, revocation, operator gate | `test_mesh_corroboration.py` |
+| T9 | SLM prompt injection shapes the descriptor | Misleading antibody | Descriptor is advisory; deterministic T1 evidence required; confidence threshold → escalate | `test_immunity_descriptor.py` |
+| T10 | Mesh DoS / spool exhaustion | Telemetry loss | Bounded spool, backpressure, best-effort contribution, local enforcement unaffected | `test_mesh_client.py` |
+| T11 | Supply-chain compromise of mesh signer | Herd-wide compromise | Separate key domain, offline root, signed bundle audit log | release runbook |
+| T12 | Insider at the mesh operator | Silent promotion | Append-only audit log, quorum, operator approval, BCC anchoring option | `test_mesh_store.py` |
+
+Threats T2, T8, T11 and T12 are only partially mitigated in v1 and are recorded as
+open risks.
+
+## 9. Cryptographic design
+
+- Signing primitives come from `integrity_sdk.did` / `integrity_sdk.crypto.suites`
+  (Ed25519 default, hybrid suites supported by the ecosystem). No new primitive is
+  invented in this repo.
+- Canonicalization is SDK JCS (`xibalba.canonical-json.v2`), shared with policy,
+  release, and A2A envelopes.
+- Antibody signature covers the canonical antibody body excluding `signature`.
+  Bundle signature covers the canonical bundle body excluding `signature`.
+- Verification is a total function that returns a result value, never raises on
+  untrusted input (matching `shield/a2a/envelope.py`).
+- Phase 0 defines shapes only; actual signing and verification land in Phases 2-3.
+
+## 10. Failure posture
+
+- Local enforcement: fail-open with respect to the mesh. A mesh outage never stops
+  sensors, policy, or containment.
+- Bundle consumption: fail-closed. An invalid, expired, or downgraded bundle is
+  rejected and the last verified bundle (or none) stays active.
+- Contribution: best-effort with a bounded spool; drops are counted, never silent.
+- Descriptor compilation: failure yields no antibody, never a partial/raw payload.
+- Mesh intake: reject malformed or content-bearing payloads; never coerce.
+
+## 11. Retention
+
+- Antibodies: 90 days rolling; antibodies promoted into a live bundle persist as long
+  as that bundle's provenance requires.
+- Bundles: 1 year after supersession, to support rollback and incident review.
+- Audit records: 1 year.
+- Tenant-configurable, with no raw content ever stored.
+
+## 12. Observability
+
+Counters: contributed, rejected (schema/signature/replay/rate), deduped, corroborated,
+promoted, bundle served, bundle rejected, bundle rolled back. Gauges: pending review
+queue, spool depth, last bundle version per endpoint. No descriptor values in metrics
+labels.
+
+## 13. Security review checklist
+
+- [ ] Threat model covers poisoning, leakage, replay, tenant escape, bundle forgery.
+- [ ] Mesh signing key is a distinct trust domain.
+- [ ] Antibody payloads contain no raw content (test-enforced).
+- [ ] Replay protection and rate limits on intake.
+- [ ] Tenant scoping on every query and bundle.
+- [ ] Fail-closed bundle verification; fail-open local enforcement.
+- [ ] Consent explicit, default off, retractable.
+- [ ] No credentials or customer data in logs, tests, or docs.
+- [ ] Maintainer review for identity/crypto/protocol changes.
+
+## 14. Open risks
+
+1. Corroboration across a single tenant is weaker than cross-tenant quorum; a
+   compromised tenant fleet can still shape its own bundles. Operator approval is the
+   v1 backstop.
+2. Class-only descriptors reduce but do not eliminate fingerprinting.
+3. Zero-shot SLM descriptor quality is unmeasured until Phase 1 fixtures run.
+4. The mesh signer is a high-value key; its operational custody is not yet specified.
+5. v1 exact-match rules may be too narrow to catch variants; fuzzy matching is post-v1.
