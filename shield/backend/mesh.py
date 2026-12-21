@@ -38,6 +38,13 @@ from ..immunity.privacy import (
     UniformRandom,
 )
 from ..schemas.antibody import Antibody, BehaviorDescriptor, BundleProvenance, BundleRule, ImmunityBundle
+from .global_sharing import (
+    GlobalSharingError,
+    GlobalSharingPolicy,
+    compile_global_bundle as _compile_global_bundle,
+    global_status as _global_status,
+    verify_global_bundle as _verify_global_bundle,
+)
 from .mesh_store import MeshStore
 
 logger = logging.getLogger("shield.backend.mesh")
@@ -318,6 +325,9 @@ class MeshControlPlane:
         privacy_window_seconds: int | None = None,
         privacy_rng: UniformRandom | None = None,
         auto_promotion: AutoPromotionPolicy | None = None,
+        global_policy: GlobalSharingPolicy | None = None,
+        global_signer_keypair: Any = None,
+        global_signer_key_id: str = "mesh-global-1",
     ) -> None:
         self.store = store
         self._clock = clock or _utcnow
@@ -379,6 +389,48 @@ class MeshControlPlane:
             rng=privacy_rng,
             clock=self._clock,
         )
+        # Cross-tenant sharing is a separate trust domain and a separate opt-in:
+        # disabled unless the operator enables it and a tenant consents.
+        self.global_policy = global_policy or GlobalSharingPolicy.from_env()
+        self.global_signer_keypair = global_signer_keypair
+        self.global_signer_key_id = global_signer_key_id
+        self._global_rng = privacy_rng
+
+    # --- cross-tenant (global) sharing --------------------------------------------
+
+    def set_global_sharing(self, *, tenant_id: str, enabled: bool, approved_by: str = "") -> dict[str, Any]:
+        """Record a tenant's opt-in or withdrawal. Refused unless the operator
+        enabled global sharing and allowlisted the tenant."""
+        if enabled and not self.global_policy.tenant_opted_in(tenant_id):
+            raise GlobalSharingError("global sharing is not enabled for this tenant")
+        if not approved_by and enabled:
+            raise GlobalSharingError("enabling global sharing requires approved_by")
+        record = self.store.set_global_consent(
+            tenant_id=tenant_id,
+            enabled=bool(enabled),
+            approved_by=approved_by,
+            now=_iso(self._clock()),
+        )
+        logger.info("mesh global consent tenant=%s enabled=%s", tenant_id, enabled)
+        return record
+
+    def compile_global_bundle(self) -> ImmunityBundle | None:
+        """Compile the next cross-tenant bundle. Every gate is re-checked here."""
+        return _compile_global_bundle(
+            self.store,
+            policy=self.global_policy,
+            signer_keypair=self.global_signer_keypair,
+            signer_key_id=self.global_signer_key_id,
+            decay_days=self.decay_days,
+            rng=self._global_rng,
+            clock=self._clock,
+        )
+
+    def global_status(self) -> dict[str, Any]:
+        return _global_status(self.store, self.global_policy)
+
+    def verify_global_bundle(self, bundle: ImmunityBundle, *, global_keys: Mapping[str, str]) -> bool:
+        return _verify_global_bundle(bundle, global_keys=global_keys, now=self._clock())
 
     # --- intake -------------------------------------------------------------------
 

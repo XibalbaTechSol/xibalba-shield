@@ -107,6 +107,28 @@ _MESH_SCHEMA_SQL = """
             );
             CREATE INDEX IF NOT EXISTS idx_mesh_audit_tenant ON mesh_audit(tenant_id, created_at);
 
+            -- Cross-tenant (global) sharing consent: one row per tenant, opt-in and
+            -- default off. withdrawn_at is kept after a withdrawal for audit.
+            CREATE TABLE IF NOT EXISTS mesh_global_consent (
+                tenant_id TEXT PRIMARY KEY,
+                enabled INTEGER NOT NULL DEFAULT 0,
+                approved_by TEXT NOT NULL DEFAULT '',
+                updated_at TEXT NOT NULL,
+                withdrawn_at TEXT
+            );
+
+            -- Global (cross-tenant) bundles live apart from tenant bundles: they are a
+            -- different trust domain and have no tenant owner.
+            CREATE TABLE IF NOT EXISTS mesh_global_bundles (
+                bundle_id TEXT PRIMARY KEY,
+                version INTEGER NOT NULL UNIQUE,
+                bundle_hash TEXT NOT NULL,
+                bundle_json TEXT NOT NULL,
+                signer_key_id TEXT,
+                created_at TEXT NOT NULL,
+                expires_at TEXT NOT NULL
+            );
+
             -- Differential-privacy budget: one row per tenant per window. Spend is
             -- atomic (see try_spend_privacy_budget); rows are pruned by window_start.
             CREATE TABLE IF NOT EXISTS mesh_privacy_budget (
@@ -893,6 +915,128 @@ class MeshStore:
             "bundles": count("SELECT COUNT(*) AS n FROM mesh_bundles WHERE tenant_id=?"),
         }
 
+    # --- cross-tenant (global) sharing --------------------------------------------
+
+    GLOBAL_AUDIT_TENANT = "__global__"
+
+    def set_global_consent(
+        self, *, tenant_id: str, enabled: bool, approved_by: str = "", now: str | None = None
+    ) -> dict[str, Any]:
+        """Record one tenant's opt-in or withdrawal. Default is off; the row is kept
+        after a withdrawal so the operator can audit it."""
+        if not tenant_id:
+            raise ValueError("tenant_id is required")
+        moment = now or _now_iso()
+        with self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO mesh_global_consent (tenant_id, enabled, approved_by, updated_at, withdrawn_at)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(tenant_id) DO UPDATE SET
+                    enabled=excluded.enabled,
+                    approved_by=excluded.approved_by,
+                    updated_at=excluded.updated_at,
+                    withdrawn_at=CASE WHEN excluded.enabled=0 THEN excluded.updated_at ELSE NULL END
+                """,
+                (tenant_id, 1 if enabled else 0, approved_by, moment, None if enabled else moment),
+            )
+            self._audit(
+                tenant_id,
+                "global_sharing_enabled" if enabled else "global_sharing_withdrawn",
+                {"approved_by": approved_by},
+                moment,
+            )
+        return self.global_consent(tenant_id=tenant_id) or {}
+
+    def global_consent(self, *, tenant_id: str) -> dict[str, Any] | None:
+        row = self._conn.execute(
+            "SELECT tenant_id, enabled, approved_by, updated_at, withdrawn_at "
+            "FROM mesh_global_consent WHERE tenant_id=?",
+            (tenant_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        return {
+            "tenant_id": str(row["tenant_id"]),
+            "enabled": bool(row["enabled"]),
+            "approved_by": str(row["approved_by"]),
+            "updated_at": str(row["updated_at"]),
+            "withdrawn_at": row["withdrawn_at"],
+        }
+
+    def global_consent_tenants(self) -> list[str]:
+        rows = self._conn.execute(
+            "SELECT tenant_id FROM mesh_global_consent "
+            "WHERE enabled=1 AND withdrawn_at IS NULL ORDER BY tenant_id"
+        ).fetchall()
+        return [str(row["tenant_id"]) for row in rows]
+
+    def global_promotion_rows(self, *, tenant_ids: list[str], since_iso: str) -> list[dict[str, Any]]:
+        ids = sorted(set(tenant_ids))
+        if not ids:
+            return []
+        placeholders = ",".join("?" for _ in ids)
+        rows = self._conn.execute(
+            f"""
+            SELECT tenant_id, descriptor_hash, behavior_hash, rule_id, rule_json, created_at
+            FROM mesh_promotions
+            WHERE tenant_id IN ({placeholders}) AND retracted_at IS NULL AND created_at>=?
+            ORDER BY tenant_id, rule_id
+            """,
+            (*ids, since_iso),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def next_global_bundle_version(self) -> int:
+        row = self._conn.execute("SELECT COALESCE(MAX(version), 0) + 1 AS next FROM mesh_global_bundles").fetchone()
+        return int(row["next"] if row is not None else 1)
+
+    def save_global_bundle(self, *, bundle: ImmunityBundle) -> bool:
+        with self._conn:
+            cursor = self._conn.execute(
+                """
+                INSERT OR IGNORE INTO mesh_global_bundles
+                    (bundle_id, version, bundle_hash, bundle_json, signer_key_id, created_at, expires_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    bundle.bundle_id,
+                    int(bundle.version),
+                    bundle.bundle_hash(),
+                    _json(bundle.to_dict()),
+                    bundle.signature.key_id if bundle.signature is not None else None,
+                    bundle.created_at,
+                    bundle.expires_at,
+                ),
+            )
+            if cursor.rowcount == 1:
+                self._audit(
+                    self.GLOBAL_AUDIT_TENANT,
+                    "global_bundle_published",
+                    {"bundle_id": bundle.bundle_id, "version": int(bundle.version), "rules": len(bundle.rules)},
+                    _now_iso(),
+                )
+        return cursor.rowcount == 1
+
+    def latest_global_bundle(self) -> dict[str, Any] | None:
+        row = self._conn.execute(
+            """
+            SELECT bundle_id, version, bundle_hash, bundle_json, signer_key_id, created_at, expires_at
+            FROM mesh_global_bundles ORDER BY version DESC LIMIT 1
+            """
+        ).fetchone()
+        if row is None:
+            return None
+        return {
+            "bundle_id": str(row["bundle_id"]),
+            "version": int(row["version"]),
+            "bundle_hash": str(row["bundle_hash"]),
+            "bundle": json.loads(str(row["bundle_json"])),
+            "signer_key_id": row["signer_key_id"],
+            "created_at": str(row["created_at"]),
+            "expires_at": str(row["expires_at"]),
+        }
+
     # --- retention / audit --------------------------------------------------------
 
     def prune(
@@ -903,6 +1047,7 @@ class MeshStore:
         replay_before_iso: str,
         privacy_before_iso: str | None = None,
         metrics_before_iso: str | None = None,
+        global_bundle_before_iso: str | None = None,
     ) -> dict[str, int]:
         """Delete rows older than the retention windows.
 
@@ -930,12 +1075,20 @@ class MeshStore:
                 if metrics_before_iso is not None
                 else 0
             )
+            global_bundles = (
+                self._conn.execute(
+                    "DELETE FROM mesh_global_bundles WHERE expires_at < ?", (global_bundle_before_iso,)
+                ).rowcount
+                if global_bundle_before_iso is not None
+                else 0
+            )
         return {
             "antibodies": antibodies,
             "audit": audit,
             "replays": replays,
             "privacy_budget": privacy,
             "promotion_metrics": metrics,
+            "global_bundles": global_bundles,
         }
 
     def audit_event(
