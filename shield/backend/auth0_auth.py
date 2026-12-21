@@ -11,8 +11,8 @@ from jwt.jwks_client import PyJWKClient
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_AUTH0_DOMAIN = "dev-xibalba-solutions.us.auth0.com"
-DEFAULT_AUTH0_CLIENT_ID = "PK3wrtR5kJT9sAXfcQRYaJvsH0KfQw9r"
+DEFAULT_AUTH0_DOMAIN = "dev-17fzdbemoh2eupfy.us.auth0.com"
+DEFAULT_AUTH0_CLIENT_ID = "7uamhKbNtiFU8hJhXjkG21Lmp4g1j9rk"
 SUPPORTED_PROVIDERS = ("google", "github", "auth0")
 
 
