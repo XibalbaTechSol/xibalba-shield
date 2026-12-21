@@ -27,6 +27,16 @@ from typing import Any, Callable, Mapping
 from ..immunity.antibody import verify_antibody_signature
 from ..immunity.bundle import bundle_id_for, descriptor_tokens, rule_id_for, sign_bundle, token_set_similarity
 from ..immunity.keyring import KeyringError, MeshKeyring
+from ..immunity.privacy import (
+    DEFAULT_EPSILON_BUDGET,
+    DEFAULT_EPSILON_PER_QUERY,
+    DEFAULT_WINDOW_SECONDS,
+    MECHANISM_NONE,
+    MECHANISM_SUPPRESSED,
+    PrivacyAccountant,
+    PrivateCount,
+    UniformRandom,
+)
 from ..schemas.antibody import Antibody, BehaviorDescriptor, BundleProvenance, BundleRule, ImmunityBundle
 from .mesh_store import MeshStore
 
@@ -124,8 +134,14 @@ class MeshControlPlane:
         adaptive_ceiling: float | None = None,
         cluster_candidate_limit: int = 200,
         clock: Callable[[], datetime] | None = None,
+        privacy: PrivacyAccountant | None = None,
+        epsilon_per_query: float | None = None,
+        epsilon_budget: float | None = None,
+        privacy_window_seconds: int | None = None,
+        privacy_rng: UniformRandom | None = None,
     ) -> None:
         self.store = store
+        self._clock = clock or _utcnow
         self.trusted_reporter_keys = dict(trusted_reporter_keys or {})
         self.corroboration_min_reporters = max(1, int(corroboration_min_reporters))
         self.corroboration_min_weight = max(0.0, float(corroboration_min_weight))
@@ -159,7 +175,28 @@ class MeshControlPlane:
         if self.adaptive_floor > self.adaptive_ceiling:
             raise ValueError("adaptive_floor must not exceed adaptive_ceiling")
         self.cluster_candidate_limit = max(2, int(cluster_candidate_limit))
-        self._clock = clock or _utcnow
+        # Published aggregates are noised; the promotion gate below is not. The
+        # accountant is injectable, and its ledger lives in the mesh store.
+        self.privacy = privacy if privacy is not None else PrivacyAccountant(
+            store,
+            epsilon_per_query=(
+                epsilon_per_query
+                if epsilon_per_query is not None
+                else float(os.environ.get("SHIELD_MESH_DP_EPSILON", DEFAULT_EPSILON_PER_QUERY))
+            ),
+            epsilon_budget=(
+                epsilon_budget
+                if epsilon_budget is not None
+                else float(os.environ.get("SHIELD_MESH_DP_BUDGET", DEFAULT_EPSILON_BUDGET))
+            ),
+            window_seconds=(
+                privacy_window_seconds
+                if privacy_window_seconds is not None
+                else int(os.environ.get("SHIELD_MESH_DP_WINDOW_SECONDS", DEFAULT_WINDOW_SECONDS))
+            ),
+            rng=privacy_rng,
+            clock=self._clock,
+        )
 
     # --- intake -------------------------------------------------------------------
 
@@ -372,6 +409,55 @@ class MeshControlPlane:
         hashes = self.store.candidate_descriptor_hashes(tenant_id=tenant_id, since_iso=since, limit=limit)
         return [self._candidate(tenant_id=tenant_id, descriptor_hash=value) for value in hashes]
 
+    # --- private publication of aggregates ----------------------------------------
+
+    def _publish_count(self, true_count: int, *, tenant_id: str) -> PrivateCount:
+        """Noise one externally visible aggregate; the gate never calls this."""
+        if self.privacy is None:  # pragma: no cover - constructor always wires one
+            return PrivateCount(
+                value=int(true_count),
+                suppressed=False,
+                mechanism=MECHANISM_NONE,
+                epsilon=None,
+                reason="privacy not configured",
+            )
+        return self.privacy.publish_count(true_count, tenant_id=tenant_id)
+
+    def _privacy_metadata(self, *, tenant_id: str, suppressed_fields: list[str] | None = None) -> dict[str, Any]:
+        if self.privacy is None:  # pragma: no cover - constructor always wires one
+            return {"mechanism": MECHANISM_NONE, "epsilon": None, "suppressed_fields": list(suppressed_fields or [])}
+        metadata = self.privacy.metadata(tenant_id=tenant_id)
+        metadata["suppressed_fields"] = list(suppressed_fields or [])
+        return metadata
+
+    def status(self, *, tenant_id: str) -> dict[str, Any]:
+        """Tenant status with every count noised (or suppressed), plus metadata."""
+        raw = self.store.status(tenant_id=tenant_id)
+        published: dict[str, Any] = {"tenant_id": raw.get("tenant_id", tenant_id)}
+        suppressed_fields: list[str] = []
+        for key in ("antibodies", "reporters", "promotions", "retracted", "bundles"):
+            result = self._publish_count(int(raw.get(key, 0)), tenant_id=tenant_id)
+            published[key] = result.value
+            if result.suppressed:
+                suppressed_fields.append(key)
+        published["privacy"] = self._privacy_metadata(tenant_id=tenant_id, suppressed_fields=suppressed_fields)
+        return published
+
+    def queue(self, *, tenant_id: str, limit: int = 100) -> list[dict[str, Any]]:
+        """Promotion candidates with noised published counts.
+
+        ``eligible``/``reason`` still come from the true-count gate, so a noised
+        number can never change eligibility.
+        """
+        entries: list[dict[str, Any]] = []
+        for candidate in self.candidates(tenant_id=tenant_id, limit=limit):
+            document = candidate.to_dict()
+            result = self._publish_count(candidate.reporter_count, tenant_id=tenant_id)
+            document["reporter_count"] = result.value
+            document["privacy"] = result.to_dict()
+            entries.append(document)
+        return entries
+
     # --- promotion / bundles ------------------------------------------------------
 
     def promote(
@@ -404,6 +490,12 @@ class MeshControlPlane:
         if agent.get("kind") and agent.get("kind") != "unknown":
             match["agent_kind"] = agent["kind"]
 
+        # The rule is the herd artifact; its provenance count is a published
+        # aggregate, so it is noised (or suppressed) -- never the raw count.
+        published = self._publish_count(candidate.reporter_count, tenant_id=tenant_id)
+        # A provenance count of zero is not a count: the schema only accepts it as
+        # the suppressed marker, so a noised value below one is suppressed too.
+        suppressed = published.suppressed or published.value is None or published.value < 1
         rule = BundleRule(
             rule_id=rule_id_for(descriptor_hash, action),
             match=match,
@@ -412,9 +504,12 @@ class MeshControlPlane:
             confidence=min(1.0, max(0.0, float(confidence))),
             provenance=BundleProvenance(
                 antibody_ids=candidate.antibody_ids,
-                reporter_count=candidate.reporter_count,
+                reporter_count=0 if suppressed else int(published.value),
                 tenants=1,
                 sources=tuple(candidate.sources) or ("tier2_advisory",),
+                privacy_mechanism=MECHANISM_SUPPRESSED if suppressed else published.mechanism,
+                privacy_epsilon=published.epsilon,
+                suppressed=suppressed,
             ),
         )
         self.store.record_promotion(

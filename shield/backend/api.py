@@ -2321,7 +2321,7 @@ def make_handler(
                 tenant_id = self._tenant_from_query_or_error(query)
                 if tenant_id is None or not self._require_operator(tenant_id=tenant_id):
                     return
-                summary = store.mesh.status(tenant_id=tenant_id)
+                summary = store.mesh_control.status(tenant_id=tenant_id)
                 latest = store.mesh.latest_bundle(tenant_id=tenant_id)
                 summary["latest_bundle"] = None if latest is None else {
                     key: latest[key]
@@ -2335,8 +2335,8 @@ def make_handler(
                 tenant_id = self._tenant_from_query_or_error(query)
                 if tenant_id is None or not self._require_operator(tenant_id=tenant_id):
                     return
-                candidates = store.mesh_control.candidates(tenant_id=tenant_id)
-                self._send_json({"ok": True, "candidates": [candidate.to_dict() for candidate in candidates]})
+                candidates = store.mesh_control.queue(tenant_id=tenant_id)
+                self._send_json({"ok": True, "candidates": candidates})
                 return
 
             # Last, so every API route above wins: static files from the built console.

@@ -11,9 +11,26 @@ from http.server import ThreadingHTTPServer
 from shield.backend.api import make_handler
 from shield.backend.mesh import MeshControlPlane
 from shield.backend.store import ShieldStore
+from shield.immunity.privacy import PrivacyAccountant
 from tests.mesh_test_support import antibody, new_keypair, public_key_b64
 
 ADMIN = "test-admin-token"
+
+
+class _ZeroNoise:
+    """Laplace noise is exactly zero at 0.5, keeping API count assertions exact."""
+
+    def random(self) -> float:
+        return 0.5
+
+
+def _permissive_plane(store, **kwargs) -> MeshControlPlane:
+    """A plane whose DP publication is exact, for tests about API wiring, not privacy."""
+    return MeshControlPlane(
+        store.mesh,
+        privacy=PrivacyAccountant(store.mesh, k_min=0, epsilon_budget=100.0, rng=_ZeroNoise()),
+        **kwargs,
+    )
 
 
 def _start_backend(tmp_path):
@@ -68,7 +85,7 @@ def test_mesh_api_contribute_promote_fetch_round_trip(tmp_path):
     server, store, base = _start_backend(tmp_path)
     try:
         signer = new_keypair()
-        store.mesh_control = MeshControlPlane(store.mesh, signer_keypair=signer)
+        store.mesh_control = _permissive_plane(store, signer_keypair=signer)
         device_token = _enroll(base, "tenant-a", "dev-a")
 
         for index in range(3):
@@ -123,7 +140,7 @@ def test_mesh_api_contribute_promote_fetch_round_trip(tmp_path):
 def test_mesh_api_retract_publishes_a_tombstone(tmp_path):
     server, store, base = _start_backend(tmp_path)
     try:
-        store.mesh_control = MeshControlPlane(store.mesh, signer_keypair=new_keypair())
+        store.mesh_control = _permissive_plane(store, signer_keypair=new_keypair())
         device_token = _enroll(base, "tenant-a", "dev-a")
         for index in range(3):
             keypair = new_keypair()

@@ -40,8 +40,10 @@ Non-goals for v1:
 - Cross-tenant or global sharing (`global_anonymized` is reserved vocabulary and is
   rejected server-side).
 - macOS/Windows sensor and EDR coverage (the portable mesh runtime is covered; see §15).
-- Automatic promotion, differential privacy, and behavior-hash clustering (opt-in
-  token-level fuzzy matching is implemented but off by default).
+- Automatic promotion. Behavior-hash clustering is a setting (`exact` by
+  default; `fuzzy`/`adaptive` opt-in, with operator approval required for
+  promotion from a widened cluster). Differential privacy for published counts
+  is implemented (§6.1).
 - Replacing EDR connectors, MDM posture, or the Integrity BCC path.
 
 ## 3. Position in the cascade (binding invariants)
@@ -235,8 +237,37 @@ Identifiers are keyed per tenant. `privacy.salt_id` is an opaque reference, neve
 secret, and `privacy.k_min` must be at least 5 for `tenant_shared` antibodies.
 
 Residual risk: a sufficiently unique combination of classes can still fingerprint a
-niche workflow. v1 mitigates with a minimum k and class-only vocabulary; differential
-privacy for counts is post-v1.
+niche workflow. v1 mitigates with a minimum k and class-only vocabulary.
+
+### 6.1 Differential privacy for published counts
+
+An exact aggregate over a handful of contributors can still single one out. Every
+count the mesh publishes outside the control plane -- `BundleProvenance.reporter_count`
+and the operator status/queue summaries -- therefore passes through
+`shield/immunity/privacy.py`:
+
+- **Mechanism:** Laplace for integer counts. Sensitivity is 1 (one contributor moves
+  a count by one), so the published value is `round(count + Lap(1/epsilon))`. This is
+  pure epsilon-DP (no delta).
+- **Budget:** each publication spends `epsilon` from a per-tenant, per-window ledger
+  (`mesh_privacy_budget` in `MeshStore`, charged with one atomic upsert). Repeated
+  publication composes by adding epsilon. Defaults: `epsilon = 0.5` per query and a
+  budget of `1.0` per 3600 s window; both are settings (§ runbook).
+- **Suppression is fail-closed:** the marker is `null` -- for bundle provenance,
+  `reporter_count = 0` with `suppressed: true` and mechanism `suppressed`. A count is
+  suppressed when the true count is below k-min (5), when the budget is exhausted, or
+  when the noised value falls below k-min. The raw count is never published, and a
+  suppression marker reveals only that the count was small or the budget was spent.
+- **Metadata:** provenance records `privacy_mechanism` (`laplace`/`suppressed`),
+  `privacy_epsilon` and `suppressed`; status metadata records the mechanism, epsilon
+  per query, budget, spend so far and the window. Bundles signed before these fields
+  existed still verify unchanged: defaults are omitted from canonical serialization.
+- **The gate is never noised:** corroboration and promotion read the true independent
+  reporter count and weighted evidence. A noised value can neither grant nor block
+  quorum, and eligibility in the queue is computed from the true counts.
+
+DP bounds what published counts reveal; it does not address fingerprinting from a
+unique descriptor combination (§14).
 
 ## 7. Trust and consent
 
@@ -259,7 +290,7 @@ privacy for counts is post-v1.
 | T1 | Poisoned antibody from one endpoint | False rule for the herd | Corroboration quorum (≥3 independent device keys), Tier 1 evidence or operator approval, observe/escalate before contain | `test_mesh_corroboration.py` |
 | T2 | Sybil reporters | Fake quorum | Reporter identity from enrollment, per-key rate limits, trust weights, tenant scoping | `test_mesh_api.py` |
 | T3 | Replay of a valid antibody | Inflated corroboration | Nonce + replay store, timestamp window | `test_mesh_api.py` |
-| T4 | Descriptor inference / re-identification | Privacy loss | Class-only fields, forbidden-content scanner, k-anonymity, tenant salts | `test_antibody_schema.py` |
+| T4 | Descriptor inference / re-identification | Privacy loss | Class-only fields, forbidden-content scanner, k-anonymity, tenant salts, Laplace-noised published counts with a per-tenant epsilon budget | `test_antibody_schema.py`, `test_mesh_privacy.py` |
 | T5 | Cross-tenant read or bundle leak | Tenant data exposure | Tenant-scoped queries, signed tenant-bound bundles | `test_mesh_store.py` |
 | T6 | Bundle forgery / tampering | Arbitrary herd rule | Signature over canonical bytes, pinned trust root, fail closed | `test_immunity_bundle.py` |
 | T7 | Bundle downgrade / rollback attack | Reintroduce bad rule | Monotonic version, expiry, last-good cache, explicit rollback path | `test_immunity_bundle.py` |
@@ -345,8 +376,15 @@ labels.
 2. Class-only descriptors reduce but do not eliminate fingerprinting.
 3. Zero-shot SLM descriptor quality is unmeasured until Phase 1 fixtures run.
 4. The mesh signer is a high-value key; its operational custody is not yet specified.
-5. Exact-match rules may be too narrow to catch variants; opt-in weighted-token fuzzy
-   matching mitigates this, but behavior-hash clustering remains post-v1.
+5. Exact-match rules may be too narrow to catch variants. Behavior clustering
+   (`exact`/`fuzzy`/`adaptive`) mitigates this, but a widened cluster is only
+   promotable with operator approval, and an adaptive threshold is bounded by an
+   operator-set floor precisely because a pool can be shaped.
+6. DP uses basic sequential composition: the budget bounds total epsilon, not the
+   tighter accounting that advanced composition or RDP would give. A suppression
+   marker itself reveals that a count is below k-min or the budget is spent -- a
+   bounded, documented leak. Noised values are not exact: consumers must not use
+   them for promotion or capacity decisions.
 
 ## 15. Platform coverage
 

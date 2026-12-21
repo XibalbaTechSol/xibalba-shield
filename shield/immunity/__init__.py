@@ -48,6 +48,12 @@ from .policy import (
     mesh_namespace,
     mesh_overlay,
 )
+from .privacy import (
+    PrivacyAccountant,
+    PrivateCount,
+    laplace_noise,
+    noisy_count,
+)
 
 __all__ = [
     "BundleCache",
@@ -69,6 +75,8 @@ __all__ = [
     "MeshOutbox",
     "MeshRuleMatch",
     "MeshRuleProvider",
+    "PrivacyAccountant",
+    "PrivateCount",
     "SHAREABLE_SCOPES_V1",
     "SimulatedDescriptorBackend",
     "Triple",
@@ -80,6 +88,7 @@ __all__ = [
     "epistemic_class_for_sources",
     "fleet_membership_triples",
     "keyring_from_dict",
+    "laplace_noise",
     "load_keyring",
     "load_keyring_from_env",
     "match_descriptor",
@@ -87,6 +96,7 @@ __all__ = [
     "mesh_context_for_rule",
     "mesh_namespace",
     "mesh_overlay",
+    "noisy_count",
     "overlay_rego",
     "pseudonymize_identifier",
     "sign_antibody",
