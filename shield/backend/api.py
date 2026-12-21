@@ -4094,6 +4094,16 @@ def make_handler(
                     admin_tenant = store.tenant_for_admin_token(token)
                     if admin_tenant:
                         return admin_tenant
+                # A global admin token is not tenant-scoped. Resolve the
+                # deployment's tenant rather than returning an empty fleet:
+                # an explicit SHIELD_TENANT_ID wins, and a single-tenant store
+                # is unambiguous. Two or more tenants still require a choice.
+                configured = os.environ.get("SHIELD_TENANT_ID", "").strip()
+                if configured:
+                    return configured
+                known = store.list_tenant_ids()
+                if len(known) == 1:
+                    return known[0]
                 self._send_error(HTTPStatus.BAD_REQUEST, "tenant_id query parameter is required")
                 return None
             return tenant_id

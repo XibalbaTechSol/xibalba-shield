@@ -1297,6 +1297,21 @@ class ShieldStore:
         ).fetchone()
         return json.loads(row["policy_json"]) if row else None
 
+    def list_tenant_ids(self) -> list[str]:
+        """Every tenant this store knows about, for unambiguous defaulting.
+
+        A deployment with one tenant can resolve a tenant-less admin request
+        instead of returning an empty fleet; with two or more, guessing would
+        leak one account's roster into another's console, so the caller must
+        be explicit.
+        """
+        rows = self._conn.execute(
+            "SELECT tenant_id FROM devices "
+            "UNION SELECT tenant_id FROM tenant_settings "
+            "ORDER BY tenant_id"
+        ).fetchall()
+        return [str(row[0]) for row in rows]
+
     def list_devices(self, *, tenant_id: str) -> list[dict[str, Any]]:
         rows = self._conn.execute(
             """

@@ -38,6 +38,10 @@ dependencies = [
     # shield/backend/fleet_projection.py: parses the ops-produced xb:FleetMembership
     # TTL snapshot (SHIELD_FLEET_SNAPSHOT_FILE) behind /api/shield/agents.
     "rdflib>=7,<8",
+    # Shared ontology (v0.7.0) + the SHACL gate the projected fleet graph is
+    # validated against. Pinned by rev below; the import stays optional so a
+    # deployment without the package still serves the parsed fleet.
+    "xibalba-ontology[shacl]",
     # The one shared Auth0 implementation (see [tool.uv.sources] pin below).
     "xibalba-auth0",
 ]
@@ -58,6 +62,9 @@ integrity-sdk = { path = "../integrity-core/integrity-sdk", editable = true }
 # The one shared Auth0 implementation for every Xibalba UI. Pinned by rev;
 # bump deliberately (see XibalbaTechSol/xibalba-auth0).
 xibalba-auth0 = { git = "https://github.com/XibalbaTechSol/xibalba-auth0", rev = "cb5fd23ef6ce6c11841a424ada276adb5e3b16e1" }
+# xibalba-ontology v0.7.0 = 06f5f56 (feat/subject-identity-v06; no tag, not on
+# main). Pinned by rev like the Auth0 dependency: bump deliberately.
+xibalba-ontology = { git = "https://github.com/XibalbaTechSol/xibalba-ontology", rev = "06f5f565076f81287dd537f59698a436f269989a" }
 
 [tool.setuptools.package-data]
 shield = [
