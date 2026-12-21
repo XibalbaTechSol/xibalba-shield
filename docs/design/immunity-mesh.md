@@ -111,7 +111,7 @@ the module is the authority.
   `behavior_class`, `capabilities`, `target_classes`, `lineage_shape`, `flow`,
   `agent`, `taint`, `slm.confidence`, `privacy`.
 - **Antibody** wraps a descriptor with `label`, `evidence_sources`
-  (`tier1`/`tier2_advisory`/`tier3`/`operator`), a `decision` summary,
+  (`tier1`/`tier2_advisory`/`tier3`/`operator`/`edr`), a `decision` summary,
   `reporter_id` pseudonym, `tenant_ref`, `consent_scope`, `created_at`, `nonce`, and
   `signature`.
 - **ImmunityBundle** (`shield.immunity_bundle/v1`) carries `bundle_id`, monotonic
@@ -159,6 +159,23 @@ The reporter is a keyed pseudonym: the mesh-side record never asserts an agent D
 so the DID binding stays on the endpoint. Identity reuse also means the mesh does
 not invent a second agent taxonomy -- `agent.kind` is an internal Shield *role*,
 while the ontology actor class is always derived by `actor_class_for_agent_kind`.
+
+### 5.2 EDR-sourced evidence
+
+`shield/edr/evidence.py` adapts a vendor EDR verdict into a class-only
+`EdrEvidence` record with `source="edr"`. The adapter keeps only vocabulary the
+mesh already publishes (`behavior_class`, `capabilities`, `target_classes`,
+`label`, normalized `severity`, clamped `confidence`) and drops every vendor
+content field. Unknown labels fail towards `suspicious`, never `benign`; unknown
+behavior classes become `unknown_activity`. Verdicts are tenant-scoped and an
+adapter call for another tenant raises instead of moving evidence across the
+boundary.
+
+`edr` is a machine observation, so it maps to `xb:EpistemicObservation` -- no new
+`xb:` term is introduced. It is deliberately *not* in the mesh control plane's
+strong-evidence set: an EDR-sourced promotion still requires operator approval.
+Only an operator can decide that a given vendor's verdict is trustworthy enough
+to promote a herd-wide rule.
 
 ## 6. Privacy boundary
 

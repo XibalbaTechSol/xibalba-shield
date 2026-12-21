@@ -73,6 +73,8 @@ Every response action begins as a normalized, canonicalized `ResponseIntent` car
 - `deny`: Blocked; terminal state.
 Approved intents are consumed atomically for single-use execution through the `EndpointProvider` boundary. The only vendor implementation is the CrowdStrike connector (`crowdstrike-falconpy`; contain/lift writes, other actions unsupported, not yet exercised against a live Falcon tenant); the simulated provider's outcomes are always labeled simulated and execute as no-ops. Every state transition (`decided`, `approval_recorded`, `consumed`, `executed`) appends to an internal hash-chained ledger and spools signed receipts to `integrity_exporter`.
 
+The EDR connector fan-out (`shield/edr/fanout.py`, `outbox.py`, `evidence.py`) delivers already-redacted, tenant-scoped enforcement records to opt-in vendor connectors in deterministic name order. A connector failure is isolated: it spools to a bounded, durable JSONL outbox with exponential backoff and never blocks local enforcement. Vendor verdicts are mapped to class-only mesh evidence (`edr`) without raw telemetry, and no new `xb:` ontology terms are minted.
+
 ### 2. Standalone Host Enforcement
 Shield runs and enforces policy on its own — on a laptop, an SMB workstation, or a regulated server — with no dependency on any cloud service to function. `shield run` senses, decides, contains, and logs locally with zero cloud round-trip (`--no-exporter` works out of the box). Containment via `ActionBroker` uses OS-level SIGSTOP and cgroup v2 freeze mechanisms.
 
@@ -383,6 +385,7 @@ Legend: real and tested means there is code and a test or live verification path
 | DNS observation | Planned | Needs separate uprobe or packet-parsing design. |
 | Metadata DLP classifier | Real and tested | Classifies labels, paths, data-source names, and model endpoints without storing raw content. Not a deep content scanner. |
 | SIEM/SOAR export | Real and tested | JSONL normalization and generic webhook POST adapters. |
+| EDR connector fan-out | Real and tested; fake connector only, no live vendor tenant | `shield/edr/fanout.py` fans redacted, tenant-scoped enforcement records out to opt-in connectors in name order; `outbox.py` is a bounded durable JSONL outbox with exponential backoff; `evidence.py` maps vendor verdicts to class-only mesh evidence (`edr`). Connector errors never block local enforcement. See `tests/test_edr_connectors.py`. |
 | Local tamper evidence | Real and tested | Optional HMAC hash chain for decision logs via `--log-integrity-key`; root can still delete/disable local state. |
 | Exporter remediation queue | Local pilot implementation, tested | An admin may queue only `retry`, `flush`, or `reconnect`; the authenticated device atomically claims one job per watchdog tick and reports a terminal result. This is exporter recovery, not arbitrary endpoint command execution. |
 | Local control-plane mTLS | Implemented for local development, live-verified 2026-09-08 | A dedicated HTTPS listener on `127.0.0.1:8443` requires the local development CA and client certificate. Runtime status, policy delivery, and remediation-worker requests use the configured verified client context. This is not a production CA/deployment claim. |
@@ -406,6 +409,8 @@ shield/
   guardrail_hooks/     Six semantic agent boundary gates
   integrity_exporter/  Integrity SDK DID, BCC signing, telemetry submission
   policy_engine/       Local deterministic rule evaluator
+  edr/                 Vendor-neutral EDR providers, response gateway, connector
+                        fan-out, bounded outbox, verdict-to-evidence adapter
   schemas/             Canonical event and policy decision shapes
   sensors/             Dev sensor plus Linux eBPF probes
   integrations/        SIEM/SOAR export adapters

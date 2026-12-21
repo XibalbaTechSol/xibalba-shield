@@ -85,7 +85,11 @@ DEST_CLASSES: tuple[str, ...] = ("known_service", "unknown_infra", "internal_ser
 PORT_CLASSES: tuple[str, ...] = ("standard", "nonstandard", "unknown")
 
 LABELS: tuple[str, ...] = ("malicious", "suspicious", "benign")
-EVIDENCE_SOURCES: tuple[str, ...] = ("tier1", "tier2_advisory", "tier3", "operator")
+# `edr` is a vendor EDR connector verdict (shield/edr/evidence.py). It is a
+# machine observation, not an operator assertion, and it is deliberately not
+# part of the mesh control plane's strong-evidence set: EDR-sourced promotion
+# still requires operator approval.
+EVIDENCE_SOURCES: tuple[str, ...] = ("tier1", "tier2_advisory", "tier3", "operator", "edr")
 RULE_ACTIONS: tuple[str, ...] = ("observe", "escalate", "contain")
 SEVERITIES: tuple[str, ...] = ("informational", "low", "medium", "high", "critical")
 DECISION_ACTIONS: tuple[str, ...] = ("allow", "deny", "contain", "log_only", "escalate")
