@@ -123,6 +123,31 @@ Serialization uses the ecosystem's SDK JCS (`xibalba.canonical-json.v2` via
 forbidden field past the typed schema. `find_forbidden_content()` is the second line of
 defence and runs on every shareable object.
 
+### 5.1 Unified ontology alignment
+
+`shield/immunity/ontology.py` projects mesh records onto the shared Xibalba
+ontology (`xb:` v0.4, owned by `xibalba-ontology`). Shield **mints no new `xb:`
+terms**; mesh-specific vocabulary (behavior classes, capability classes, bundle
+rules) stays Shield-internal until the ontology owner extends the shared model.
+
+| Mesh concept | Unified-ontology term(s) | Notes |
+|---|---|---|
+| Endpoint agent | `xb:Agent` → `xb:SoftwareAgent` (or `xb:Device`) | Identity is `xb:did` (functional). |
+| Tenant | `xb:Tenant` at `xbi:tenant/<tenant_id>` | Same IRI shape as `build_fleet_snapshot.py`. |
+| Host | `xb:Host` via `xb:runsOn` | |
+| Agent↔tenant association | `xb:FleetMembership` (`memberAgent`, `memberOf`, `registrationState`, `observedOn`) | Fleet projection remains the authority. |
+| Antibody record | `xb:EpisodicMemory` | `xb:ownedBy` tenant; `prov:wasAttributedTo` reporter. |
+| Label warrant | `xb:epistemicClass` `EpistemicObservation` / `EpistemicInference` | SLM-only evidence is an inference. |
+| Shareability | `xb:visibilityScope` `VisibilityPrivate` / `VisibilityTenant` / `VisibilityShared` | Maps `local_only` / `tenant_shared` / reserved global. |
+| Time | `xb:BitemporalInterval` (`txFrom` = received, `validFrom` = created) | |
+| Rule action | `xb:ActionClass` `Read` / `Escalate` / `Execute` | `observe` / `escalate` / `contain`. |
+| Rule severity | `xb:ControlZone` `GreenZone` / `YellowZone` / `RedZone` | |
+
+The reporter is a keyed pseudonym: the mesh-side record never asserts `xb:did`,
+so the DID binding stays on the endpoint. Identity reuse also means the mesh does
+not invent a second agent taxonomy -- `agent.kind` is an internal Shield *role*,
+while the ontology actor class is always derived by `actor_class_for_agent_kind`.
+
 ## 6. Privacy boundary
 
 What may never leave an endpoint in a descriptor or antibody (test-enforced):

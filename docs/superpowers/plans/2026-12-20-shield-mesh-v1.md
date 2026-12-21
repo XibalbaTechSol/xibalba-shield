@@ -443,3 +443,7 @@ All tests follow repo conventions: `tests/test_*.py`, synthetic data self-labels
 4. **Retention:** antibodies 90 days rolling (promoted ones live as long as their
    bundle), bundles 1 year after supersession, audit records 1 year. Tenant-configurable,
    no raw content retained.
+5. **Unified ontology:** reuse existing `xb:` v0.4 terms for identity, memory axes,
+   action class and control zone; Shield mints no new `xb:` terms. Projection lives in
+   `shield/immunity/ontology.py`, and mesh-specific behavior vocabulary stays
+   Shield-internal until the ontology owner extends the shared model.
