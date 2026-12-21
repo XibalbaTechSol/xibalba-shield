@@ -118,9 +118,11 @@ shield mesh contribute \
   --antibody antibody.json --outbox /var/lib/shield/mesh-outbox.jsonl
 ```
 
-Cache layout is `<bundle-dir>/<tenant>/current.json` and `previous.json`, mode
-0600 in a 0700 directory. Swaps are `os.replace`, so a crash never leaves a torn
-bundle.
+Cache layout is `<bundle-dir>/<tenant>/current.json` and `previous.json`. On POSIX
+the files are 0600 in a 0700 directory; on Windows the inherited ACL applies and
+mode hardening is best-effort (see Platform coverage below). Swaps are fsync'd
+`os.replace`, so a crash never leaves a torn bundle. The contribution outbox uses
+the same atomic writer.
 
 ## Backend operator API
 
@@ -207,35 +209,41 @@ Expected v1 acceptance report on a healthy checkout:
 The herd is explicitly synthetic (hand-built fixtures plus the dev generator);
 it measures the loop, not real-world detection quality.
 
-## Clustering settings
+## Platform coverage
 
-Corroboration groups antibodies by a **behavior hash** over behavior fields only
-(`behavior_class`, capabilities, target classes, lineage shape, flow, agent, taint). The
-privacy salt and SLM confidence are excluded: they differ per endpoint and used to
-fragment the herd.
+The mesh runtime is portable Python and runs on Linux, macOS and Windows:
 
-| Setting | Values | Default |
-|---|---|---|
-| `SHIELD_MESH_CLUSTERING` | `exact`, `fuzzy`, `adaptive` | `exact` |
-| `SHIELD_MESH_FUZZY_THRESHOLD` | (0, 1] | `0.85` |
-| `SHIELD_MESH_ADAPTIVE_FLOOR` | (0, 1] | `0.80` |
-| `SHIELD_MESH_ADAPTIVE_CEILING` | (0, 1] | `0.95` |
+| Part | Linux | macOS | Windows |
+|---|---|---|---|
+| Backend control plane + SQLite store | yes | yes | yes |
+| `shield mesh` client, bundle cache, outbox | yes | yes | yes |
+| Descriptor compiler and policy overlay | yes | yes | yes |
+| MCP / agent runtime event source | yes | yes | yes |
+| eBPF/BTF/`/proc` sensors, kernel containment, EDR response | yes | no | no |
 
-- `exact` groups identical behavior projections. Reporters are deduplicated, so one
-  endpoint filing several variants never inflates quorum.
-- `fuzzy` widens the cluster to descriptors whose weighted-token similarity is at least
-  the threshold. Similarity is always 0 across behavior classes.
-- `adaptive` picks the threshold per query from the observed similarity upper quartile,
-  clamped to `[floor, ceiling]`. The bounds, not the observed pool, are the security
-  parameter: a shaped pool cannot push the threshold below the floor.
-- A rule promoted from a `fuzzy`/`adaptive` cluster requires `approved_by`, even with
-  strong evidence.
+CI runs `tests/test_mesh_store.py`, `tests/test_immunity_bundle.py`,
+`tests/test_mesh_client.py` and `tests/test_mesh_policy_precedence.py` on all three
+OSes (`.github/workflows/ci.yml`, job `mesh-cross-platform`); the full suite still
+runs on Linux.
+
+Filesystem differences are handled in one place, `shield/immunity/fsutil.py`:
+
+- Writes are temp-file + fsync + `os.replace`, atomic on POSIX and on Windows within
+  one volume. A Windows sharing violation is retried briefly.
+- 0600/0700 modes are applied on POSIX only. Windows has no mode bits and some
+  filesystems reject chmod; there the inherited ACL applies and the write still
+  succeeds. Nothing about Linux behavior changed.
+- Paths use `pathlib`; tenant ids containing `/` or `\` are rejected, so the cache
+  cannot escape its root on any platform.
+
+On macOS/Windows the mesh can be served, fetched, cached, verified and matched, but
+sensor-level visibility and containment still require Linux.
 
 ## Limitations (`[PLANNED]`)
 
 - Cross-tenant/global sharing and differential privacy.
-- macOS/Windows mesh coverage.
-- Signer key custody (HSM/offline root); rotation itself is keyring-based.
+- macOS/Windows sensors and EDR response (the mesh runtime itself is covered).
+- Signer key custody and rotation.
 - UI promotion queue (CLI/API only today).
 
 ## Do not

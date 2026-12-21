@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import json
+import os
+import stat
 from urllib.error import URLError
 
 import pytest
 
+from shield.immunity import fsutil
 from shield.immunity.client import MeshClient, MeshClientConfig, MeshClientError, MeshOutbox
 from tests.mesh_test_support import antibody, bundle
 
@@ -111,6 +114,23 @@ def test_outbox_is_bounded_and_counts_drops(tmp_path):
 
 
 def test_outbox_is_durable_across_instances(tmp_path):
+    path = tmp_path / "outbox.jsonl"
+    MeshOutbox(path).append(antibody(nonce="nonce-1"))
+    assert MeshOutbox(path).pending_count() == 1
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no POSIX mode bits")
+def test_outbox_file_is_private_on_posix(tmp_path):
+    path = tmp_path / "outbox.jsonl"
+    MeshOutbox(path).append(antibody(nonce="nonce-1"))
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+
+
+def test_outbox_write_survives_a_rejecting_chmod(tmp_path, monkeypatch):
+    def deny(*_args, **_kwargs):
+        raise OSError("mode bits are not supported here")
+
+    monkeypatch.setattr(fsutil.os, "chmod", deny)
     path = tmp_path / "outbox.jsonl"
     MeshOutbox(path).append(antibody(nonce="nonce-1"))
     assert MeshOutbox(path).pending_count() == 1
