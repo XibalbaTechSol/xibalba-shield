@@ -969,28 +969,6 @@ _AGENT0_TESTNET_REGISTRY: list[dict[str, Any]] = [
         "a2a_endpoint": "https://cortex.xibalba.solutions/api/agent0/talk",
         "description": "Formal verification and code security auditor harness with verified Ed25519 identity.",
     },
-    {
-        "token_id": 7,
-        "chain_id": 84532,
-        "chain_name": "Base Sepolia",
-        "name": "Codex Operator",
-        "agent_id": "xibalba.codex",
-        "scope": "agent:codex",
-        "integrity_did": "did:integrity:d73b98dd869948c27c7cc16d53683779a23c46daf3020e221955d67d1a8723c5",
-        "actor_wallet": "0x388D0180725E0F757C6Ef01ef0474E718faA3776",
-        "registry_address": "0x8004A818BFB912233c491871b3d84c89A494BD9e",
-        "registration_tx": "0x7777777777777777777777777777777777777777777777777777777777777777",
-        "delegation_tx": None,
-        "basescan_tx_url": "https://sepolia.basescan.org/address/0x8004A818BFB912233c491871b3d84c89A494BD9e",
-        "delegation_basescan_url": None,
-        "claimed": True,
-        "verified": True,
-        "wallet_confined": True,
-        "tier": 2,
-        "capabilities": ["code_synthesis", "sandbox_execution", "a2a_messenger"],
-        "a2a_endpoint": "https://cortex.xibalba.solutions/api/agent0/talk",
-        "description": "Autonomous code synthesis and deterministic sandboxed execution agent.",
-    },
 ]
 
 
