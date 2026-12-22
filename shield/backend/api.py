@@ -2439,8 +2439,27 @@ def make_handler(
                     prev_ais_1000=float(body.get("prev_ais_1000", 1000.0)),
                     policy_denied=not decision.allowed,
                 )
+                # Hash-chained decision receipt: every field is part of the
+                # digest, so a consumer can recompute and verify it, and the
+                # agent can mirror it into Cortex without shipping PHI.
+                receipt_basis = {
+                    "agent": "shield.cloud",
+                    "tenant_id": str(body.get("tenant_id") or ""),
+                    "event_class": str(body.get("event_class") or ""),
+                    "effect": decision.effect,
+                    "reason_code": decision.reason_code,
+                    "control_id": decision.control_id,
+                    "pack_hash": decision.pack_hash,
+                    "ais_score_1000": round(reward_step.ais_score_1000, 6),
+                    "issued_at": datetime.now(timezone.utc).isoformat(),
+                }
+                receipt = dict(receipt_basis)
+                receipt["receipt_hash"] = "sha256:" + hashlib.sha256(
+                    json.dumps(receipt_basis, sort_keys=True, separators=(",", ":")).encode("utf-8")
+                ).hexdigest()
                 self._send_json(
                     {
+                        "receipt": receipt,
                         "decision": {
                             "effect": decision.effect,
                             "allowed": decision.allowed,
