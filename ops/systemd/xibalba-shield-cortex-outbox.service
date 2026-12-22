@@ -1,0 +1,24 @@
+# Durable Shield -> Super-Cortex outbox delivery worker (local instance).
+#
+# The cockpit can flush opportunistically; this worker is the independent
+# retry boundary that keeps delivery alive when no new device event arrives.
+# Requires XIBALBA_CORTEX_URL, XIBALBA_CORTEX_TOKEN and XIBALBA_AGENT_ID in
+# the shared environment file (see ops/systemd/cortex.env.example).
+[Unit]
+Description=Xibalba Shield Cortex outbox worker
+Documentation=https://github.com/XibalbaTechSol/xibalba-shield
+After=network-online.target xibalba-shield-cockpit.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=%h/.config/xibalba-shield/cortex.env
+# %H expands to the hostname, matching the cockpit's default device id.
+ExecStart=%h/.local/bin/shield-cortex-outbox --device-id %H --interval 5
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=default.target

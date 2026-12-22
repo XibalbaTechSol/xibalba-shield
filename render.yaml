@@ -54,6 +54,16 @@ services:
         sync: false
       - key: XIBALBA_CORTEX_URL
         sync: false
+      # Cortex credential + partition for Shield's own telemetry outbox. The
+      # token is a tenant API key; the agent id / scope place Shield's
+      # decisions under agent:shield.cloud beside the local cockpit's
+      # agent:shield.local.
+      - key: XIBALBA_CORTEX_TOKEN
+        sync: false
+      - key: XIBALBA_AGENT_ID
+        value: shield.cloud
+      - key: SHIELD_CORTEX_SCOPE
+        value: agent:shield.cloud
       # Device entitlement signer (Ed25519 PKCS#8 PEM). Unset: no entitlement is issued and every
       # gate stays in shadow. Operator-set in the dashboard; never generateValue (it must be a key).
       - key: SHIELD_ENTITLEMENT_SIGNING_KEY

@@ -1,0 +1,29 @@
+# Xibalba Shield local cockpit (loopback-only Small Local Console).
+#
+# Install as a user unit:
+#   mkdir -p ~/.config/systemd/user ~/.config/xibalba-shield
+#   cp ops/systemd/xibalba-shield-cockpit.service ~/.config/systemd/user/
+#   cp ops/systemd/cortex.env.example ~/.config/xibalba-shield/cortex.env
+#   # fill in the tenant key, then:
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now xibalba-shield-cockpit.service
+#   loginctl enable-linger "$USER"   # keep it running without an open session
+[Unit]
+Description=Xibalba Shield local cockpit (127.0.0.1:8788)
+Documentation=https://github.com/XibalbaTechSol/xibalba-shield
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Secrets (Cortex URL/token/agent id) live here, mode 0600, never in the unit.
+EnvironmentFile=%h/.config/xibalba-shield/cortex.env
+ExecStart=%h/.local/bin/shield cockpit --host 127.0.0.1 --port 8788
+Restart=on-failure
+RestartSec=5
+# The cockpit is an observability surface: it needs no elevated privileges.
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=default.target
