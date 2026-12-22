@@ -16,10 +16,16 @@ Authority sources, in order:
 2. **Ontology fleet snapshot** -- an ``xb:FleetMembership`` TTL snapshot
    (``SHIELD_FLEET_SNAPSHOT_FILE``, or the BCC gate's
    ``BCC_ONTOLOGY_GRANTS_FILE``) produced from the fleet/Oracle projection by
-   ops, per the shared ontology (xibalba-ontology v0.3+). Memberships for the
-   tenant contribute software agents that have no Shield device enrollment
-   (operators, ``shield.cloud``). A shared agent holds one membership per
-   tenant it serves, so it appears in each served tenant's fleet.
+   ops, per the shared ontology (xibalba-ontology v0.3+, v0.7 today). Memberships
+   for the tenant contribute software agents that have no Shield device
+   enrollment (operators, ``shield.cloud``). A shared agent holds one membership
+   per tenant it serves, so it appears in each served tenant's fleet.
+
+The snapshot is read leniently across ontology versions (v0.5 ``xb:did``,
+v0.6/v0.7 subject + active credential), then the projected membership graph is
+validated against the shared v0.7 SHACL shapes when ``xibalba-ontology`` is
+installed. Validation is reported in ``sources.ontology_snapshot.validation``;
+it never silently drops a parsed membership.
 
 Enrichment (handle, controller wallet, Oracle registration) is looked up by
 DID only for agents already associated above. The Oracle's full agent list
@@ -31,6 +37,7 @@ no status, tier, or liveness is invented.
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -38,6 +45,8 @@ from .store import ShieldStore
 
 XB_NS = "https://ontology.xibalba.solutions/ns#"
 SNAPSHOT_ENV_VARS = ("SHIELD_FLEET_SNAPSHOT_FILE", "BCC_ONTOLOGY_GRANTS_FILE")
+#: Shapes the projected fleet/registration graph is checked against.
+VALIDATED_SHAPES = ("fleet-projection", "agent-registration")
 
 
 def snapshot_path() -> str | None:
@@ -53,14 +62,44 @@ def _tail(value: Any) -> str:
     return text.rsplit("#", 1)[-1].rsplit("/", 1)[-1]
 
 
-def load_snapshot_memberships(path: str | None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+def _did_class_for(did: str) -> str:
+    """v0.7 DID trust model: durable subject vs legacy key pointer.
+
+    ``did:integrity:agent:<26 base32>`` is a subject that survives key
+    rotation; ``did:integrity:<64 hex>`` is a key pointer and is never promoted.
+    The patterns come from the shared ontology when it is installed, with the
+    historical prefix test as the fallback for deployments without it.
+    """
+    text = str(did or "")
+    try:
+        from xibalba_ontology.namespaces import LEGACY_KEY_DID_PATTERN, SUBJECT_DID_PATTERN
+
+        if re.match(SUBJECT_DID_PATTERN, text):
+            return "SubjectId"
+        if re.match(LEGACY_KEY_DID_PATTERN, text):
+            return "LegacyKeyId"
+    except ImportError:
+        pass
+    return "SubjectId" if text.startswith("did:integrity:agent:") else "LegacyKeyId"
+
+
+def load_snapshot_memberships(
+    path: str | None, *, validate: bool | None = None
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Parse every ``xb:FleetMembership`` in a TTL snapshot.
 
     Returns ``(memberships, status)``. An unconfigured snapshot is a reported
     state, not an error: enrollment alone still defines the fleet. A
     configured-but-unparseable snapshot is reported as unavailable so the
     response can say so instead of silently narrowing the fleet.
+
+    ``validate`` runs the projected graph through the shared v0.7 SHACL shapes.
+    It defaults to ``SHIELD_FLEET_VALIDATE=1`` because importing pyshacl is
+    expensive on a cold process; the request path leaves it off unless a
+    deployment opts in.
     """
+    if validate is None:
+        validate = os.environ.get("SHIELD_FLEET_VALIDATE") == "1"
     if not path:
         return [], {"configured": False, "available": False, "membership_count": 0, "skipped_no_did": 0}
     status: dict[str, Any] = {"configured": True, "available": False, "path": path, "membership_count": 0, "skipped_no_did": 0}
@@ -88,9 +127,16 @@ def load_snapshot_memberships(path: str | None) -> tuple[list[dict[str, Any]], d
         tenant_ref = graph.value(membership, term("memberOf"))
         if agent_ref is None or tenant_ref is None:
             continue
-        # v0.6: the DID belongs to the active credential; currentDid mirrors it.
-        # v0.5 snapshots put xb:did directly on the agent, so both are read.
-        did = graph.value(agent_ref, term("currentDid")) or graph.value(agent_ref, term("did"))
+        # v0.6/v0.7: the DID belongs to the active credential; currentDid
+        # mirrors it. v0.5 snapshots put xb:did directly on the agent, so every
+        # form is read, and a v0.7 subject DID is accepted exactly like a
+        # legacy key DID.
+        identity_ref = graph.value(agent_ref, term("activeIdentity"))
+        did = (
+            graph.value(agent_ref, term("currentDid"))
+            or graph.value(agent_ref, term("did"))
+            or (graph.value(identity_ref, term("identityDid")) if identity_ref is not None else None)
+        )
         did_text = str(did) if did else (str(agent_ref) if str(agent_ref).startswith("did:") else None)
         if not did_text:
             skipped += 1
@@ -111,7 +157,6 @@ def load_snapshot_memberships(path: str | None) -> tuple[list[dict[str, Any]], d
             {"host": str(ref), "host_name": (str(graph.value(ref, term("hostName")) or "") or None)}
             for ref in host_refs
         ]
-        identity_ref = graph.value(agent_ref, term("activeIdentity"))
         did_class_ref = (
             graph.value(identity_ref, term("didClass")) if identity_ref is not None else None
         ) or graph.value(agent_ref, term("didClass"))
@@ -134,18 +179,145 @@ def load_snapshot_memberships(path: str | None) -> tuple[list[dict[str, Any]], d
                 # instead of silently collapsed by graph.value().
                 "host_bindings": host_bindings,
                 "deployment_scope": _tail(scope_ref) if scope_ref else None,
-                "did_class": _tail(did_class_ref) if did_class_ref else None,
+                "did_class": _tail(did_class_ref) if did_class_ref else _did_class_for(did_text),
                 "asserted_by": str(asserted_by) if asserted_by else None,
                 "observed_on": str(observed_on) if observed_on else None,
                 "liveness_state": _tail(liveness_ref) if liveness_ref else None,
             }
         )
     status.update({"available": True, "membership_count": len(memberships), "skipped_no_did": skipped})
+    if validate:
+        status["validation"] = validate_membership_graph(memberships)
     return memberships, status
+
+
+def project_membership_graph(memberships: list[dict[str, Any]]) -> Any:
+    """Project parsed memberships onto the shared v0.7 fleet graph.
+
+    Uses ``xibalba_ontology.adapters.membership_to_graph`` so the graph the
+    shapes judge is the ontology's own projection, not a second hand-written
+    interpretation of the same fields. Memberships are grouped by the tenant
+    tail and the observed surface, matching how ``_tenant_matches`` scopes a
+    snapshot to the signed-in account.
+
+    Raises ``ImportError`` when ``xibalba-ontology`` is unavailable.
+    """
+    from rdflib import Graph
+    from rdflib.namespace import RDF
+    from xibalba_ontology.adapters import membership_to_graph, tenant_uri
+    from xibalba_ontology.namespaces import XB
+
+    graph = Graph()
+    grouped: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for membership in memberships:
+        tenant = _tail(membership.get("tenant_ref")) or str(membership.get("tenant_ref") or "")
+        surface = str(membership.get("observed_on") or "shield")
+        grouped.setdefault((tenant, surface), []).append(membership)
+
+    for (tenant, surface), items in sorted(grouped.items()):
+        agents = []
+        for item in items:
+            scope = item.get("deployment_scope")
+            agents.append(
+                {
+                    "did": item["agent_id"],
+                    "display_name": item.get("display_name") or item.get("handle") or item["agent_id"],
+                    "registration_state": item.get("registration_state"),
+                    "enrolled_at": item.get("enrolled_at"),
+                    "last_seen_at": item.get("last_seen_at"),
+                    "runs_on": item.get("host_name") or item.get("host"),
+                    # The adapter rejects an unreviewed scope; the raw snapshot is
+                    # still reported, so only a known scope is projected here.
+                    "deployment_scope": scope if scope in ("DedicatedLocal", "SharedCloud") else None,
+                }
+            )
+        part = membership_to_graph(
+            agents,
+            tenant=tenant,
+            surface=surface,
+            asserted_by=items[0].get("asserted_by"),
+        )
+        for triple in part:
+            graph.add(triple)
+        # memberOf's rdfs:range already entails this under validation's RDFS
+        # inference; stating it keeps the projected graph meaningful on its own.
+        graph.add((tenant_uri(tenant), RDF.type, XB.Tenant))
+    return graph
+
+
+def validate_membership_graph(memberships: list[dict[str, Any]]) -> dict[str, Any]:
+    """Validate the projected membership/registration graph against v0.7 shapes.
+
+    Returns a JSON-able report. When ``xibalba-ontology`` (or its ``[shacl]``
+    extra) is unavailable the report says so and callers keep the parsed
+    fleet: validation gates what we assert, it never drops evidence.
+    """
+    try:
+        from xibalba_ontology.namespaces import ONTOLOGY_VERSION
+        from xibalba_ontology.shapes import validate as validate_shape
+
+        graph = project_membership_graph(memberships)
+    except ImportError as exc:
+        return {
+            "checked": False,
+            "reason": f"xibalba-ontology unavailable ({type(exc).__name__}: {exc})",
+        }
+
+    report: dict[str, Any] = {
+        "checked": True,
+        "ontology_version": ONTOLOGY_VERSION,
+        "conforms": True,
+        "shapes": {},
+    }
+    for shape in VALIDATED_SHAPES:
+        try:
+            # The projected graph states its own types (Agent, Tenant, Host),
+            # so RDFS closure over the whole ontology buys nothing here.
+            result = validate_shape(graph, shape, inference="none")
+        except ImportError as exc:  # the [shacl] extra is not installed
+            report["checked"] = False
+            report["reason"] = f"SHACL validation unavailable ({exc})"
+            report["shapes"][shape] = {"conforms": None}
+            continue
+        except Exception as exc:  # a broken shape must not break the fleet
+            report["shapes"][shape] = {
+                "conforms": None,
+                "error": f"{type(exc).__name__}: {exc}",
+            }
+            report["conforms"] = False
+            continue
+        report["shapes"][shape] = {
+            "conforms": result.conforms,
+            "violations": result.reasons(),
+        }
+        if not result.conforms:
+            report["conforms"] = False
+    return report
 
 
 def _tenant_matches(tenant_ref: str, tenant_id: str) -> bool:
     return tenant_ref == tenant_id or _tail(tenant_ref) == tenant_id
+
+
+def _host_keys(membership: dict[str, Any]) -> set[str]:
+    """Canonical host identities for one membership.
+
+    A host is the same node whether it is named by IRI or by its ``hostName``:
+    mixing the two in one set made every agent with an instance look like an
+    identity conflict (host/xibalba-workstation vs "xibalba-workstation").
+    Prefer the IRI, fall back to the label only when no IRI is known.
+    """
+    keys: set[str] = set()
+    if membership.get("host"):
+        keys.add(str(membership["host"]))
+    elif membership.get("host_name"):
+        keys.add(str(membership["host_name"]))
+    for binding in membership.get("host_bindings") or []:
+        if binding.get("host"):
+            keys.add(str(binding["host"]))
+        elif binding.get("host_name"):
+            keys.add(str(binding["host_name"]))
+    return keys
 
 
 # v0.5 display classifications. They are derived from producer labels only, grant
@@ -265,12 +437,7 @@ def build_fleet_projection(
     hosts_by_agent: dict[str, set[str]] = {}
     for m in memberships:
         tenants_by_agent.setdefault(m["agent_id"], set()).add(_tail(m["tenant_ref"]) or m["tenant_ref"])
-        host = m.get("host_name") or m.get("host")
-        if host:
-            hosts_by_agent.setdefault(m["agent_id"], set()).add(str(host))
-        for binding in m.get("host_bindings") or []:
-            if binding.get("host"):
-                hosts_by_agent.setdefault(m["agent_id"], set()).add(str(binding["host"]))
+        hosts_by_agent.setdefault(m["agent_id"], set()).update(_host_keys(m))
 
     for m in memberships:
         if not _tenant_matches(m["tenant_ref"], tenant_id):
@@ -380,8 +547,7 @@ def build_fleet_projection(
                 "memory_scope": entry.get("memory_scope"),
                 "enrolled_at": entry.get("enrolled_at"),
                 "last_seen_at": entry.get("snapshot_last_seen_at"),
-                "did_class": entry.get("did_class")
-                or ("SubjectId" if agent_id.startswith("did:integrity:agent:") else "LegacyKeyId"),
+                "did_class": entry.get("did_class") or _did_class_for(agent_id),
                 "asserted_by": entry.get("asserted_by") or ("shield-store" if devices else None),
                 "observed_on": entry.get("observed_on") or [],
                 "liveness_state": entry.get("liveness_state"),

@@ -7,6 +7,7 @@ unenrolled per-endpoint agent (shield.local.rachel) must not appear.
 
 from __future__ import annotations
 
+import sys
 import threading
 from http.server import ThreadingHTTPServer
 
@@ -192,6 +193,73 @@ def test_v06_snapshot_reads_credential_and_instance(tmp_path):
         store.close()
 
 
+SUBJECT_DID = "did:integrity:agent:" + "a" * 26
+
+
+def _snapshot_v07_ttl() -> str:
+    return f"""
+@prefix xb: <https://ontology.xibalba.solutions/ns#> .
+@prefix xbi: <https://ontology.xibalba.solutions/instances#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+
+<{SUBJECT_DID}> a xb:Agent ; xb:currentDid "{SUBJECT_DID}" ;
+    xb:hasSubject <xbi:subject/s7> ; xb:activeIdentity <xbi:identity/i7> .
+<xbi:subject/s7> a xb:Subject .
+<xbi:identity/i7> a xb:Identity ; xb:hasSubject <xbi:subject/s7> ;
+    xb:identityDid "{SUBJECT_DID}" ; xb:didClass xb:SubjectId .
+<xbi:instance/run7> a xb:AgentInstance ; xb:instanceOf <{SUBJECT_DID}> ;
+    xb:runsOn <xbi:host/ws-7> ; xb:deploymentScope xb:DedicatedLocal .
+<xbi:host/ws-7> a xb:Host ; xb:hostName "ws-7" .
+<xbi:membership/shield/m7> a xb:FleetMembership ; xb:memberAgent <{SUBJECT_DID}> ;
+    xb:memberOf <xbi:tenant/jacob-v-universe-org> ; xb:registrationState xb:Registered ;
+    xb:observedOn "shield" ; xb:assertedBy "oracle-directory" .
+"""
+
+
+def test_v07_subject_did_membership_is_tenant_scoped(tmp_path):
+    store = _store(tmp_path)
+    try:
+        path = tmp_path / "fleet-v07.ttl"
+        path.write_text(_snapshot_v07_ttl())
+        memberships, status = load_snapshot_memberships(str(path), validate=True)
+        assert status["available"] is True and status["membership_count"] == 1
+        # The projected membership graph conforms to the shared v0.7 shapes.
+        assert status["validation"]["checked"] is True, status["validation"]
+        assert status["validation"]["conforms"] is True, status["validation"]
+        assert status["validation"]["shapes"]["fleet-projection"]["conforms"] is True
+        assert status["validation"]["shapes"]["agent-registration"]["conforms"] is True
+
+        mine = build_fleet_projection(
+            store, tenant_id="jacob-v-universe-org",
+            memberships=memberships, snapshot_status=status,
+        )
+        assert [a["agent_id"] for a in mine["agents"]] == [SUBJECT_DID]
+        agent = mine["agents"][0]
+        assert agent["did_class"] == "SubjectId"
+        assert agent["deployment_scope"] == "DedicatedLocal"
+        assert agent["hosts"][0]["host_name"] == "ws-7"
+        # A host named once by IRI and once by hostName is one host, not two.
+        assert agent["identity_conflict"] is False
+
+        # A membership for jacob-v-universe-org is not part of tenant-a's fleet.
+        theirs = build_fleet_projection(
+            store, tenant_id="tenant-a", memberships=memberships, snapshot_status=status,
+        )
+        assert all(a["agent_id"] != SUBJECT_DID for a in theirs["agents"])
+    finally:
+        store.close()
+
+
+def test_validation_reports_unavailable_ontology(tmp_path, monkeypatch):
+    path = tmp_path / "fleet.ttl"
+    path.write_text(_snapshot_v06_ttl())
+    monkeypatch.setitem(sys.modules, "xibalba_ontology", None)
+    memberships, status = load_snapshot_memberships(str(path), validate=True)
+    assert status["available"] is True and memberships
+    assert status["validation"]["checked"] is False
+    assert "unavailable" in status["validation"]["reason"]
+
+
 def test_missing_snapshot_is_reported_not_fatal(tmp_path):
     memberships, status = load_snapshot_memberships(None)
     assert memberships == [] and status["configured"] is False
@@ -222,6 +290,35 @@ def test_agents_endpoint_empty_tenant_gets_empty_roster(tmp_path, monkeypatch):
         assert payload["agents"] == []
         assert payload["tenant_id"] == "nobody"
         assert payload["sources"]["ontology_snapshot"]["configured"] is False
+    finally:
+        server.shutdown()
+        server.server_close()
+        store.close()
+
+
+def test_agents_endpoint_resolves_the_only_tenant(tmp_path, monkeypatch):
+    monkeypatch.delenv("SHIELD_TENANT_ID", raising=False)
+    monkeypatch.delenv("SHIELD_FLEET_SNAPSHOT_FILE", raising=False)
+    monkeypatch.delenv("BCC_ONTOLOGY_GRANTS_FILE", raising=False)
+    store = _store(tmp_path)
+    handler = make_handler(store=store, admin_token=ADMIN)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        import json
+        import urllib.request
+
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{server.server_port}/api/shield/agents",
+            headers={"Authorization": f"Bearer {ADMIN}"},
+        )
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            payload = json.loads(resp.read().decode())
+        # One tenant in the store: an unscoped admin request resolves it
+        # instead of returning an empty fleet.
+        assert payload["tenant_id"] == "tenant-a"
+        assert [a["agent_id"] for a in payload["agents"]] == [PC_DID]
     finally:
         server.shutdown()
         server.server_close()
