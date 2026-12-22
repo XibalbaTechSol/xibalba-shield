@@ -315,3 +315,26 @@ def test_local_cockpit_offline_break_glass_hitl_and_kill_switches(tmp_path):
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_known_harness_catalog_matches_oracle_keepers():
+    """Topology graph is built from KNOWN_AGENT_HARNESSES matched on /proc;
+    retired identities must not resurrect as graph nodes (2026-12-22 cleanup)."""
+    from shield.local_api import KNOWN_AGENT_HARNESSES
+
+    handles = {h["handle"] for h in KNOWN_AGENT_HARNESSES}
+    assert handles == {
+        "xibalba.shield", "xibalba.hermes", "agy", "quant", "nurse.rachel",
+        "xibalba.claude", "xibalba.sovereign.v2", "nurse.rachel (pca-os harness)",
+    }
+    dids = {h["agent_id"] for h in KNOWN_AGENT_HARNESSES}
+    # Deleted / stale DIDs: xibalba.agent, xibalba.agy, xibalba.codex,
+    # shield.cloud fixture, stale nurse-rachel fixture.
+    for stale in (
+        "did:integrity:68fed1331613937555a59398223e8e87520a87dd0305aac4fd7ecdc32a14a861",
+        "did:integrity:b1a72980e8e45e97c7b92982a89b1963e470b45fa955c9bd245f046e1e32e39a",
+        "did:integrity:d73b98dd869948c27c7cc16d53683779a23c46daf3020e221955d67d1a8723c5",
+        "did:integrity:228c2bfa6b1fde21e026115b38f249a492b668125b2efe816d15340e62dc7afa",
+        "did:integrity:b812b3dbc5fbbe922ce240c1e48f5852bf4411016c4f708803f3dc550fc50346",
+    ):
+        assert stale not in dids

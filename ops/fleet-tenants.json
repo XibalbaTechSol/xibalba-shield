@@ -3,6 +3,11 @@
     "jacob-v-universe-org": {
       "agents": [
         {
+          "handle": "xibalba.shield",
+          "deployment_scope": "DedicatedLocal",
+          "runs_on": "xibalba-workstation"
+        },
+        {
           "handle": "xibalba.hermes",
           "deployment_scope": "DedicatedLocal",
           "runs_on": "xibalba-workstation"
@@ -23,6 +28,11 @@
         },
         {
           "handle": "xibalba.claude",
+          "deployment_scope": "DedicatedLocal",
+          "runs_on": "xibalba-workstation"
+        },
+        {
+          "handle": "xibalba.sovereign.v2",
           "deployment_scope": "DedicatedLocal",
           "runs_on": "xibalba-workstation"
         },

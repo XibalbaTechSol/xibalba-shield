@@ -65,45 +65,41 @@ GCLOUD_ORACLE_URL = os.environ.get(
     "INTEGRITY_ORACLE_URL", "https://integrity-oracle.onrender.com"
 ).rstrip("/")
 
+# Canonical fleet catalog, synced to the Oracle keepers after the
+# 2026-12-22 agent cleanup (7 keepers + PCA harness). Retired identities
+# (shield.local, shield.cloud, xibalba.integrity/xibalba.agent, xibalba.agy,
+# xibalba.codex, stale nurse-rachel fixture b812b3db...) must NOT reappear
+# here: the cockpit graph is built from this catalog matched against /proc,
+# so a stale entry resurrects a deleted agent in the topology view.
+# DIDs/handles/tokens below are the Oracle-registered values; identity is
+# still only *verified* when the Oracle returns the DID (see list_agents).
 KNOWN_AGENT_HARNESSES: tuple[dict[str, Any], ...] = (
     {
         "agent_id": "did:integrity:2ea17967f7a65589d570ca7e800844701fb36e6aa7374243e8766de8651f6bc4",
-        "handle": "shield.local",
-        "name": "Xibalba Shield Local Cockpit",
+        "handle": "xibalba.shield",
+        "name": "Xibalba Shield",
         "runtime": "shield-cockpit",
         "role": "Single-Device Security Boundary & Break-Glass Cockpit",
         "tier": "Tier 1 (High Trust / Ed25519)",
         "worktree": "xibalba-shield",
         "egress_profile": "llm_apis_only",
-        "erc8004_token": "0x72e21e44AdD6d6e7CAa02eaedF078630afC40819 (Token #0)",
-        "proc_patterns": ("shield cockpit", "shield-cockpit", "local_api"),
+        "erc8004_token": "ERC-8004 #11324 (Base Sepolia)",
+        "proc_patterns": ("shield cockpit", "shield-cockpit", "local_api", "shield-backend", "shield backend", "shield_backend"),
     },
     {
-        "agent_id": "did:integrity:228c2bfa6b1fde21e026115b38f249a492b668125b2efe816d15340e62dc7afa",
-        "handle": "shield.cloud",
-        "name": "Xibalba Shield Cloud Node",
-        "runtime": "shield-backend",
-        "role": "Cloud Security Node & EDR Fleet Orchestrator",
-        "tier": "Tier 1 (High Trust / Ed25519)",
-        "worktree": "xibalba-shield",
-        "egress_profile": "standard",
-        "erc8004_token": "0x72e21e44AdD6d6e7CAa02eaedF078630afC40819 (Token #5)",
-        "proc_patterns": ("shield-backend", "shield backend", "shield_backend"),
-    },
-    {
-        "agent_id": "did:integrity:68fed1331613937555a59398223e8e87520a87dd0305aac4fd7ecdc32a14a861",
-        "handle": "xibalba.integrity",
+        "agent_id": "did:integrity:agent:55bw323gvoq7upjob4adw4ts7u",
+        "handle": "xibalba.hermes",
         "name": "Hermes Global Orchestrator (Xibalba)",
         "runtime": "hermes-agent",
-        "role": "Executive COO/CTO & Quantitative Control Systems Engineer",
+        "role": "Guardian of agy / quant / nurse.rachel subject agents",
         "tier": "Tier 1 (High Trust / Ed25519)",
         "worktree": "xibalba-agent",
         "egress_profile": "standard",
-        "erc8004_token": "0x72e21e44AdD6d6e7CAa02eaedF078630afC40819 (Token #0)",
+        "erc8004_token": "ERC-8004 #11427 (Base Sepolia)",
         "proc_patterns": ("hermes", "hermes_cli", "hermes_analyst"),
     },
     {
-        "agent_id": "did:integrity:b1a72980e8e45e97c7b92982a89b1963e470b45fa955c9bd245f046e1e32e39a",
+        "agent_id": "did:integrity:agent:g6r7tjfcwabqa4wgt6w5gdgxtu",
         "handle": "agy",
         "name": "Antigravity Orchestrator (AGY)",
         "runtime": "antigravity",
@@ -111,44 +107,71 @@ KNOWN_AGENT_HARNESSES: tuple[dict[str, Any], ...] = (
         "tier": "Tier 1 (High Trust / Ed25519)",
         "worktree": "integrity-core",
         "egress_profile": "strict",
-        "erc8004_token": "0x72e21e44AdD6d6e7CAa02eaedF078630afC40819 (Token #4)",
+        "erc8004_token": "ERC-8004 #11428 (Base Sepolia)",
         "proc_patterns": ("antigravity", "agy"),
     },
     {
+        "agent_id": "did:integrity:agent:6cwn63l7hnuc23hrtmy4xirgzi",
+        "handle": "quant",
+        "name": "Quant Agent",
+        "runtime": "quant-framework",
+        "role": "Quantitative Control Systems",
+        "tier": "Tier 1 (High Trust / Ed25519)",
+        "worktree": "xibalba-quant-framework",
+        "egress_profile": "standard",
+        "erc8004_token": "ERC-8004 #11429 (Base Sepolia)",
+        "proc_patterns": ("quant-framework", "xibalba-quant", "quant_agent"),
+    },
+    {
+        "agent_id": "did:integrity:agent:jjszoehypxtdwcye536ybwyzhy",
+        "handle": "nurse.rachel",
+        "name": "Nurse Rachel (Personal Care Agency OS)",
+        "runtime": "gaia-openui",
+        "role": "Clinical Care Coordinator (Heritage Health Services)",
+        "tier": "Tier 1 (High Trust / Ed25519)",
+        "worktree": "pca-os",
+        "egress_profile": "strict",
+        "erc8004_token": "ERC-8004 #11430 (Base Sepolia)",
+        "proc_patterns": ("nurse-rachel", "nurse.rachel", "openui-gaia"),
+    },
+    {
         "agent_id": "did:integrity:f07438ae1fb67f6ab1a21df87fb4771bead162c502c6e98cfa0bbdd7020a7e75",
-        "handle": "claude",
+        "handle": "xibalba.claude",
         "name": "Claude Code Engineer",
         "runtime": "claude-code",
         "role": "Core Systems Developer & Defensive Security Auditor",
         "tier": "Tier 2 (Developer / Ed25519)",
         "worktree": "ui-cloud-shell",
         "egress_profile": "standard",
-        "erc8004_token": "0x72e21e44AdD6d6e7CAa02eaedF078630afC40819 (Token #2)",
+        "erc8004_token": "ERC-8004 #11431 (Base Sepolia)",
         "proc_patterns": ("claude", "claude-code"),
     },
     {
-        "agent_id": "did:integrity:d73b98dd869948c27c7cc16d53683779a23c46daf3020e221955d67d1a8723c5",
-        "handle": "codex",
-        "name": "Codex AI Dev",
-        "runtime": "codex-engine",
-        "role": "Backend Microservices Developer",
-        "tier": "Tier 2 (Developer / Ed25519)",
-        "worktree": "xibalba-cortex",
+        "agent_id": "did:integrity:6f064f3eab06f4da36b66997fde31f48dbb5894bfc8539d6e4601d24b49c7c03",
+        "handle": "xibalba.sovereign.v2",
+        "name": "Xibalba Sovereign v2",
+        "runtime": "sovereign",
+        "role": "Sovereign Agent",
+        "tier": "Tier 1 (High Trust / Ed25519)",
+        "worktree": "integrity-core",
         "egress_profile": "standard",
-        "erc8004_token": "0x72e21e44AdD6d6e7CAa02eaedF078630afC40819 (Token #3)",
-        "proc_patterns": ("codex", "codex-engine"),
+        "erc8004_token": "ERC-8004 #11364 (Base Sepolia)",
+        "proc_patterns": ("sovereign",),
     },
     {
-        "agent_id": "did:integrity:b812b3dbc5fbbe922ce240c1e48f5852bf4411016c4f708803f3dc550fc50346",
-        "handle": "nurse-rachel",
-        "name": "Nurse Rachel (Personal Care Agency OS)",
-        "runtime": "gaia-openui",
-        "role": "Clinical Care Coordinator (Heritage Health Services)",
+        # PCA OS harness instance of nurse.rachel (deferred to fresh-mint;
+        # not a peer agent, no handle/passport). Runs on Render, so it only
+        # surfaces here if a matching process is actually observed locally.
+        "agent_id": "did:integrity:aefe2991be329c832da837f0a7f88e396a6cc55244a6de71add3ea2478e56f7c",
+        "handle": "nurse.rachel (pca-os harness)",
+        "name": "Nurse Rachel (pca-os harness)",
+        "runtime": "pca-os-harness",
+        "role": "PCA OS harness instance of nurse.rachel",
         "tier": "Tier 1 (High Trust / Ed25519)",
-        "worktree": "openui-gaia",
+        "worktree": "pca-os",
         "egress_profile": "strict",
-        "erc8004_token": "0x72e21e44AdD6d6e7CAa02eaedF078630afC40819 (Token #1)",
-        "proc_patterns": ("nurse-rachel", "openui-gaia", "rachel"),
+        "erc8004_token": "none (harness instance)",
+        "proc_patterns": ("pca-os-harness",),
     },
 )
 
@@ -934,7 +957,7 @@ class LocalCockpitState:
                 row["cortex_memories"] = None
                 for sc, cnt in scope_counts.items():
                     sc_lower = str(sc).lower()
-                    if h_clean in sc_lower or (h_clean == "xibalba.integrity" and "hermes" in sc_lower):
+                    if h_clean in sc_lower:
                         row["cortex_scope"] = sc
                         row["cortex_memories"] = cnt
                         break
@@ -1765,7 +1788,7 @@ def _render_cockpit_html(token: str, cloud_url: str, *, demo_mode: bool | None =
           <g class="kg-node" onclick="selectKgNode('agy')">
             <circle cx="420" cy="60" r="18" fill="url(#kg-grad-safe)" stroke="#38bdf8" stroke-width="2" />
             <text x="420" y="90" text-anchor="middle" fill="#f1f5f9" font-size="10" font-family="monospace" font-weight="700">AGY Antigravity</text>
-            <text x="420" y="102" text-anchor="middle" fill="#38bdf8" font-size="8" font-family="monospace">Operator · #10774</text>
+            <text x="420" y="102" text-anchor="middle" fill="#38bdf8" font-size="8" font-family="monospace">Operator · #11428</text>
           </g>
           <g class="kg-node" onclick="selectKgNode('claude')">
             <circle cx="620" cy="70" r="18" fill="url(#kg-grad-safe)" stroke="#38bdf8" stroke-width="2" />
@@ -1774,7 +1797,7 @@ def _render_cockpit_html(token: str, cloud_url: str, *, demo_mode: bool | None =
           </g>
           <g class="kg-node" onclick="selectKgNode('shield_edge')">
             <circle cx="160" cy="190" r="16" fill="url(#kg-grad-safe)" stroke="#10b981" stroke-width="2" />
-            <text x="160" y="218" text-anchor="middle" fill="#f1f5f9" font-size="9" font-family="monospace">shield.local</text>
+            <text x="160" y="218" text-anchor="middle" fill="#f1f5f9" font-size="9" font-family="monospace">xibalba.shield</text>
             <text x="160" y="228" text-anchor="middle" fill="#10b981" font-size="8" font-family="monospace">JEV Daemon</text>
           </g>
           <g class="kg-node critical" onclick="selectKgNode('shadow')">
@@ -1906,9 +1929,9 @@ def _render_cockpit_html(token: str, cloud_url: str, *, demo_mode: bool | None =
 
     const KG_NODES = {{
       'rachel': {{ label: 'Nurse Rachel (Clinical OS)', did: 'did:integrity:b812...50346', threat: 'none', policy: 'hipaa_phi_confinement', notes: 'Protected Personal Care Agency OS. Gated by RFC 8785 BCCCommitments.' }},
-      'agy': {{ label: 'AGY Antigravity (Operator)', did: 'did:integrity:b1a7...32e39a', threat: 'none', policy: 'mcp_firewall.rego', notes: 'Autonomous Orchestrator. Registered Tier 1 with Oracle.' }},
+      'agy': {{ label: 'AGY Antigravity (Operator)', did: 'did:integrity:agent:g6r7...dgxtu', threat: 'none', policy: 'mcp_firewall.rego', notes: 'Autonomous Orchestrator. Registered Tier 1 with Oracle.' }},
       'claude': {{ label: 'Claude Code (Auditor)', did: 'did:integrity:f074...0a7e75', threat: 'none', policy: 'mcp_firewall.rego', notes: 'Defensive Security Auditor. Read-only code analyzer.' }},
-      'shield_edge': {{ label: 'shield.local (Edge JEV)', did: 'did:integrity:68fe...4a861', threat: 'none', policy: 'tier3_containment', notes: 'Local Loopback JEV daemon. POSIX 0600 token isolation.' }},
+      'shield_edge': {{ label: 'xibalba.shield (Edge JEV)', did: 'did:integrity:2ea1...f6bc4', threat: 'none', policy: 'tier3_containment', notes: 'Local Loopback JEV daemon. POSIX 0600 token isolation.' }},
       'shadow': {{ label: 'Shadow Agent (Unregistered Process)', did: 'PID 4192 (None)', threat: 'CRITICAL', policy: 'BLOCKED', notes: 'CRITICAL ALERT: Process attempting unauthenticated mcp_bash_exec socket access.' }},
       'bash': {{ label: 'mcp_bash_exec', did: 'Tool Runtime', threat: 'Gated', policy: 'mcp_firewall.rego', notes: 'Shell execution tool. Requires explicit OPA rule allowance.' }},
       'cortex': {{ label: 'super_cortex', did: 'Memory Fabric', threat: 'Protected', policy: 'cortex_read_write', notes: 'Cognitive Memory Fabric backed by Super-Cortex ProvenanceStore.' }},
