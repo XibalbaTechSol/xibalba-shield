@@ -1,7 +1,7 @@
 ---
 title: Device App & Local Cockpit
 created: 2026-12-13
-updated: 2026-12-13
+updated: 2026-12-22
 type: concept
 tags: [infrastructure, containment]
 confidence: high
@@ -9,6 +9,7 @@ source_files:
   - device-app/device-core/src/lib.rs
   - device-app/src-tauri/src/main.rs
   - device-app/src/bridge.js
+  - device-app/src/SettingsModal.jsx
   - shield/local_api.py
 ---
 
@@ -22,6 +23,7 @@ source_files:
 ## Table of contents
 
 - [Two transports, one UI](#two-transports-one-ui)
+- [Operator settings](#operator-settings)
 - [What is real](#what-is-real)
 - [What is displayed, not enforced (via shield cockpit wiring)](#what-is-displayed-not-enforced-via-shield-cockpit-wiring)
 
@@ -36,6 +38,24 @@ source_files:
   the token in served HTML and probe/agent-card routes are unauthenticated. The React
   app's richer bridge methods (kill switches, HITL, quarantine, air-gap, audit export,
   cloud enroll/sync) exist only on this transport — under Tauri they are undefined.
+
+## Operator settings
+
+The cockpit topbar has a **Settings** gear (`device-app/src/SettingsModal.jsx`) that
+consolidates the loopback bridge's configuration calls in one dialog:
+
+- **Protection**: enforcement mode `enforce` / `observe` / `quarantine`. Quarantine
+  requires a second confirming click.
+- **Network & containment**: air-gap toggle, Tier 3 autonomous-release kill switch,
+  remote A2A command kill switch.
+- **Cloud uplink**: tenant and gateway display, tenant enrollment (opens the enroll
+  dialog), gateway sync, and signed audit export.
+- **Endpoint**: device ID, endpoint DID with copy, transport, loopback port, source.
+
+Every control is wired to a real bridge method (`setProtectionMode`, `setAirGapped`,
+`setKillSwitch`, `enrollCloudTenant`, `syncCloudGateway`, `exportAuditBundle`), but read
+the next section before treating their effect as enforcement: on the loopback cockpit
+these are in-memory state flags, and enroll/sync do not contact the cloud.
 
 ## What is real
 

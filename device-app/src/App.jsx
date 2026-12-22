@@ -12,10 +12,12 @@ import {
   Download,
   Radio,
   Share2,
+  Settings,
 } from 'lucide-react'
 import { KnowledgeGraph } from './KnowledgeGraph'
 import { CloudUplinkPill } from './CloudUplinkPill'
 import { CloudEnrollModal } from './CloudEnrollModal'
+import { SettingsModal } from './SettingsModal'
 import shieldLogo from './shield-logo.png'
 import { resolveBridge } from './bridge'
 import { EXPORT_LABEL, STATE_LABEL, canResume, formatMs } from './format'
@@ -174,6 +176,7 @@ export function App() {
   const [busy, setBusy] = useState(null) // pid being resumed
   const [result, setResult] = useState(null) // last resume outcome
   const [enrollModalOpen, setEnrollModalOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const tauriResHistoryRef = useRef([])
 
   const [activeTab, setActiveTab] = useState(() => {
@@ -541,6 +544,14 @@ export function App() {
             )}
             <button type="button" className="secondary" onClick={refresh}>
               <RefreshCw size={14} /> Refresh
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => setSettingsOpen(true)}
+              title="Configure local Shield"
+            >
+              <Settings size={14} /> Settings
             </button>
           </div>
         </header>
@@ -1552,6 +1563,16 @@ export function App() {
         onClose={() => setEnrollModalOpen(false)}
         bridge={bridge}
         onEnrolled={refresh}
+      />
+
+      <SettingsModal
+        isOpen={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        bridge={bridge}
+        overview={overview}
+        onRefresh={refresh}
+        onOpenEnroll={() => setEnrollModalOpen(true)}
+        onExportAudit={downloadAuditBundle}
       />
     </div>
   )
