@@ -58,22 +58,29 @@ verify.
 
 ## 4. Shield local cockpit
 
-Install the user units from `ops/systemd/`:
+The local instance is a set of system units already shipped under
+`packaging/systemd/`. Install the Cortex credential file once:
 
 ```
-mkdir -p ~/.config/systemd/user ~/.config/xibalba-shield
-cp ops/systemd/xibalba-shield-cockpit.service ~/.config/systemd/user/
-cp ops/systemd/xibalba-shield-cortex-outbox.service ~/.config/systemd/user/
-cp ops/systemd/cortex.env.example ~/.config/xibalba-shield/cortex.env
-chmod 600 ~/.config/xibalba-shield/cortex.env   # fill in the token
-systemctl --user daemon-reload
-systemctl --user enable --now xibalba-shield-cockpit xibalba-shield-cortex-outbox
-loginctl enable-linger "$USER"
+sudo install -d -o root -g xibalba-shield -m 0750 /etc/xibalba-shield
+sudo install -o root -g xibalba-shield -m 0640 \
+  packaging/systemd/cortex.env.example /etc/xibalba-shield/cortex.env
+# edit /etc/xibalba-shield/cortex.env and set the token
+sudo systemctl restart xibalba-shield xibalba-shield-cortex-outbox xibalba-shield-cockpit
 ```
 
-The cockpit binds loopback-only on `127.0.0.1:8788`; the Console's Shield
-telemetry client reads it. The outbox worker is the retry boundary for Cortex
-delivery.
+Relevant units:
+
+| Unit | Role |
+|---|---|
+| `xibalba-shield.service` | endpoint agent (sensor -> policy -> containment -> exporter) |
+| `xibalba-shield-ebpf-helper.service` | privileged eBPF/BCC probe bridge |
+| `xibalba-shield-cortex-outbox.service` | durable retry boundary for Cortex delivery |
+| `xibalba-shield-cockpit.service` | loopback console on `127.0.0.1:8788` (read by the Console) |
+| `xibalba-shield-backend.service` | authenticated control plane on `127.0.0.1:8435` |
+
+All publishing units read the same `/etc/xibalba-shield/cortex.env`, so the
+token is never copied between services.
 
 ## 5. Integrity Console
 

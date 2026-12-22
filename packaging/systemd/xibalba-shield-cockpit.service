@@ -1,0 +1,33 @@
+[Unit]
+Description=Xibalba Shield local cockpit (loopback console)
+Documentation=README.md docs/runbooks/nurse-rachel-cortex-telemetry.md
+After=network-online.target xibalba-shield.service
+Wants=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=3
+
+[Service]
+Type=simple
+User=xibalba
+Group=xibalba
+# Cortex URL/token/agent id for the cockpit's Cortex panels.
+EnvironmentFile=-/etc/xibalba-shield/cortex.env
+Environment=SHIELD_COCKPIT_HOST=127.0.0.1
+Environment=SHIELD_COCKPIT_PORT=8788
+Environment=SHIELD_COCKPIT_UI_DIST=/home/xibalba/.local/share/xsg/cockpit-dist
+ExecStart=/opt/xibalba-shield/venv/bin/shield cockpit --host ${SHIELD_COCKPIT_HOST} --port ${SHIELD_COCKPIT_PORT} --ui-dist-dir ${SHIELD_COCKPIT_UI_DIST}
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/xibalba/.xibalba-shield
+MemoryMax=512M
+MemorySwapMax=256M
+CPUQuota=50%
+TasksMax=128
+
+[Install]
+WantedBy=multi-user.target
