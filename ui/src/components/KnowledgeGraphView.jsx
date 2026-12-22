@@ -23,15 +23,17 @@ import {
 
 const INITIAL_NODES = [
   // Agents
-  { id: 'agent-rachel', type: 'agent', label: 'Nurse Rachel', sub: 'Clinical OS (did:integrity:b812...)', x: 260, y: 160, status: 'protected', threat: 'none' },
-  { id: 'agent-agy', type: 'agent', label: 'AGY Antigravity', sub: 'Operator (did:integrity:b1a7...)', x: 440, y: 130, status: 'protected', threat: 'none', token: '#10774' },
+  { id: 'agent-rachel', type: 'agent', label: 'Nurse Rachel', sub: 'Clinical OS · operator (did:integrity:b812...)', x: 290, y: 130, status: 'protected', threat: 'none' },
+  { id: 'agent-agy', type: 'agent', label: 'AGY Antigravity', sub: 'Operator (did:integrity:b1a7...)', x: 470, y: 130, status: 'protected', threat: 'none', token: '#10774' },
   { id: 'agent-claude', type: 'agent', label: 'Claude Code', sub: 'Auditor (did:integrity:f074...)', x: 620, y: 160, status: 'protected', threat: 'none' },
-  { id: 'agent-shield-local', type: 'agent', label: 'shield.local', sub: 'Edge JEV Daemon (did:integrity:68fe...)', x: 200, y: 290, status: 'protected', threat: 'none' },
-  { id: 'agent-shield-cloud', type: 'agent', label: 'shield.cloud', sub: 'Fleet Defense (did:integrity:2ea1...)', x: 700, y: 290, status: 'protected', threat: 'none' },
-  { id: 'agent-shadow', type: 'agent', label: 'Shadow Agent', sub: 'Unregistered Process (PID: 4192)', x: 440, y: 460, status: 'critical', threat: 'high' },
+  { id: 'agent-shield-local-pc', type: 'agent', label: 'shield.local.pc', sub: 'Edge JEV Daemon · this PC (did:integrity:68fe...)', x: 150, y: 300, status: 'protected', threat: 'none' },
+  { id: 'agent-shield-local-rachel', type: 'agent', label: 'shield.local.rachel', sub: 'Dedicated enforcer · planned (own DID minted on endpoint)', x: 290, y: 300, status: 'protected', threat: 'none' },
+  { id: 'agent-shield-cloud', type: 'agent', label: 'shield.cloud', sub: 'Fleet Defense · shared (did:integrity:2ea1...)', x: 700, y: 290, status: 'protected', threat: 'none' },
+  { id: 'agent-shadow', type: 'agent', label: 'Shadow Agent', sub: 'Unregistered Process (PID: 4192)', x: 470, y: 470, status: 'critical', threat: 'high' },
 
   // Endpoints / Hosts
-  { id: 'host-workstation', type: 'host', label: 'xibalba-workstation', sub: 'Linux 6.8 · POSIX 0600', x: 120, y: 210, status: 'protected', threat: 'none' },
+  { id: 'host-workstation', type: 'host', label: 'xibalba-workstation', sub: 'This PC · Linux 6.8 · POSIX 0600', x: 150, y: 215, status: 'protected', threat: 'none' },
+  { id: 'host-rachel-endpoint', type: 'host', label: 'nurse-rachel-endpoint', sub: 'Separate device · PCAOS tenant', x: 290, y: 215, status: 'protected', threat: 'none' },
   { id: 'host-prod-node', type: 'host', label: 'linux-prod-node-01', sub: 'Cluster Gateway · eBPF Ring 0', x: 790, y: 210, status: 'protected', threat: 'none' },
 
   // MCP Tools
@@ -57,8 +59,12 @@ const INITIAL_NODES = [
 
 const INITIAL_EDGES = [
   // Agents to hosts
-  { source: 'agent-rachel', target: 'host-workstation', label: 'runs_on' },
-  { source: 'agent-shield-local', target: 'host-workstation', label: 'runs_on' },
+  { source: 'agent-rachel', target: 'host-rachel-endpoint', label: 'runs_on' },
+  { source: 'agent-shield-local-pc', target: 'host-workstation', label: 'runs_on' },
+  { source: 'agent-shield-local-rachel', target: 'host-rachel-endpoint', label: 'runs_on' },
+  // Dedicated per-endpoint locals escalate to the one shared shield.cloud
+  { source: 'agent-shield-local-pc', target: 'agent-shield-cloud', label: 'escalates_to_shared_cloud' },
+  { source: 'agent-shield-local-rachel', target: 'agent-shield-cloud', label: 'escalates_to_shared_cloud' },
   { source: 'agent-agy', target: 'host-workstation', label: 'runs_on' },
   { source: 'agent-claude', target: 'host-prod-node', label: 'runs_on' },
   { source: 'agent-shield-cloud', target: 'host-prod-node', label: 'runs_on' },
@@ -74,9 +80,10 @@ const INITIAL_EDGES = [
 
   // Policies enforcing tools and agents
   { source: 'policy-hipaa', target: 'agent-rachel', label: 'governs' },
+  { source: 'policy-hipaa', target: 'agent-shield-local-rachel', label: 'enforces' },
   { source: 'policy-breaker', target: 'tool-wallet', label: 'caps_budget' },
   { source: 'policy-firewall', target: 'tool-bash', label: 'filters_calls' },
-  { source: 'policy-egress', target: 'agent-shield-local', label: 'enforces' },
+  { source: 'policy-egress', target: 'agent-shield-local-pc', label: 'enforces' },
 
   // Tools/Agents to network
   { source: 'agent-shield-cloud', target: 'net-openai', label: 'inference' },

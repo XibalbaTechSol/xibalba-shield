@@ -1,5 +1,12 @@
 # Xibalba Shield Wiki — Log
 
+## [2026-12-19] decision | Shared shield.cloud, dedicated shield.local per endpoint
+
+- Recorded topology decision **D5** in `.agents-cli-spec.md`: one shared `shield.cloud` Tier-3 adjudicator (off-path, advisory, digest-only evidence) serves every enrolled endpoint; each endpoint runs its own `shield.local.<endpoint>` enforcer with an on-device-generated keypair, own `device_id`/tenant enrollment, Cortex scope, and policy pack.
+- Nurse Rachel's endpoint gets a dedicated `shield.local.rachel` enforcer (pack `nurse-rachel-wi-medicaid`) paired to the same `shield.cloud`; `nurse.rachel` stays the operator subject, distinct from the enforcer.
+- Updated `concepts/agent0-architecture.md` (per-device instances + shared-cloud topology, preconditions: legacy hard-coded DID defaults, identity-epoch reconciliation, `baa_verified_endpoint` gate before leaving shadow).
+- Fixed knowledge graphs (`device-app/src/KnowledgeGraph.jsx`, `ui/src/components/KnowledgeGraphView.jsx`): Nurse Rachel no longer `runs_on` `xibalba-workstation`; she and `shield.local.rachel` sit on a new `nurse-rachel-endpoint` host, this PC's enforcer is `shield.local.pc`, and both escalate to the single shared `shield.cloud`.
+
 ## [2026-11-21] feat | Auth0 OIDC unification, Google SSO fix, and 2-column UI visual audit
 
 - Unified OAuth authentication across Xibalba Shield with Auth0 OIDC tenant (`dev-2acdt0dlqgi0pqcu.us.auth0.com`, Client ID `Yj3RdbTXctEWUQPYc2gLvQ7OTQkL5t6u`).
