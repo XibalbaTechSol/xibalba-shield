@@ -30,7 +30,7 @@ export function CloudUplinkPill({ deviceInfo, bridge, onSync, onOpenEnroll }) {
   return (
     <div className="cloud-uplink-pill" title="Hybrid Split-Plane: Cloud Console Gateway Link">
       <div className="uplink-header">
-        <div className="flex items-center gap-1.5">
+        <div className="uplink-title-row">
           <span className={`pulse-dot ${isBoundToTenant ? 'online' : 'standby'}`} />
           <Radio size={12} className={isBoundToTenant ? 'text-cyan' : 'text-muted'} />
           <span className="uplink-title mono">CLOUD UPLINK</span>
@@ -46,7 +46,7 @@ export function CloudUplinkPill({ deviceInfo, bridge, onSync, onOpenEnroll }) {
           <span className="text-cyan">device-dials-out A2A</span>
         </div>
         {(syncSuccess || syncNote) && (
-          <div className="uplink-sync-msg text-emerald mono flex items-center gap-1">
+          <div className="uplink-sync-msg text-emerald mono uplink-icon-row">
             <CheckCircle2 size={11} />
             <span>{syncNote || 'Synced with Gateway'}</span>
           </div>
@@ -65,7 +65,7 @@ export function CloudUplinkPill({ deviceInfo, bridge, onSync, onOpenEnroll }) {
           <span>Cloud Console</span>
         </a>
 
-        <div className="flex items-center gap-1">
+        <div className="uplink-icon-row">
           <button
             type="button"
             className="uplink-btn icon-only"

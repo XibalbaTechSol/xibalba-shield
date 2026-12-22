@@ -403,13 +403,15 @@ export function App() {
               <span className="brand-sub">{bridge?.transport === 'tauri' ? 'Desktop Cockpit' : 'Localhost Cockpit'}</span>
             </div>
           </div>
-          <div className="plane-pill edge" title="Edge Sentinel Plane: Real-time Host EDR & Kernel Enforcement">
-            <span className="pulse-dot" style={{ background: '#94bce3' }} />
-            <span>EDGE SENTINEL</span>
-          </div>
-          <div className={`host-status-pill ${isQuarantined ? 'quarantined' : ''}`}>
-            <span className="pulse-dot" />
-            <span>{isQuarantined ? 'HOST QUARANTINED' : 'HOST ENFORCING'}</span>
+          <div className="sidebar-status-row">
+            <div className="plane-pill edge" title="Edge Sentinel Plane: Real-time Host EDR & Kernel Enforcement">
+              <span className="pulse-dot" style={{ background: '#94bce3' }} />
+              <span>Edge Sentinel</span>
+            </div>
+            <div className={`host-status-pill ${isQuarantined ? 'quarantined' : ''}`}>
+              <span className="pulse-dot" />
+              <span>{isQuarantined ? 'Quarantined' : 'Enforcing'}</span>
+            </div>
           </div>
         </div>
 
@@ -430,6 +432,7 @@ export function App() {
                 key={item.id}
                 type="button"
                 className={`nav-item ${activeTab === item.id ? 'active' : ''}`}
+                aria-current={activeTab === item.id ? 'page' : undefined}
                 onClick={() => handleTabChange(item.id)}
               >
                 <div className="nav-item-content">
@@ -467,19 +470,19 @@ export function App() {
           </div>
           <div className="footer-meta">
             <span className="footer-meta-label">Protection Mode</span>
-            <div className="actions" style={{ marginTop: 4 }}>
+            <div className="protection-toggle" role="group" aria-label="Protection mode">
               <button
                 type="button"
+                aria-pressed={overview?.protection?.mode === 'enforce'}
                 className={overview?.protection?.mode === 'enforce' ? 'primary' : 'secondary'}
-                style={{ flex: 1, minHeight: 28, fontSize: 10, padding: '0 6px' }}
                 onClick={() => changeProtectionMode('enforce')}
               >
                 Enforce
               </button>
               <button
                 type="button"
+                aria-pressed={overview?.protection?.mode === 'observe'}
                 className={overview?.protection?.mode === 'observe' ? 'primary' : 'secondary'}
-                style={{ flex: 1, minHeight: 28, fontSize: 10, padding: '0 6px' }}
                 onClick={() => changeProtectionMode('observe')}
               >
                 Observe
