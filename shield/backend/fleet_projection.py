@@ -44,9 +44,84 @@ from typing import Any
 from .store import ShieldStore
 
 XB_NS = "https://ontology.xibalba.solutions/ns#"
+ONTOLOGY_VERSION = "0.7.0"
 SNAPSHOT_ENV_VARS = ("SHIELD_FLEET_SNAPSHOT_FILE", "BCC_ONTOLOGY_GRANTS_FILE")
 #: Shapes the projected fleet/registration graph is checked against.
 VALIDATED_SHAPES = ("fleet-projection", "agent-registration")
+
+_BINDING_STATE_MAP: dict[str, str] = {
+    "verified": "BindingVerified",
+    "bindingverified": "BindingVerified",
+    "pending": "BindingPending",
+    "stale": "BindingPending",
+    "bindingpending": "BindingPending",
+    "revoked": "BindingRevoked",
+    "transfer_conflict": "BindingRevoked",
+    "transferconflict": "BindingRevoked",
+    "bindingrevoked": "BindingRevoked",
+}
+
+
+def normalize_erc8004_credential(raw: dict[str, Any] | None, *, source: str = "oracle") -> dict[str, Any] | None:
+    """Normalize an ERC-8004 passport credential from Oracle or TTL snapshot.
+
+    Composite uniqueness key is ``(registry.lower(), chain_id, token_id)``.
+    Non-verified states (pending, revoked) are preserved as evidence, never
+    filtered away, and missing fields stay ``None`` rather than invented.
+    """
+    if not isinstance(raw, dict):
+        return None
+    registry = str(
+        raw.get("registry")
+        or raw.get("identity_registry_address")
+        or raw.get("registry_address")
+        or ""
+    ).strip()
+    chain_id_raw = raw.get("chain_id")
+    token_id_raw = raw.get("token_id")
+    if token_id_raw is None:
+        token_id_raw = raw.get("agent_token_id")
+    if not registry or chain_id_raw is None or token_id_raw is None:
+        return None
+    try:
+        chain_id = int(chain_id_raw)
+    except (TypeError, ValueError):
+        return None
+    token_id = str(token_id_raw).strip()
+    if not token_id:
+        return None
+    raw_state = str(raw.get("binding_state") or raw.get("binding_status") or "").strip().lower()
+    binding_state = _BINDING_STATE_MAP.get(_tail(raw_state).lower(), "BindingPending")
+    return {
+        "registry": registry,
+        "chain_id": chain_id,
+        "token_id": token_id,
+        "binding_state": binding_state,
+        "binding_status": str(raw.get("binding_status") or "").strip() or None,
+        "verified_at": (str(raw.get("verified_at")).strip() if raw.get("verified_at") else None),
+        "last_checked_at": (str(raw.get("last_checked_at")).strip() if raw.get("last_checked_at") else None),
+        "nft_owner": (str(raw.get("nft_owner") or raw.get("nft_owner_address") or "").strip() or None),
+        "agent_wallet": (str(raw.get("agent_wallet") or raw.get("agent_wallet_address") or "").strip() or None),
+        "registration_uri": (str(raw.get("registration_uri") or "").strip() or None),
+        "registration_sha256": (str(raw.get("registration_sha256") or "").strip() or None),
+        "source": str(raw.get("source") or source),
+    }
+
+
+def merge_erc8004_credentials(*groups: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Merge ERC-8004 credentials by composite key ``(registry.lower(), chain_id, token_id)``."""
+    merged: dict[tuple[str, int, str], dict[str, Any]] = {}
+    for group in groups:
+        for item in group or []:
+            key = (item["registry"].lower(), int(item["chain_id"]), str(item["token_id"]))
+            if key not in merged:
+                merged[key] = dict(item)
+            else:
+                existing = merged[key]
+                for field, value in item.items():
+                    if value is not None and (existing.get(field) is None or item.get("source") == "oracle"):
+                        existing[field] = value
+    return sorted(merged.values(), key=lambda c: (c["chain_id"], int(c["token_id"]) if c["token_id"].isdigit() else 0, c["token_id"]))
 
 
 def snapshot_path() -> str | None:
@@ -122,6 +197,29 @@ def load_snapshot_memberships(
 
     memberships: list[dict[str, Any]] = []
     skipped = 0
+    # Parse v0.7 xb:Erc8004Identity credentials keyed by xb:hasSubject node (or direct agent IRI).
+    erc8004_by_subject: dict[str, list[dict[str, Any]]] = {}
+    for ident in graph.subjects(term("erc8004TokenId"), None):
+        subj = graph.value(ident, term("hasSubject"))
+        if subj is None:
+            continue
+        cred = normalize_erc8004_credential(
+            {
+                "registry": graph.value(ident, term("erc8004Registry")),
+                "chain_id": graph.value(ident, term("chainId")),
+                "token_id": graph.value(ident, term("erc8004TokenId")),
+                "binding_state": _tail(graph.value(ident, term("bindingState"))) if graph.value(ident, term("bindingState")) else None,
+                "verified_at": graph.value(ident, term("verifiedAt")),
+                "nft_owner": graph.value(ident, term("nftOwner")),
+                "agent_wallet": graph.value(ident, term("agentWallet")),
+                "registration_uri": graph.value(ident, term("registrationUri")),
+                "registration_sha256": graph.value(ident, term("registrationSha256")),
+            },
+            source="ontology_snapshot",
+        )
+        if cred is not None:
+            erc8004_by_subject.setdefault(str(subj), []).append(cred)
+
     for membership in graph.subjects(term("memberAgent"), None):
         agent_ref = graph.value(membership, term("memberAgent"))
         tenant_ref = graph.value(membership, term("memberOf"))
@@ -160,6 +258,11 @@ def load_snapshot_memberships(
         did_class_ref = (
             graph.value(identity_ref, term("didClass")) if identity_ref is not None else None
         ) or graph.value(agent_ref, term("didClass"))
+        subject_ref = graph.value(agent_ref, term("hasSubject"))
+        erc8004_creds = merge_erc8004_credentials(
+            erc8004_by_subject.get(str(subject_ref), []) if subject_ref is not None else [],
+            erc8004_by_subject.get(str(agent_ref), []),
+        )
         asserted_by = graph.value(membership, term("assertedBy"))
         observed_on = graph.value(membership, term("observedOn"))
         liveness_ref = graph.value(membership, term("livenessState"))
@@ -183,6 +286,7 @@ def load_snapshot_memberships(
                 "asserted_by": str(asserted_by) if asserted_by else None,
                 "observed_on": str(observed_on) if observed_on else None,
                 "liveness_state": _tail(liveness_ref) if liveness_ref else None,
+                "erc8004_identities": erc8004_creds,
             }
         )
     status.update({"available": True, "membership_count": len(memberships), "skipped_no_did": skipped})
@@ -242,21 +346,62 @@ def project_membership_graph(memberships: list[dict[str, Any]]) -> Any:
         # memberOf's rdfs:range already entails this under validation's RDFS
         # inference; stating it keeps the projected graph meaningful on its own.
         graph.add((tenant_uri(tenant), RDF.type, XB.Tenant))
+        # Emit v0.7 xb:Erc8004Identity nodes when any membership carries credentials.
+        import hashlib
+        from rdflib import Literal
+        from rdflib.namespace import XSD
+        from xibalba_ontology.namespaces import XBI
+
+        for item in items:
+            creds = item.get("erc8004_identities") or []
+            if not creds:
+                continue
+            subj_key = hashlib.sha256(str(item["agent_id"]).encode("utf-8")).hexdigest()[:16]
+            subj_node = XBI[f"subject/{subj_key}"]
+            graph.add((subj_node, RDF.type, XB.Subject))
+            for cred in creds:
+                ident_seed = f"{cred['registry'].lower()}:{cred['chain_id']}:{cred['token_id']}:{item['agent_id']}"
+                ident_node = XBI[f"erc8004/{hashlib.sha256(ident_seed.encode('utf-8')).hexdigest()[:16]}"]
+                graph.add((ident_node, RDF.type, XB.Erc8004Identity))
+                graph.add((ident_node, XB.hasSubject, subj_node))
+                graph.add((ident_node, XB.erc8004Registry, Literal(cred["registry"], datatype=XSD.string)))
+                graph.add((ident_node, XB.chainId, Literal(int(cred["chain_id"]), datatype=XSD.nonNegativeInteger)))
+                graph.add((ident_node, XB.erc8004TokenId, Literal(int(cred["token_id"]), datatype=XSD.nonNegativeInteger)))
+                state_node = XB[cred["binding_state"]]
+                graph.add((state_node, RDF.type, XB.BindingState))
+                graph.add((ident_node, XB.bindingState, state_node))
+                if cred.get("verified_at"):
+                    graph.add((ident_node, XB.verifiedAt, Literal(str(cred["verified_at"]), datatype=XSD.dateTime)))
+                if cred.get("nft_owner"):
+                    graph.add((ident_node, XB.nftOwner, Literal(str(cred["nft_owner"]), datatype=XSD.string)))
+                if cred.get("agent_wallet"):
+                    graph.add((ident_node, XB.agentWallet, Literal(str(cred["agent_wallet"]), datatype=XSD.string)))
+                if cred.get("registration_uri"):
+                    graph.add((ident_node, XB.registrationUri, Literal(str(cred["registration_uri"]), datatype=XSD.string)))
+                if cred.get("registration_sha256"):
+                    graph.add((ident_node, XB.registrationSha256, Literal(str(cred["registration_sha256"]), datatype=XSD.string)))
     return graph
 
 
 def validate_membership_graph(memberships: list[dict[str, Any]]) -> dict[str, Any]:
     """Validate the projected membership/registration graph against v0.7 shapes.
 
-    Returns a JSON-able report. When ``xibalba-ontology`` (or its ``[shacl]``
-    extra) is unavailable the report says so and callers keep the parsed
-    fleet: validation gates what we assert, it never drops evidence.
+    Validated per tenant because a shared cloud agent holds one membership per
+    tenant it serves, while ``agent-registration`` checks ``withinTenant``
+    cardinality within one tenant's projection. Returns a JSON-able report.
+    When ``xibalba-ontology`` (or its ``[shacl]`` extra) is unavailable the
+    report says so and callers keep the parsed fleet: validation gates what we
+    assert, it never drops evidence.
     """
     try:
         from xibalba_ontology.namespaces import ONTOLOGY_VERSION
         from xibalba_ontology.shapes import validate as validate_shape
 
-        graph = project_membership_graph(memberships)
+        by_tenant: dict[str, list[dict[str, Any]]] = {}
+        for membership in memberships:
+            tenant = _tail(membership.get("tenant_ref")) or str(membership.get("tenant_ref") or "")
+            by_tenant.setdefault(tenant, []).append(membership)
+        graphs = [(tenant, items, project_membership_graph(items)) for tenant, items in sorted(by_tenant.items())]
     except ImportError as exc:
         return {
             "checked": False,
@@ -269,28 +414,45 @@ def validate_membership_graph(memberships: list[dict[str, Any]]) -> dict[str, An
         "conforms": True,
         "shapes": {},
     }
-    for shape in VALIDATED_SHAPES:
-        try:
-            # The projected graph states its own types (Agent, Tenant, Host),
-            # so RDFS closure over the whole ontology buys nothing here.
-            result = validate_shape(graph, shape, inference="none")
-        except ImportError as exc:  # the [shacl] extra is not installed
+    shapes_to_check = list(VALIDATED_SHAPES)
+    if any(m.get("erc8004_identities") for m in memberships):
+        shapes_to_check.append("erc8004-binding")
+    for shape in shapes_to_check:
+        conforms = True
+        violations: list[dict[str, Any]] = []
+        error: str | None = None
+        unavailable: str | None = None
+        for _tenant, items, graph in graphs:
+            if shape == "erc8004-binding" and not any(m.get("erc8004_identities") for m in items):
+                continue
+            try:
+                # The projected graph states its own types (Agent, Tenant, Host,
+                # Subject, Erc8004Identity, BindingState), so RDFS closure buys nothing.
+                result = validate_shape(graph, shape, inference="none")
+            except ImportError as exc:  # the [shacl] extra is not installed
+                unavailable = str(exc)
+                break
+            except Exception as exc:  # a broken shape must not break the fleet
+                error = f"{type(exc).__name__}: {exc}"
+                conforms = False
+                break
+            if not result.conforms:
+                conforms = False
+                violations.extend(result.reasons())
+        if unavailable is not None:
             report["checked"] = False
-            report["reason"] = f"SHACL validation unavailable ({exc})"
+            report["reason"] = f"SHACL validation unavailable ({unavailable})"
             report["shapes"][shape] = {"conforms": None}
             continue
-        except Exception as exc:  # a broken shape must not break the fleet
-            report["shapes"][shape] = {
-                "conforms": None,
-                "error": f"{type(exc).__name__}: {exc}",
-            }
+        if error is not None:
+            report["shapes"][shape] = {"conforms": None, "error": error}
             report["conforms"] = False
             continue
         report["shapes"][shape] = {
-            "conforms": result.conforms,
-            "violations": result.reasons(),
+            "conforms": conforms,
+            "violations": violations,
         }
-        if not result.conforms:
+        if not conforms:
             report["conforms"] = False
     return report
 
@@ -427,10 +589,12 @@ def build_fleet_projection(
     identities: dict[str, dict[str, Any]] | None = None,
     memberships: list[dict[str, Any]] | None = None,
     snapshot_status: dict[str, Any] | None = None,
+    oracle_erc8004: dict[str, list[dict[str, Any]] | dict[str, Any] | None] | None = None,
 ) -> dict[str, Any]:
     """Project the tenant's fleet; every field traces to a source above."""
     identities = identities or {}
     memberships = memberships or []
+    oracle_erc8004 = oracle_erc8004 or {}
     agents: dict[str, dict[str, Any]] = _enrolled_agents(store, tenant_id)
 
     tenants_by_agent: dict[str, set[str]] = {}
@@ -470,6 +634,11 @@ def build_fleet_projection(
             observed = entry.setdefault("observed_on", [])
             if m["observed_on"] not in observed:
                 observed.append(m["observed_on"])
+        if m.get("erc8004_identities"):
+            entry["snapshot_erc8004"] = merge_erc8004_credentials(
+                entry.get("snapshot_erc8004") or [],
+                m["erc8004_identities"],
+            )
 
     projected: list[dict[str, Any]] = []
     for agent_id in sorted(agents):
@@ -519,6 +688,26 @@ def build_fleet_projection(
                 "derived": True,
             }
 
+        raw_oracle_creds = oracle_erc8004.get(agent_id)
+        oracle_creds_list: list[dict[str, Any]] = []
+        if isinstance(raw_oracle_creds, dict):
+            norm = normalize_erc8004_credential(raw_oracle_creds, source="oracle")
+            if norm is not None:
+                oracle_creds_list.append(norm)
+        elif isinstance(raw_oracle_creds, list):
+            for item in raw_oracle_creds:
+                norm = normalize_erc8004_credential(item, source="oracle")
+                if norm is not None:
+                    oracle_creds_list.append(norm)
+        erc8004_identities = merge_erc8004_credentials(
+            entry.get("snapshot_erc8004") or [],
+            oracle_creds_list,
+        )
+        primary_erc8004 = next(
+            (c for c in erc8004_identities if c["binding_state"] == "BindingVerified"),
+            erc8004_identities[0] if erc8004_identities else None,
+        )
+
         projected.append(
             {
                 "agent_id": agent_id,
@@ -548,6 +737,9 @@ def build_fleet_projection(
                 "enrolled_at": entry.get("enrolled_at"),
                 "last_seen_at": entry.get("snapshot_last_seen_at"),
                 "did_class": entry.get("did_class") or _did_class_for(agent_id),
+                "ontology_version": ONTOLOGY_VERSION,
+                "erc8004_identities": erc8004_identities,
+                "erc8004": primary_erc8004,
                 "asserted_by": entry.get("asserted_by") or ("shield-store" if devices else None),
                 "observed_on": entry.get("observed_on") or [],
                 "liveness_state": entry.get("liveness_state"),
@@ -568,11 +760,13 @@ def build_fleet_projection(
 
     return {
         "tenant_id": tenant_id,
+        "ontology_version": ONTOLOGY_VERSION,
         "agents": projected,
         "sources": {
             "enrollment": "shield_store.devices+device_agent_bindings",
             "ontology_snapshot": snapshot_status
             or {"configured": False, "available": False, "membership_count": 0, "skipped_no_did": 0},
             "oracle_lookup": "by_did_only",
+            "oracle_erc8004": "by_did_only",
         },
     }

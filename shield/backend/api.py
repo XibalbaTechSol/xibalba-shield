@@ -629,6 +629,51 @@ def _resolve_identities_cached(dids: list[str], oracle_url: str) -> dict[str, di
     return result
 
 
+_erc8004_cache: dict[str, tuple[float, dict[str, Any] | None]] = {}
+_erc8004_cache_lock = threading.Lock()
+_ERC8004_CACHE_TTL_SEC = 60.0
+
+
+def _resolve_erc8004_cached(dids: list[str], oracle_url: str) -> dict[str, dict[str, Any] | None]:
+    """Fetch verified ERC-8004 passport bindings per DID from the Oracle, TTL-cached."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    base = oracle_url.rstrip("/")
+    now = time.monotonic()
+    missing: list[str] = []
+    result: dict[str, dict[str, Any] | None] = {}
+    with _erc8004_cache_lock:
+        for did in dids:
+            cached = _erc8004_cache.get(did)
+            if cached is not None and (now - cached[0]) < _ERC8004_CACHE_TTL_SEC:
+                result[did] = cached[1]
+            else:
+                missing.append(did)
+    if missing:
+        def _fetch(did: str) -> tuple[str, dict[str, Any] | None]:
+            try:
+                url = f"{base}/v1/agent/{urllib.parse.quote(did, safe='')}/erc8004"
+                req = urllib.request.Request(url, headers={"Accept": "application/json"})
+                with secure_urlopen(req, timeout=3.0) as resp:
+                    if int(resp.status) != 200:
+                        return did, None
+                    payload = json.loads(resp.read().decode("utf-8"))
+                    if isinstance(payload, dict) and payload.get("agent_token_id") is not None:
+                        return did, payload
+                    return did, None
+            except Exception:
+                return did, None
+
+        max_workers = min(8, max(1, len(missing)))
+        with ThreadPoolExecutor(max_workers=max_workers) as pool:
+            fetched = list(pool.map(_fetch, missing))
+        with _erc8004_cache_lock:
+            for did, binding in fetched:
+                _erc8004_cache[did] = (now, binding)
+                result[did] = binding
+    return result
+
+
 def _canonical_agent_id(device: dict[str, Any]) -> str | None:
     """The agent identity actually bound to this device, or None.
 
@@ -2183,6 +2228,7 @@ def make_handler(
                     or os.environ.get("ORACLE_URL", "https://integrity-oracle.onrender.com")
                 )
                 identities = _resolve_identities_cached(dids, oracle_url) if dids else {}
+                oracle_erc8004 = _resolve_erc8004_cached(dids, oracle_url) if dids else {}
                 self._send_json(
                     build_fleet_projection(
                         store,
@@ -2190,6 +2236,7 @@ def make_handler(
                         identities=identities,
                         memberships=memberships,
                         snapshot_status=snapshot_status,
+                        oracle_erc8004=oracle_erc8004,
                     )
                 )
                 return

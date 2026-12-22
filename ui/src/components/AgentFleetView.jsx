@@ -35,6 +35,8 @@ export default function AgentFleetView({
   onSearchChange,
 }) {
   const [agents, setAgents] = useState([]);
+  const [tenantId, setTenantId] = useState('');
+  const [ontologyVersion, setOntologyVersion] = useState('0.7.0');
   const [loadError, setLoadError] = useState('');
   const api = useMemo(() => {
     try { return new ShieldApi(currentProfile?.baseUrl, currentProfile?.tenant, currentProfile?.token); }
@@ -48,25 +50,43 @@ export default function AgentFleetView({
       .then(res => {
         if (cancelled) return;
         const list = Array.isArray(res?.agents) ? res.agents : [];
-        setAgents(list.map(a => ({
-          id: a.agent_id,
-          did: a.did || a.agent_id,
-          handle: a.handle || '',
-          name: a.display_name || a.name || a.handle || a.agent_id,
-          registrationStatus: a.registration_status || '',
-          membershipState: a.membership_state || '',
-          oracleRegistered: Boolean(a.oracle_registered),
-          controller: a.controller || a.wallet_address || '',
-          deploymentScope: a.deployment_scope || 'TenantSoftware',
-          devices: a.devices || [],
-          hosts: a.hosts || [],
-          sources: a.sources || [],
-          synthetic: Boolean(a.synthetic),
-        })));
+        setTenantId(res?.tenant_id || currentProfile?.tenant || '');
+        setOntologyVersion(res?.ontology_version || '0.7.0');
+        setAgents(list.map(a => {
+          const creds = Array.isArray(a.erc8004_identities)
+            ? a.erc8004_identities
+            : (a.erc8004 ? [a.erc8004] : []);
+          const primary = a.erc8004 || creds.find(c => c.binding_state === 'BindingVerified') || creds[0] || null;
+          return {
+            id: a.agent_id,
+            did: a.did || a.agent_id,
+            didClass: a.did_class || (String(a.did || a.agent_id).startsWith('did:integrity:agent:') ? 'SubjectId' : 'LegacyKeyId'),
+            handle: a.handle || '',
+            name: a.display_name || a.name || a.handle || a.agent_id,
+            instanceLabel: a.instance_label || '',
+            identityConflict: Boolean(a.identity_conflict),
+            reasoningScope: a.reasoning_scope || null,
+            assertedBy: a.asserted_by || null,
+            livenessState: a.liveness_state || null,
+            harness: a.harness || null,
+            agentRole: a.agent_role || null,
+            registrationStatus: a.registration_status || '',
+            membershipState: a.membership_state || '',
+            oracleRegistered: Boolean(a.oracle_registered),
+            controller: a.controller || a.wallet_address || '',
+            deploymentScope: a.deployment_scope || 'TenantSoftware',
+            devices: a.devices || [],
+            hosts: a.hosts || [],
+            sources: a.sources || [],
+            erc8004Identities: creds,
+            erc8004: primary,
+            synthetic: Boolean(a.synthetic),
+          };
+        }));
       })
       .catch(err => { if (!cancelled) setLoadError(String(err?.message || err)); });
     return () => { cancelled = true; };
-  }, [api]);
+  }, [api, currentProfile?.tenant]);
   const [protectedPaths, setProtectedPaths] = useState([]);
   const [internalTab, setInternalTab] = useState('roster'); // 'roster' | 'vault' | 'erc8004'
   const [internalSearch, setInternalSearch] = useState('');
@@ -106,8 +126,13 @@ export default function AgentFleetView({
               Agent Fleet & Identity Roster
             </h2>
             <span className="px-2 py-0.5 text-xs font-mono bg-[var(--surface-secondary,#262b30)] text-[var(--accent-400,#8cb2d9)] border border-[var(--border,#3b434c)]">
-              ACCOUNT FLEET PROJECTION
+              ONTOLOGY v{ontologyVersion}
             </span>
+            {tenantId && (
+              <span className="px-2 py-0.5 text-xs font-mono bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
+                {tenantId}
+              </span>
+            )}
           </div>
           <p className="text-xs text-[var(--text-secondary,#8b949e)] mt-1">
             Agents associated with your account tenant: Shield device enrollment plus ontology fleet memberships, enriched from the Oracle by DID. Agents with no association to this account are not listed.
@@ -182,15 +207,15 @@ export default function AgentFleetView({
 
         <div className="p-5 bg-[var(--surface-primary,#111827)] border border-[var(--border,#1e293b)] border-t-2 border-t-[#38bdf8] shadow-sm">
           <div className="flex items-center justify-between text-xs text-[var(--text-secondary,#94a3b8)] mb-2 font-mono uppercase tracking-wider font-semibold">
-            <span>Protected Paths</span>
-            <FolderLock className="w-4 h-4 text-[#38bdf8]" />
+            <span>ERC-8004 Passports</span>
+            <Coins className="w-4 h-4 text-[#38bdf8]" />
           </div>
           <div className="text-3xl font-bold font-mono text-[var(--text-primary,#f8fafc)]">
-            {protectedPaths.length} local entries
+            {agents.filter(a => (a.erc8004Identities || []).some(c => c.binding_state === 'BindingVerified')).length} / {agents.length}
           </div>
           <div className="text-[11px] font-mono text-[#38bdf8]/90 mt-2 flex items-center gap-1.5">
             <span className="w-1.5 h-1.5 bg-[#38bdf8] rounded-none inline-block"></span>
-            Not a host-enforcement claim
+            Verified xb:Erc8004Identity credentials
           </div>
         </div>
       </div>
@@ -229,6 +254,7 @@ export default function AgentFleetView({
                   <th scope="col" style={{ padding: '14px 18px' }} className="uppercase font-bold tracking-wider">Status</th>
                   <th scope="col" style={{ padding: '14px 18px' }} className="uppercase font-bold tracking-wider">Agent Identity</th>
                   <th scope="col" style={{ padding: '14px 18px' }} className="uppercase font-bold tracking-wider">Decentralized ID (DID)</th>
+                  <th scope="col" style={{ padding: '14px 18px' }} className="uppercase font-bold tracking-wider">ERC-8004 Passport</th>
                   <th scope="col" style={{ padding: '14px 18px' }} className="uppercase font-bold tracking-wider">Registration & Oracle</th>
                   <th scope="col" style={{ padding: '14px 18px' }} className="uppercase font-bold tracking-wider">Placement & Scope</th>
                   <th scope="col" style={{ padding: '14px 18px' }} className="uppercase font-bold tracking-wider text-right">Sources</th>
@@ -236,12 +262,12 @@ export default function AgentFleetView({
               </thead>
               <tbody className="divide-y divide-[#1e293b]">
                 {loadError && (
-                  <tr><td colSpan={6} style={{ padding: '16px 18px' }} className="text-rose-400">
+                  <tr><td colSpan={7} style={{ padding: '16px 18px' }} className="text-rose-400">
                     Fleet projection unavailable: {loadError}
                   </td></tr>
                 )}
                 {!loadError && agents.length === 0 && (
-                  <tr><td colSpan={6} style={{ padding: '16px 18px' }} className="text-[#94a3b8]">
+                  <tr><td colSpan={7} style={{ padding: '16px 18px' }} className="text-[#94a3b8]">
                     No agents are associated with this account yet. Enroll a device (its bound agent appears here automatically) or add a fleet membership for this tenant.
                   </td></tr>
                 )}
@@ -278,11 +304,59 @@ export default function AgentFleetView({
                       <div className="font-mono text-xs bg-[#080c14] px-2.5 py-1 border border-[#1e293b] inline-block text-[#38bdf8] max-w-sm truncate" title={agent.did}>
                         {agent.did}
                       </div>
+                      <div className="mt-1 flex items-center gap-1.5">
+                        <span className={`px-1.5 py-0.5 text-[9px] font-bold border ${
+                          agent.didClass === 'SubjectId'
+                            ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
+                            : 'bg-amber-500/10 text-amber-400 border-amber-500/30'
+                        }`}>
+                          {agent.didClass}
+                        </span>
+                        {agent.harness && (
+                          <span className="text-[9px] text-[#94a3b8]">{agent.harness}</span>
+                        )}
+                      </div>
+                    </td>
+                    <td style={{ padding: '16px 18px' }}>
+                      {(agent.erc8004Identities || []).length === 0 ? (
+                        <span className="text-[10px] text-[#64748b]">None</span>
+                      ) : (
+                        <div className="flex flex-col gap-1">
+                          {agent.erc8004Identities.map(cred => {
+                            const badgeCls = cred.binding_state === 'BindingVerified'
+                              ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
+                              : cred.binding_state === 'BindingRevoked'
+                                ? 'bg-rose-500/10 text-rose-400 border-rose-500/30'
+                                : 'bg-amber-500/10 text-amber-400 border-amber-500/30';
+                            const explorer = cred.chain_id === 84532
+                              ? `https://sepolia.basescan.org/token/${cred.registry}?a=${cred.token_id}`
+                              : null;
+                            return (
+                              <div key={`${cred.registry}:${cred.chain_id}:${cred.token_id}`} className="flex items-center gap-1.5">
+                                {explorer ? (
+                                  <a href={explorer} target="_blank" rel="noopener noreferrer" className="font-mono text-[11px] text-[#38bdf8] hover:underline">
+                                    #{cred.token_id}
+                                  </a>
+                                ) : (
+                                  <span className="font-mono text-[11px] text-[#e2e8f0]">#{cred.token_id}</span>
+                                )}
+                                <span className="text-[10px] text-[#64748b]">c{cred.chain_id}</span>
+                                <span className={`px-1 py-0.5 text-[9px] font-bold border ${badgeCls}`}>
+                                  {cred.binding_state.replace('Binding', '')}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
                     </td>
                     <td style={{ padding: '16px 18px' }}>
                       <div className="text-[11px] text-[#cbd5e1]">
                         {agent.registrationStatus || agent.membershipState || 'unregistered'}
-                        <div className="text-[10px] text-[#94a3b8]">Oracle: {agent.oracleRegistered ? 'registered' : 'not found'}</div>
+                        <div className="text-[10px] text-[#94a3b8]">
+                          Oracle: {agent.oracleRegistered ? 'registered' : 'not found'}
+                          {agent.livenessState ? ` · ${agent.livenessState}` : ''}
+                        </div>
                       </div>
                     </td>
                     <td style={{ padding: '16px 18px' }}>
@@ -383,30 +457,91 @@ export default function AgentFleetView({
             <div className="p-4 bg-[var(--surface-secondary,#14171a)] border border-[var(--border,#262b30)] space-y-2">
               <div className="flex items-center gap-2 text-xs font-mono font-bold uppercase text-[var(--text-primary,#e6edf3)]">
                 <Coins className="w-4 h-4 text-emerald-400" />
-                Oracle Registry Records (by DID)
+                ERC-8004 Passport Credentials (xb:Erc8004Identity · v{ontologyVersion})
               </div>
               <p className="text-xs text-[var(--text-secondary,#8b949e)]">
-                Enrichment is looked up only for agents already associated with this account. Token IDs are not projected here because the registry lookup does not return one; absence is shown as absence.
+                Passports are credentials bound to a durable xb:Subject DID, uniquely keyed by (registry, chainId, tokenId). Pending and revoked bindings are preserved as evidence; token custody (nftOwner) is never treated as agent identity.
               </p>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {agents.map(a => (
-                <div key={a.id} className="p-4 bg-[var(--surface-secondary,#14171a)] border border-[var(--border,#262b30)] space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-mono font-bold text-[var(--text-primary,#e6edf3)]">{a.name}</span>
-                    <span className="px-1.5 py-0.5 text-[9px] font-mono border border-cyan-500/30 text-cyan-400 bg-cyan-500/10">
-                      {a.oracleRegistered ? 'ORACLE-REGISTERED' : 'NOT IN ORACLE'}
-                    </span>
+              {agents.map(a => {
+                const creds = a.erc8004Identities || [];
+                return (
+                  <div key={a.id} className="p-4 bg-[var(--surface-secondary,#14171a)] border border-[var(--border,#262b30)] space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <span className="text-xs font-mono font-bold text-[var(--text-primary,#e6edf3)]">{a.name}</span>
+                        <span className={`ml-2 px-1.5 py-0.5 text-[9px] font-mono border ${
+                          a.didClass === 'SubjectId'
+                            ? 'border-emerald-500/30 text-emerald-400 bg-emerald-500/10'
+                            : 'border-amber-500/30 text-amber-400 bg-amber-500/10'
+                        }`}>
+                          {a.didClass}
+                        </span>
+                      </div>
+                      <span className="px-1.5 py-0.5 text-[9px] font-mono border border-cyan-500/30 text-cyan-400 bg-cyan-500/10">
+                        {creds.length > 0 ? `${creds.length} PASSPORT${creds.length > 1 ? 'S' : ''}` : 'NO PASSPORT'}
+                      </span>
+                    </div>
+                    <div className="text-[10px] font-mono text-[var(--text-secondary,#8b949e)] truncate" title={a.did}>
+                      Subject DID: {a.did}
+                    </div>
+                    {creds.length === 0 ? (
+                      <div className="text-[11px] font-mono text-[#64748b] pt-1 border-t border-[var(--border,#262b30)]">
+                        No ERC-8004 passport bound in Oracle or snapshot.
+                      </div>
+                    ) : (
+                      creds.map(c => {
+                        const stateCls = c.binding_state === 'BindingVerified'
+                          ? 'border-emerald-500/40 text-emerald-400 bg-emerald-500/10'
+                          : c.binding_state === 'BindingRevoked'
+                            ? 'border-rose-500/40 text-rose-400 bg-rose-500/10'
+                            : 'border-amber-500/40 text-amber-400 bg-amber-500/10';
+                        const explorer = c.chain_id === 84532
+                          ? `https://sepolia.basescan.org/token/${c.registry}?a=${c.token_id}`
+                          : null;
+                        return (
+                          <div key={`${c.registry}:${c.chain_id}:${c.token_id}`} className="pt-2 border-t border-[var(--border,#262b30)] space-y-1 text-[10px] font-mono">
+                            <div className="flex items-center justify-between">
+                              <span className="text-[#38bdf8] font-bold">
+                                Token #{c.token_id} · Chain {c.chain_id}
+                              </span>
+                              <span className={`px-1.5 py-0.5 text-[9px] border ${stateCls}`}>
+                                {c.binding_state}
+                              </span>
+                            </div>
+                            <div className="text-[var(--text-secondary,#8b949e)] truncate" title={c.registry}>
+                              Registry: {c.registry}
+                            </div>
+                            <div className="text-[var(--text-secondary,#8b949e)] truncate" title={c.nft_owner || ''}>
+                              Token Custody (nftOwner): {c.nft_owner || 'Not reported'}
+                            </div>
+                            <div className="text-[var(--text-secondary,#8b949e)] truncate" title={c.agent_wallet || ''}>
+                              Agent Wallet: {c.agent_wallet || 'Not reported'}
+                            </div>
+                            {c.verified_at && (
+                              <div className="text-[var(--text-secondary,#8b949e)]">
+                                Verified At: {c.verified_at}
+                              </div>
+                            )}
+                            {c.registration_sha256 && (
+                              <div className="text-[var(--text-secondary,#8b949e)] truncate" title={c.registration_sha256}>
+                                SHA-256: {c.registration_sha256.slice(0, 16)}…{c.registration_sha256.slice(-8)}
+                              </div>
+                            )}
+                            {explorer && (
+                              <a href={explorer} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[#38bdf8] hover:underline pt-0.5">
+                                <ExternalLink className="w-3 h-3" /> BaseScan Token #{c.token_id}
+                              </a>
+                            )}
+                          </div>
+                        );
+                      })
+                    )}
                   </div>
-                  <div className="text-[11px] font-mono text-[var(--text-secondary,#8b949e)]">
-                    Controller: {a.controller || 'Not reported'}
-                  </div>
-                  <div className="text-[10px] font-mono text-[var(--text-secondary,#8b949e)] truncate">
-                    Signer: {a.did}
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}
