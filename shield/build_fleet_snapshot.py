@@ -23,12 +23,12 @@ Config declares, per Shield tenant, which agents belong to that account:
     {
       "tenants": {
         "tenant-a": {"agents": [
-          {"handle": "shield.cloud.v2", "deployment_scope": "SharedCloud"},
-          {"handle": "shield.local.pc", "deployment_scope": "DedicatedLocal",
+          {"handle": "xibalba.shield", "deployment_scope": "SharedCloud"},
+          {"handle": "agy", "deployment_scope": "DedicatedLocal",
            "runs_on": "xibalba-workstation"}
         ]},
         "tenant-rachel": {"agents": [
-          {"handle": "shield.cloud.v2", "deployment_scope": "SharedCloud"}
+          {"handle": "xibalba.shield", "deployment_scope": "SharedCloud"}
         ]}
       }
     }
@@ -40,7 +40,7 @@ make that account's fleet wrong in the opposite direction. An entry with an
 explicit DID (as the control plane always has) is projected even when the
 Oracle has never seen it, with its registration state reported honestly. A
 shared agent listed under two tenants gets one membership per tenant -- that
-is how shield.cloud legally appears in both accounts' fleets while each
+is how a shared cloud agent legally appears in both accounts' fleets while each
 dedicated local enforcer appears only under its endpoint's tenant.
 """
 

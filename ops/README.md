@@ -17,8 +17,8 @@ python -m shield.build_fleet_snapshot \
   --out /var/lib/xibalba/shield/fleet.ttl
 ```
 
-The control plane is keyed by profile *and* by claimed handle (`agy` and
-`xibalba.agy` are one agent); the generator merges entries by DID, skips
+The control plane is keyed by profile *and* by claimed handle (a profile name and
+its claimed handle can key the same agent); the generator merges entries by DID, skips
 non-DID pseudonyms, infers `SharedCloud` for `shield-cloud` and
 `DedicatedLocal` for everything else, and marks unregistered agents
 `PendingVerification` instead of assuming `Registered`.

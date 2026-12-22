@@ -28,7 +28,7 @@ const INITIAL_PORTS = [
   { id: 'p1', proto: 'TCP', localIp: '127.0.0.1', localPort: 8000, remoteIp: '0.0.0.0', remotePort: 0, state: 'LISTEN', pid: 48921, process: 'shield-backend', agent: 'system', safe: true, inode: 341829 },
   { id: 'p2', proto: 'TCP', localIp: '127.0.0.1', localPort: 8765, remoteIp: '0.0.0.0', remotePort: 0, state: 'LISTEN', pid: 49012, process: 'shield-local-api', agent: 'system', safe: true, inode: 341901 },
   { id: 'p3', proto: 'TCP', localIp: '127.0.0.1', localPort: 6767, remoteIp: '0.0.0.0', remotePort: 0, state: 'LISTEN', pid: 32104, process: 'supermemory-local', agent: 'cortex-memory', safe: true, inode: 298112 },
-  { id: 'p4', proto: 'TCP', localIp: '10.0.4.12', localPort: 44238, remoteIp: '142.250.190.46', remotePort: 443, state: 'ESTABLISHED', pid: 51204, process: 'python3 (nurse-rachel)', agent: 'did:integrity:b812b3', safe: true, inode: 452109 },
+  { id: 'p4', proto: 'TCP', localIp: '10.0.4.12', localPort: 44238, remoteIp: '142.250.190.46', remotePort: 443, state: 'ESTABLISHED', pid: 51204, process: 'python3 (nurse-rachel)', agent: 'did:integrity:agent:jjszoehy', safe: true, inode: 452109 },
   { id: 'p5', proto: 'TCP', localIp: '10.0.4.12', localPort: 51920, remoteIp: '104.18.26.112', remotePort: 443, state: 'ESTABLISHED', pid: 51982, process: 'node (claude-runner)', agent: 'did:integrity:f07438', safe: true, inode: 458920 },
   { id: 'p6', proto: 'TCP', localIp: '10.0.4.12', localPort: 38910, remoteIp: '198.51.100.23', remotePort: 9001, state: 'SYN_SENT', pid: 60124, process: 'curl (unauthorized)', agent: 'SHADOW-AI-UNTRACKED', safe: false, inode: 489012 },
   { id: 'p7', proto: 'TCP', localIp: '127.0.0.1', localPort: 8545, remoteIp: '0.0.0.0', remotePort: 0, state: 'LISTEN', pid: 18920, process: 'anvil (local-evm)', agent: 'xibalba-quant', safe: true, inode: 198201 },
@@ -36,7 +36,7 @@ const INITIAL_PORTS = [
 ];
 
 const INITIAL_FLOWS = [
-  { id: 'fl-1', agent: 'Nurse Rachel (Clinical Intake)', agentDid: 'did:integrity:b812b3dbc5fbbe922ce240c1e48f5852bf4411016c4f708803f3dc550fc50346', dest: 'generativelanguage.googleapis.com:443', proto: 'TLSv1.3', bytesSent: '2.4 MB', bytesRecv: '18.9 MB', status: 'ALLOW', profile: 'Strict', time: '12s ago' },
+  { id: 'fl-1', agent: 'Nurse Rachel (Clinical Intake)', agentDid: 'did:integrity:agent:jjszoehypxtdwcye536ybwyzhy', dest: 'generativelanguage.googleapis.com:443', proto: 'TLSv1.3', bytesSent: '2.4 MB', bytesRecv: '18.9 MB', status: 'ALLOW', profile: 'Strict', time: '12s ago' },
   { id: 'fl-2', agent: 'Claude Code Engineer', agentDid: 'did:integrity:f07438ae1fb67f6ab1a21df87fb4771bead162c502c6e98cfa0bbdd7020a7e75', dest: 'api.github.com:443', proto: 'TLSv1.3', bytesSent: '840 KB', bytesRecv: '4.1 MB', status: 'ALLOW', profile: 'Permissive', time: '34s ago' },
   { id: 'fl-3', agent: 'Codex Dev Agent', agentDid: 'did:integrity:d73b98dd869948c27c7cc16d53683779a23c46daf3020e221955d67d1a8723c5', dest: 'registry.npmjs.org:443', proto: 'TLSv1.3', bytesSent: '1.1 MB', bytesRecv: '12.8 MB', status: 'ALLOW', profile: 'Permissive', time: '1m ago' },
   { id: 'fl-4', agent: 'Shadow Python Worker #44', agentDid: 'UNKNOWN (Shadow AI)', dest: '198.51.100.23:9001 (Direct IP / Non-TLS)', proto: 'TCP', bytesSent: '45 KB', bytesRecv: '0 B', status: 'BLOCKED', profile: 'Isolated', time: '3m ago' },
@@ -44,7 +44,7 @@ const INITIAL_FLOWS = [
 ];
 
 const INITIAL_PROFILES = {
-  'did:integrity:b812b3dbc5fbbe922ce240c1e48f5852bf4411016c4f708803f3dc550fc50346': 'Strict',
+  'did:integrity:agent:jjszoehypxtdwcye536ybwyzhy': 'Strict',
   'did:integrity:f07438ae1fb67f6ab1a21df87fb4771bead162c502c6e98cfa0bbdd7020a7e75': 'Permissive',
   'did:integrity:d73b98dd869948c27c7cc16d53683779a23c46daf3020e221955d67d1a8723c5': 'Permissive',
   'did:integrity:b1a72980e8e45e97c7b92982a89b1963e470b45fa955c9bd245f046e1e32e39a': 'Strict',

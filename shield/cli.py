@@ -509,6 +509,21 @@ def _run(args: argparse.Namespace) -> int:
     bcc_middleware_url = args.bcc_middleware_url if args.bcc_middleware_url is not None else device_config.bcc_middleware_url
     oracle_url = args.oracle_url if args.oracle_url is not None else device_config.oracle_url
 
+    # Synthetic-sensor guard: the dev sensor fabricates events, and the
+    # exporter auto-registers its DID with the Oracle on start. Running
+    # `--sensor dev` with the exporter pointed at production minted a fresh
+    # anonymous Oracle agent per ephemeral identity (58+ bare v1 DIDs,
+    # 2026-12-20..22). Dev sensor therefore never exports unless the
+    # operator explicitly opts in with --allow-synthetic-export.
+    if args.sensor == "dev" and not args.no_exporter and not getattr(args, "allow_synthetic_export", False):
+        print(
+            "shield run: --sensor dev is synthetic; exporter disabled so no "
+            "synthetic telemetry or DID registration reaches the Oracle. "
+            "Pass --allow-synthetic-export to override (local Oracle only).",
+            file=sys.stderr,
+        )
+        args.no_exporter = True
+
     rules = []
     policy_version = getattr(args, "policy_version", "")
     policy_hash = getattr(args, "policy_hash", "")
@@ -1711,6 +1726,7 @@ def main(argv: list[str] | None = None) -> int:
     p_run.add_argument("--privileged-socket", default=None,
                        help="consume process events from a root-owned eBPF bridge socket")
     p_run.add_argument("--no-exporter", action="store_true", help="local-only enforcement, export nothing")
+    p_run.add_argument("--allow-synthetic-export", action="store_true", help="allow the synthetic dev sensor to export/register with the Oracle (default: exporter forced off for --sensor dev; local Oracle only)")
     p_run.add_argument("--no-containment", action="store_true",
                        help="observe/decide/log/export only -- never actually freeze a process")
     p_run.add_argument("--outcome-log", type=Path, default=None,

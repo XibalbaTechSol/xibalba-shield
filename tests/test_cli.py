@@ -793,3 +793,16 @@ def test_material_scope_spools_only_material_decisions(tmp_path, monkeypatch):
         spooled[scope] = len(list((spool / "pending").glob("*.json")))
     assert spooled["all"] == 3
     assert spooled["material"] == 0
+
+
+def test_run_dev_sensor_forces_exporter_off(tmp_path, capsys):
+    """Synthetic dev sensor must never export/register with the Oracle by
+    default (anonymous-DID minting, 2026-12-20..22)."""
+    code = main([
+        "--log-path", str(tmp_path / "decisions.jsonl"),
+        "run", "--sensor", "dev", "--device-id", "test-dev",
+        "--max-events", "1", "--dev-interval", "0",
+    ])
+    assert code == 0
+    captured = capsys.readouterr()
+    assert "exporter disabled" in captured.err
