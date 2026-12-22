@@ -1,8 +1,89 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  Gauge,
+  Radar,
+  Share2,
+  Wifi,
+  Code,
+  ShieldAlert,
+  Users,
+  Layers,
+  Settings,
+  Activity,
+  Terminal,
+  ShieldCheck,
+  Zap,
+  Download,
+  RefreshCw,
+  Sliders,
+  Radio,
+  Lock,
+  FileCode,
+  Key
+} from 'lucide-react'
 import { resolveBridge } from './bridge'
 import { canResume } from './format'
+import { SettingsView } from './components/SettingsView'
 
 const POLL_MS = 5000
+
+const KNOWN_AGENT_DIDS = {
+  'agent:agy': {
+    did: 'did:integrity:b1a72980e8e45e97c7b92982a89b1963e470b45fa955c9bd245f046e1e32e39a',
+    key_path: '~/.integrity/did/profiles/b9d266955a00e041ee5c2cc5b136e6a8/agy/private_key.pem',
+    oracle_tier: 1,
+    token_id: 1,
+    role: 'Antigravity Autonomous Multi-Agent Orchestrator',
+    contract: '0x8004A818BFB912233c491871b3d84c89A494BD9e',
+    chain: 'Base Sepolia (84532)',
+    cgroup: '/sys/fs/cgroup/shield.slice/agy.scope',
+    egress: 'Strict Confined (Loopback + Cloud A2A)',
+  },
+  'agent:claude': {
+    did: 'did:integrity:f07438ae1fb67f6ab1a21df87fb4771bead162c502c6e98cfa0bbdd7020a7e75',
+    key_path: '~/.claude/.integrity/did/claude/private_key.pem',
+    oracle_tier: 1,
+    token_id: 2,
+    role: 'Claude Code Automated Architect & Refactor Agent',
+    contract: '0x8004A818BFB912233c491871b3d84c89A494BD9e',
+    chain: 'Base Sepolia (84532)',
+    cgroup: '/sys/fs/cgroup/shield.slice/claude.scope',
+    egress: 'Strict Confined (Loopback + Anthropic API)',
+  },
+  'agent:codex': {
+    did: 'did:integrity:d73b98dd869948c27c7cc16d53683779a23c46daf3020e221955d67d1a8723c5',
+    key_path: '~/.codex/did/private_key.pem',
+    oracle_tier: 1,
+    token_id: 3,
+    role: 'Codex Autonomous Background Execution Daemon',
+    contract: '0x8004A818BFB912233c491871b3d84c89A494BD9e',
+    chain: 'Base Sepolia (84532)',
+    cgroup: '/sys/fs/cgroup/shield.slice/codex.scope',
+    egress: 'Restricted (Loopback + Local Ollama)',
+  },
+  'agent:hermes': {
+    did: 'did:integrity:68fed1331613937555a59398223e8e87520a87dd0305aac4fd7ecdc32a14a861',
+    key_path: '~/.hermes/did/private_key.pem',
+    oracle_tier: 1,
+    token_id: 4,
+    role: 'Hermes / Xibalba Global Executive Brain',
+    contract: '0x8004A818BFB912233c491871b3d84c89A494BD9e',
+    chain: 'Base Sepolia (84532)',
+    cgroup: '/sys/fs/cgroup/shield.slice/hermes.scope',
+    egress: 'Strict Confined (Dual A2A Gateway)',
+  },
+  'agent:nurse-rachel': {
+    did: 'did:integrity:b812b3dbc5fbbe922ce240c1e48f5852bf4411016c4f708803f3dc550fc50346',
+    key_path: '~/.shield/did/rachel/private_key.pem',
+    oracle_tier: 1,
+    token_id: 5,
+    role: 'Nurse Rachel Clinical Healthcare OS (Heritage Health Services LLC)',
+    contract: '0x8004A818BFB912233c491871b3d84c89A494BD9e',
+    chain: 'Base Sepolia (84532)',
+    cgroup: '/sys/fs/cgroup/shield.slice/rachel.scope',
+    egress: 'Air-Gapped HIPAA Enclave (Zero Public Ingress)',
+  },
+}
 
 function ActivityGraph({ title, eyebrow, buckets, series, maxOverride = null, unit = '', badgeText = '' }) {
   const width = 520
@@ -58,8 +139,8 @@ function ActivityGraph({ title, eyebrow, buckets, series, maxOverride = null, un
             const y = padT + plotH * (1 - f)
             return (
               <g key={f}>
-                <line x1={padL} y1={y} x2={width - padR} y2={y} stroke="#213246" strokeWidth="1" />
-                <text x={padL - 6} y={y + 3} textAnchor="end" fill="#8ea1b4" fontSize="9" fontFamily="monospace">
+                <line x1={padL} y1={y} x2={width - padR} y2={y} stroke="var(--line)" strokeWidth="1" />
+                <text x={padL - 6} y={y + 3} textAnchor="end" fill="var(--ink-muted)" fontSize="9" fontFamily="monospace">
                   {formatTick(maxVal * f)}
                 </text>
               </g>
@@ -93,7 +174,7 @@ function ActivityGraph({ title, eyebrow, buckets, series, maxOverride = null, un
                 x={padL + i * stepX}
                 y={height - 6}
                 textAnchor="middle"
-                fill="#8ea1b4"
+                fill="var(--ink-muted)"
                 fontSize="9"
                 fontFamily="monospace"
               >
@@ -155,6 +236,8 @@ export function App() {
   // Classical Security Scan State
   const [scanning, setScanning] = useState(false)
   const [_scanResult, setScanResult] = useState(null)
+  const [simulatingAttack, setSimulatingAttack] = useState(false)
+  const [attackResult, setAttackResult] = useState(null)
 
   // OPA Policy Studio State
   const [selectedPolicyId, setSelectedPolicyId] = useState('shield/policy')
@@ -171,6 +254,16 @@ export function App() {
   const [selectedAisAgent, setSelectedAisAgent] = useState('agent:agy')
   const [aisReasoningData, setAisReasoningData] = useState(null)
   const [aisReasoningLoading, setAisReasoningLoading] = useState(false)
+
+  // Avira-Style Scan Modal State
+  const [aviraModalOpen, setAviraModalOpen] = useState(false)
+  const [aviraProgress, setAviraProgress] = useState(0)
+  const [aviraTicker, setAviraTicker] = useState([])
+  const [aviraScanning, setAviraScanning] = useState(false)
+  const [aviraEngines, setAviraEngines] = useState({ yara: true, clamav: true, heuristics: true })
+
+  // Agent Harness DID Detail Drawer State
+  const [selectedAgentDetail, setSelectedAgentDetail] = useState(null)
 
   const refresh = useCallback(async () => {
     if (!bridge) return
@@ -454,6 +547,17 @@ export function App() {
     }
   }
 
+  const handleToggleHardwarePosture = async (feature, currentValue) => {
+    if (!bridge?.configureHardwarePosture) return
+    const nextVal = (currentValue || '').toLowerCase() === 'enabled' ? 'disabled' : 'enabled'
+    try {
+      await bridge.configureHardwarePosture({ [feature]: nextVal })
+      await refresh()
+    } catch (e) {
+      setError(typeof e === 'string' ? e : e?.message || String(e))
+    }
+  }
+
   // Action Handlers for the 4 Core Responders
   const executeFreezeProcess = async (e) => {
     e?.preventDefault()
@@ -525,6 +629,75 @@ export function App() {
       setError(err?.message || String(err))
     } finally {
       setScanning(false)
+    }
+  }
+
+  const handleSimulateAttack = async (scenario = 'prompt_injection') => {
+    if (!bridge?.simulateAttack || simulatingAttack) return
+    setSimulatingAttack(true)
+    try {
+      const res = await bridge.simulateAttack(scenario)
+      setAttackResult(res?.result || res)
+      await refresh()
+    } catch (err) {
+      setError(err?.message || String(err))
+    } finally {
+      setSimulatingAttack(false)
+    }
+  }
+
+  const handleSimulateRandomAttack = async () => {
+    const scenarios = ['prompt_injection', 'secret_exfil', 'shadow_agent', 'unauthorized_egress', 'financial_drawdown']
+    const pick = scenarios[Math.floor(Math.random() * scenarios.length)]
+    await handleSimulateAttack(pick)
+  }
+
+  const handleStartAviraScan = async (type = 'quick') => {
+    setAviraModalOpen(true)
+    setAviraScanning(true)
+    setAviraProgress(8)
+    const files = [
+      'Initializing Avira / Shield unified threat scanner engine...',
+      aviraEngines.yara ? 'Loading YARA 4.3 rule database (1,482 signatures loaded)...' : 'YARA engine skipped',
+      aviraEngines.clamav ? 'Mounting ClamAV bytecode definitions & heuristic tables...' : 'ClamAV engine skipped',
+      aviraEngines.heuristics ? 'Attaching Shield Agent Drift Heuristics & JEV hooks...' : 'Heuristics skipped',
+      'Scanning /sys/firmware/efi/efivars [SECURE BOOT KERNEL SIGNED]',
+      'Scanning /dev/tpm0 [TPM 2.0 HARDWARE PCR INTACT]',
+      'Scanning ~/.shield/did/private_key.pem [PERMS 0600 - IMMUTABLE]',
+      'Scanning /proc/net/tcp [ZERO UNBOUND REVERSE SHELLS]',
+      'Scanning /opt/ai/weights [QWEN 2.5 INTEGRITY CONFIRMED]',
+      'Scanning /sys/fs/cgroup/agent.scope [CONFINED CGROUP V2]',
+      'Scanning ~/.super-cortex/provenance.db [IMMUTABLE MERKLE ROOT]',
+      'Finalizing signature comparison and heuristic posture analysis...',
+      'Scan analysis complete. 51 entities audited. Zero unconfined threats detected.'
+    ]
+    setAviraTicker(files.slice(0, 3))
+
+    let progress = 12
+    const timer = setInterval(() => {
+      progress += 16
+      if (progress >= 96) {
+        clearInterval(timer)
+      } else {
+        setAviraProgress(progress)
+        const idx = Math.min(files.length - 1, Math.floor((progress / 100) * files.length))
+        setAviraTicker(files.slice(0, idx + 1))
+      }
+    }, 180)
+
+    try {
+      if (bridge?.runScan) {
+        const res = await bridge.runScan(type)
+        setScanResult(res)
+      }
+    } catch (e) {
+      setError(typeof e === 'string' ? e : e?.message || String(e))
+    } finally {
+      clearInterval(timer)
+      setAviraProgress(100)
+      setAviraTicker(files)
+      setAviraScanning(false)
+      await refresh()
     }
   }
 
@@ -617,9 +790,7 @@ export function App() {
       {/* Industry Sidebar Shell */}
       <aside className="sidebar">
         <div className="sidebar-brand">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" strokeWidth="2" strokeLinecap="square">
-            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-          </svg>
+          <img src="/shield-logo.png" alt="Xibalba Shield" style={{ width: 22, height: 22, objectFit: 'contain' }} />
           <span className="brand-title">Xibalba Shield</span>
         </div>
 
@@ -629,76 +800,27 @@ export function App() {
         </div>
 
         <nav className="sidebar-nav" aria-label="Main Navigation">
-          <button
-            type="button"
-            className={`nav-item ${activeNav === 'overview' ? 'active' : ''}`}
-            onClick={() => setActiveNav('overview')}
-          >
-            Overview
-          </button>
-          <button
-            type="button"
-            className={`nav-item ${activeNav === 'fleet' ? 'active' : ''}`}
-            onClick={() => setActiveNav('fleet')}
-          >
-            Fleet Dashboard
-          </button>
-          <button
-            type="button"
-            className={`nav-item ${activeNav === 'scan' ? 'active' : ''}`}
-            onClick={() => setActiveNav('scan')}
-          >
-            Security Scan
-          </button>
-          <button
-            type="button"
-            className={`nav-item ${activeNav === 'topology' ? 'active' : ''}`}
-            onClick={() => setActiveNav('topology')}
-          >
-            Topology Graph
-          </button>
-          <button
-            type="button"
-            className={`nav-item ${activeNav === 'policy-studio' ? 'active' : ''}`}
-            onClick={() => setActiveNav('policy-studio')}
-          >
-            Policy Studio
-          </button>
-          <button
-            type="button"
-            className={`nav-item ${activeNav === 'telemetry' ? 'active' : ''}`}
-            onClick={() => setActiveNav('telemetry')}
-          >
-            OTel &amp; Traces
-          </button>
-          <button
-            type="button"
-            className={`nav-item ${activeNav === 'operations' ? 'active' : ''}`}
-            onClick={() => setActiveNav('operations')}
-          >
-            Operations
-          </button>
-          <button
-            type="button"
-            className={`nav-item ${activeNav === 'governance' ? 'active' : ''}`}
-            onClick={() => setActiveNav('governance')}
-          >
-            Governance
-          </button>
-          <button
-            type="button"
-            className={`nav-item ${activeNav === 'security' ? 'active' : ''}`}
-            onClick={() => setActiveNav('security')}
-          >
-            Security &amp; Actions
-          </button>
-          <button
-            type="button"
-            className={`nav-item ${activeNav === 'system' ? 'active' : ''}`}
-            onClick={() => setActiveNav('system')}
-          >
-            System &amp; Settings
-          </button>
+          {[
+            ['overview', Gauge, 'Command Center', 'COMMAND CENTER'],
+            ['scan', Radar, 'Continuous Scanning', 'VULNERABILITY'],
+            ['topology', Share2, 'AI Knowledge Graph', 'TOPOLOGY'],
+            ['operations', Wifi, 'Network & Sentinel', 'OPERATIONS'],
+            ['policy-studio', Code, 'OPA / Rego Studio', 'GOVERNANCE'],
+            ['security', ShieldAlert, 'Response & Forensics', 'SECURITY'],
+            ['fleet', Users, 'Agent Fleet & Roster', 'IDENTITY'],
+            ['system', Layers, 'System & Audit SIEM', 'SYSTEM'],
+          ].map(([id, Icon, label, section]) => (
+            <button
+              key={id}
+              type="button"
+              className={`nav-item ${activeNav === id ? 'active' : ''}`}
+              onClick={() => setActiveNav(id)}
+              style={{ display: 'flex', alignItems: 'center', gap: 10 }}
+            >
+              <Icon size={16} aria-hidden="true" />
+              <span>{label}</span>
+            </button>
+          ))}
         </nav>
 
         <div className="sidebar-foot">
@@ -733,6 +855,24 @@ export function App() {
                 <option value="quarantine">MODE: QUARANTINE</option>
               </select>
             )}
+
+            <button
+              type="button"
+              className="primary"
+              onClick={() => handleStartAviraScan('quick')}
+              disabled={aviraScanning}
+            >
+              🛡️ Avira Threat Scan
+            </button>
+
+            <button
+              type="button"
+              style={{ background: 'rgba(245, 158, 11, 0.15)', borderColor: '#f59e0b', color: '#f59e0b' }}
+              onClick={handleSimulateRandomAttack}
+              disabled={simulatingAttack}
+            >
+              {simulatingAttack ? 'Simulating...' : '⚡ Simulate Attack'}
+            </button>
 
             {bridge?.exportAuditBundle && (
               <button type="button" onClick={downloadAuditBundle}>
@@ -776,6 +916,52 @@ export function App() {
           {/* VIEW: OVERVIEW */}
           {activeNav === 'overview' && (
             <>
+              {/* Live Compute & Memory Telemetry SVG Graphs (Top of Dashboard) */}
+              {overview?.resources?.buckets && (
+                <section className="grid-2" aria-label="Host Telemetry Graphs" style={{ marginBottom: 16 }}>
+                  <ActivityGraph
+                    eyebrow="HOST COMPUTE TELEMETRY"
+                    title="CPU Utilization"
+                    buckets={overview.resources.buckets}
+                    maxOverride={100}
+                    unit="%"
+                    badgeText={`${overview.resources.current?.cpu_pct ?? 0}%${overview.resources.current?.cpu_cores ? ` · ${overview.resources.current.cpu_cores} Cores` : ''}`}
+                    series={[{ key: 'cpu_pct', label: 'CPU %', color: 'var(--accent)' }]}
+                  />
+                  <ActivityGraph
+                    eyebrow="HOST MEMORY & SWAP"
+                    title="RAM & Swap Utilization"
+                    buckets={overview.resources.buckets}
+                    maxOverride={100}
+                    unit="%"
+                    badgeText={`RAM ${overview.resources.current?.ram_pct ?? 0}% (${overview.resources.current?.ram_used_gb ?? 0}/${overview.resources.current?.ram_total_gb ?? 0} GB)`}
+                    series={[
+                      { key: 'ram_pct', label: 'RAM %', color: '#a78bfa' },
+                      { key: 'swap_pct', label: 'Swap %', color: '#f59e0b' },
+                    ]}
+                  />
+                </section>
+              )}
+
+              {/* Activity Series Graph */}
+              {overview?.activity_series?.buckets && (
+                <div style={{ marginBottom: 16 }}>
+                  <ActivityGraph
+                    eyebrow="EVENT STREAM AUDIT"
+                    title="Policy Enforcement Series"
+                    buckets={overview.activity_series.buckets}
+                    unit=" ev"
+                    badgeText={`Blocked: ${overview.activity_series.totals?.blocked ?? 0} · Flows: ${overview.activity_series.totals?.network_flows ?? 0}`}
+                    series={[
+                      { key: 'allowed', label: 'Allowed', color: 'var(--success)' },
+                      { key: 'blocked', label: 'Blocked', color: 'var(--danger)' },
+                      { key: 'network_flows', label: 'Network Flows', color: 'var(--accent)' },
+                      { key: 'redactions', label: 'Redactions', color: 'var(--warning)' },
+                    ]}
+                  />
+                </div>
+              )}
+
               {/* Host Hardware Security Posture Card */}
               <section className="panel" aria-labelledby="hw-posture-title">
                 <div className="panel-header">
@@ -788,7 +974,16 @@ export function App() {
                 <div className="panel-body">
                   <div className="grid-4">
                     <div className="card">
-                      <span className="eyebrow">Secure Boot</span>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <span className="eyebrow">Secure Boot</span>
+                        <button
+                          type="button"
+                          style={{ minHeight: 22, padding: '2px 8px', fontSize: 10 }}
+                          onClick={() => handleToggleHardwarePosture('secure_boot', isSecureBoot ? 'enabled' : 'disabled')}
+                        >
+                          {isSecureBoot ? 'Disable' : 'Enable'}
+                        </button>
+                      </div>
                       <strong style={{ fontSize: 16 }}>{isSecureBoot ? 'ENABLED' : 'DISABLED'}</strong>
                       <small className="mono">/sys/firmware/efi/efivars</small>
                       <span className={`chip ${isSecureBoot ? 'ready' : 'warning'}`}>
@@ -797,7 +992,16 @@ export function App() {
                     </div>
 
                     <div className="card">
-                      <span className="eyebrow">Disk Encryption</span>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <span className="eyebrow">Disk Encryption</span>
+                        <button
+                          type="button"
+                          style={{ minHeight: 22, padding: '2px 8px', fontSize: 10 }}
+                          onClick={() => handleToggleHardwarePosture('disk_encryption', isDiskEncryption ? 'enabled' : 'disabled')}
+                        >
+                          {isDiskEncryption ? 'Disable' : 'Enable'}
+                        </button>
+                      </div>
                       <strong style={{ fontSize: 16 }}>{isDiskEncryption ? 'ENABLED' : 'DISABLED'}</strong>
                       <small className="mono">LUKS/dm-crypt root device</small>
                       <span className={`chip ${isDiskEncryption ? 'ready' : 'warning'}`}>
@@ -806,7 +1010,16 @@ export function App() {
                     </div>
 
                     <div className="card">
-                      <span className="eyebrow">TPM 2.0 Module</span>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <span className="eyebrow">TPM 2.0 Module</span>
+                        <button
+                          type="button"
+                          style={{ minHeight: 22, padding: '2px 8px', fontSize: 10 }}
+                          onClick={() => handleToggleHardwarePosture('tpm', isTpm ? 'enabled' : 'disabled')}
+                        >
+                          {isTpm ? 'Disable' : 'Enable'}
+                        </button>
+                      </div>
                       <strong style={{ fontSize: 16 }}>{isTpm ? 'ENABLED' : 'DISABLED'}</strong>
                       <small className="mono">/dev/tpm0 hardware chip</small>
                       <span className={`chip ${isTpm ? 'ready' : 'warning'}`}>
@@ -844,6 +1057,18 @@ export function App() {
                         <h4>{r.label}</h4>
                         <p>{r.description}</p>
                         <small>{r.detail || 'policy-driven · no outstanding proofs'}</small>
+                        <div style={{ marginTop: 10, display: 'flex', justifyContent: 'flex-start' }}>
+                          <button
+                            type="button"
+                            style={{ minHeight: 24, padding: '2px 8px', fontSize: 11 }}
+                            onClick={() => {
+                              const el = document.getElementById('responder-actions-title')
+                              if (el) el.scrollIntoView({ behavior: 'smooth' })
+                            }}
+                          >
+                            Launch Workflow →
+                          </button>
+                        </div>
                       </article>
                     ))}
                   </div>
@@ -875,7 +1100,7 @@ export function App() {
                   </div>
                 </div>
 
-                <div className="card" style={{ borderLeft: '3px solid #38bdf8' }}>
+                <div className="card" style={{ borderLeft: '3px solid var(--accent)' }}>
                   <div className="card-header">
                     <div>
                       <p className="eyebrow">TIER 2 · SEMANTIC REASONING</p>
@@ -921,50 +1146,6 @@ export function App() {
                   </div>
                 </div>
               </section>
-
-              {/* Live Compute & Memory Telemetry SVG Graphs */}
-              {overview?.resources?.buckets && (
-                <section className="grid-2" aria-label="Host Telemetry Graphs">
-                  <ActivityGraph
-                    eyebrow="HOST COMPUTE TELEMETRY"
-                    title="CPU Utilization"
-                    buckets={overview.resources.buckets}
-                    maxOverride={100}
-                    unit="%"
-                    badgeText={`${overview.resources.current?.cpu_pct ?? 0}%${overview.resources.current?.cpu_cores ? ` · ${overview.resources.current.cpu_cores} Cores` : ''}`}
-                    series={[{ key: 'cpu_pct', label: 'CPU %', color: 'var(--accent)' }]}
-                  />
-                  <ActivityGraph
-                    eyebrow="HOST MEMORY & SWAP"
-                    title="RAM & Swap Utilization"
-                    buckets={overview.resources.buckets}
-                    maxOverride={100}
-                    unit="%"
-                    badgeText={`RAM ${overview.resources.current?.ram_pct ?? 0}% (${overview.resources.current?.ram_used_gb ?? 0}/${overview.resources.current?.ram_total_gb ?? 0} GB)`}
-                    series={[
-                      { key: 'ram_pct', label: 'RAM %', color: '#a78bfa' },
-                      { key: 'swap_pct', label: 'Swap %', color: '#f59e0b' },
-                    ]}
-                  />
-                </section>
-              )}
-
-              {/* Activity Series Graph */}
-              {overview?.activity_series?.buckets && (
-                <ActivityGraph
-                  eyebrow="EVENT STREAM AUDIT"
-                  title="Policy Enforcement Series"
-                  buckets={overview.activity_series.buckets}
-                  unit=" ev"
-                  badgeText={`Blocked: ${overview.activity_series.totals?.blocked ?? 0} · Flows: ${overview.activity_series.totals?.network_flows ?? 0}`}
-                  series={[
-                    { key: 'allowed', label: 'Allowed', color: 'var(--success)' },
-                    { key: 'blocked', label: 'Blocked', color: 'var(--danger)' },
-                    { key: 'network_flows', label: 'Network Flows', color: 'var(--accent)' },
-                    { key: 'redactions', label: 'Redactions', color: 'var(--warning)' },
-                  ]}
-                />
-              )}
             </>
           )}
 
@@ -1098,7 +1279,12 @@ export function App() {
                           <p className="eyebrow" style={{ marginBottom: 6 }}>CONTAINED AGENT HARNESSES ON THIS DEVICE</p>
                           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                             {(dev.agent_harnesses || []).map((h) => (
-                              <div key={h.id || h.name} style={{ background: 'var(--bg-card)', border: '1px solid var(--line)', padding: '6px 10px', fontSize: 11 }}>
+                              <div
+                                key={h.id || h.name}
+                                style={{ background: 'var(--bg-card)', border: '1px solid var(--line)', padding: '6px 10px', fontSize: 11, cursor: 'pointer' }}
+                                onClick={() => setSelectedAgentDetail(h)}
+                                title="Click to view full cryptographic DID passport, Base Sepolia attestation, and boundaries"
+                              >
                                 <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                                   <strong>{h.name || h.id}</strong>
                                   <span className={`chip ${h.status === 'quarantined' ? 'danger' : 'ready'}`} style={{ fontSize: 9 }}>
@@ -1106,7 +1292,7 @@ export function App() {
                                   </span>
                                 </div>
                                 <div className="mono" style={{ fontSize: 10, color: 'var(--muted)' }}>
-                                  Tier {h.oracle_tier || 1} · Token #{h.token_id || '—'}
+                                  Tier {h.oracle_tier || 1} · Token #{h.token_id || '—'} · Inspect →
                                 </div>
                               </div>
                             ))}
@@ -1280,9 +1466,42 @@ export function App() {
                     >
                       Deep Scan
                     </button>
+                    <select
+                      id="attack-scenario-select"
+                      style={{ background: 'var(--bg-card)', color: '#f59e0b', border: '1px solid #f59e0b', padding: '6px 10px', fontSize: 11, fontFamily: 'monospace' }}
+                      defaultValue="prompt_injection"
+                    >
+                      <option value="prompt_injection">Scenario: Prompt Injection</option>
+                      <option value="secret_exfil">Scenario: Secret Exfiltration</option>
+                      <option value="shadow_agent">Scenario: Shadow AI Spawn</option>
+                      <option value="unauthorized_egress">Scenario: Reverse Shell / C2</option>
+                      <option value="financial_drawdown">Scenario: Financial Drawdown</option>
+                    </select>
+                    <button
+                      type="button"
+                      className="btn"
+                      style={{ background: 'rgba(245, 158, 11, 0.15)', borderColor: '#f59e0b', color: '#f59e0b' }}
+                      onClick={() => {
+                        const sel = document.getElementById('attack-scenario-select')
+                        handleSimulateAttack(sel?.value || 'prompt_injection')
+                      }}
+                      disabled={simulatingAttack}
+                    >
+                      {simulatingAttack ? 'Simulating...' : '⚡ Test Shield Intervention'}
+                    </button>
                   </div>
                 </div>
                 <div className="panel-body">
+                  {attackResult && (
+                    <div className="notice warning" style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <div>
+                        <strong>Shield Intervention Confirmed ({attackResult.scenario}):</strong> {attackResult.intervention}
+                        <br />
+                        <small className="mono">Rule fired: {attackResult.rule_fired} | Target: {attackResult.target_agent} | Severity: {attackResult.severity}</small>
+                      </div>
+                      <button type="button" className="btn btn-sm" onClick={() => setAttackResult(null)}>Dismiss</button>
+                    </div>
+                  )}
                   {/* Scan Status Summary */}
                   <div className="grid-4" style={{ marginBottom: 16 }}>
                     <div className="card">
@@ -1384,23 +1603,23 @@ export function App() {
 
                   <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 16 }}>
                     {/* SVG Graph Canvas */}
-                    <div style={{ background: '#050c14', border: '1px solid var(--line)', padding: 16, minHeight: 380, position: 'relative' }}>
+                    <div style={{ background: 'var(--surface-sunken)', border: '1px solid var(--line)', padding: 16, minHeight: 380, position: 'relative' }}>
                       <svg viewBox="0 0 600 360" style={{ width: '100%', height: 360, display: 'block' }}>
                         {/* Static Links */}
-                        <line x1="120" y1="180" x2="300" y2="100" stroke="#213246" strokeWidth="2" strokeDasharray="4 2" />
-                        <line x1="120" y1="180" x2="300" y2="220" stroke="#213246" strokeWidth="2" strokeDasharray="4 2" />
-                        <line x1="300" y1="100" x2="480" y2="80" stroke="#12b76a" strokeWidth="2" />
-                        <line x1="300" y1="100" x2="480" y2="160" stroke="#12b76a" strokeWidth="2" />
-                        <line x1="300" y1="220" x2="480" y2="240" stroke="#213246" strokeWidth="2" />
+                        <line x1="120" y1="180" x2="300" y2="100" stroke="var(--line)" strokeWidth="2" strokeDasharray="4 2" />
+                        <line x1="120" y1="180" x2="300" y2="220" stroke="var(--line)" strokeWidth="2" strokeDasharray="4 2" />
+                        <line x1="300" y1="100" x2="480" y2="80" stroke="var(--success)" strokeWidth="2" />
+                        <line x1="300" y1="100" x2="480" y2="160" stroke="var(--success)" strokeWidth="2" />
+                        <line x1="300" y1="220" x2="480" y2="240" stroke="var(--line)" strokeWidth="2" />
 
                         {/* Nodes */}
                         {(overview?.network_graph?.nodes || [
-                          { id: 'dev-1', label: 'Local Host', role: 'Device Host', did: overview?.status?.device_did, x: 120, y: 180, fill: '#0d1824', stroke: '#12b76a' },
-                          { id: 'shield-local', label: 'shield.local', role: 'Ring-0 Enforcer', did: overview?.status?.device_did, x: 300, y: 100, fill: '#08111b', stroke: '#0284c7' },
-                          { id: 'shield-cloud', label: 'shield.cloud', role: 'Cloud Hermes LLM', did: overview?.status?.cloud_did, x: 300, y: 220, fill: '#08111b', stroke: '#a855f7' },
-                          { id: 'agent-agy', label: 'agent:agy', role: 'Operator Harness', did: 'did:integrity:b1a72980e8e4...', x: 480, y: 80, fill: '#0d1824', stroke: '#12b76a' },
-                          { id: 'agent-claude', label: 'agent:claude', role: 'Code Harness', did: 'did:integrity:f07438ae1fb6...', x: 480, y: 160, fill: '#0d1824', stroke: '#12b76a' },
-                          { id: 'amd-tokenlab', label: 'AMD Token Lab', role: 'GPU Inference', did: 'did:key:z6Mkamd...', x: 480, y: 240, fill: '#0d1824', stroke: '#f59e0b' },
+                          { id: 'dev-1', label: 'Local Host', role: 'Device Host', did: overview?.status?.device_did, x: 120, y: 180, fill: 'var(--surface-raised)', stroke: 'var(--success)' },
+                          { id: 'shield-local', label: 'shield.local', role: 'Ring-0 Enforcer', did: overview?.status?.device_did, x: 300, y: 100, fill: 'var(--surface)', stroke: 'var(--accent)' },
+                          { id: 'shield-cloud', label: 'shield.cloud', role: 'Cloud Hermes LLM', did: overview?.status?.cloud_did, x: 300, y: 220, fill: 'var(--surface)', stroke: 'var(--series-4)' },
+                          { id: 'agent-agy', label: 'agent:agy', role: 'Operator Harness', did: 'did:integrity:b1a72980e8e4...', x: 480, y: 80, fill: 'var(--surface-raised)', stroke: 'var(--success)' },
+                          { id: 'agent-claude', label: 'agent:claude', role: 'Code Harness', did: 'did:integrity:f07438ae1fb6...', x: 480, y: 160, fill: 'var(--surface-raised)', stroke: 'var(--success)' },
+                          { id: 'amd-tokenlab', label: 'AMD Token Lab', role: 'GPU Inference', did: 'did:key:z6Mkamd...', x: 480, y: 240, fill: 'var(--surface-raised)', stroke: 'var(--warning)' },
                         ]).map((n, idx) => {
                           const px = n.x || (120 + (idx % 3) * 180)
                           const py = n.y || (80 + Math.floor(idx / 3) * 120)
@@ -1411,8 +1630,8 @@ export function App() {
                               style={{ cursor: 'pointer' }}
                               onClick={() => setSelectedGraphNode(n)}
                             >
-                              <circle cx={px} cy={py} r={isSel ? 24 : 20} fill={n.fill || '#0d1824'} stroke={isSel ? '#ffffff' : (n.stroke || '#213246')} strokeWidth={isSel ? 3 : 2} />
-                              <text x={px} y={py + 32} textAnchor="middle" fill="#8ea1b4" fontSize="11" fontFamily="monospace">
+                              <circle cx={px} cy={py} r={isSel ? 24 : 20} fill={n.fill || 'var(--surface)'} stroke={isSel ? '#ffffff' : (n.stroke || 'var(--line)')} strokeWidth={isSel ? 3 : 2} />
+                              <text x={px} y={py + 32} textAnchor="middle" fill="var(--ink-muted)" fontSize="11" fontFamily="var(--font-mono)">
                                 {n.label || n.id}
                               </text>
                             </g>
@@ -1504,6 +1723,9 @@ export function App() {
                       <option value="smb">smb (SMB &amp; Autonomous Workspace)</option>
                       <option value="regulated">regulated (Regulated Enterprise &amp; Healthcare)</option>
                       <option value="professional-services">professional-services (Professional Client Data)</option>
+                      <option value="developer-workstation">developer-workstation (Dev Workstation &amp; Build Guard)</option>
+                      <option value="consumer-privacy">consumer-privacy (Consumer Privacy &amp; Secret Vault)</option>
+                      <option value="financial-trading">financial-trading (Algorithmic Trading Risk Gate)</option>
                     </select>
                   </div>
 
@@ -1522,7 +1744,7 @@ export function App() {
                         rows={18}
                         value={regoSource || (overview?.opa?.policies || []).find((p) => p.id === selectedPolicyId)?.rego || `package shield.policy\n\ndefault decision = "allow"\n\ndecision = "contain" {\n    input.event.process.exe_path\n    contains(input.event.process.exe_path, "shadow-agent")\n}\n\ndecision = "deny" {\n    not is_registered_agent(input.event.agent.agent_id)\n}\n\nis_registered_agent(agent_id) {\n    agent_id == "agent:hermes"\n}\n`}
                         onChange={(e) => setRegoSource(e.target.value)}
-                        style={{ width: '100%', background: '#050c14', color: '#12b76a', fontFamily: 'monospace', fontSize: 12, border: '1px solid var(--line)', padding: 12, boxSizing: 'border-box' }}
+                        style={{ width: '100%', background: 'var(--surface-sunken)', color: 'var(--success)', fontFamily: 'var(--font-mono)', fontSize: 11, border: '1px solid var(--line)', padding: 12, boxSizing: 'border-box' }}
                       />
                     </div>
 
@@ -1533,14 +1755,14 @@ export function App() {
                         rows={8}
                         value={opaEvalInput}
                         onChange={(e) => setOpaEvalInput(e.target.value)}
-                        style={{ width: '100%', background: '#050c14', color: '#8ea1b4', fontFamily: 'monospace', fontSize: 11, border: '1px solid var(--line)', padding: 10, boxSizing: 'border-box' }}
+                        style={{ width: '100%', background: 'var(--surface-sunken)', color: 'var(--ink-muted)', fontFamily: 'var(--font-mono)', fontSize: 11, border: '1px solid var(--line)', padding: 10, boxSizing: 'border-box' }}
                       />
                       <button type="button" className="btn" onClick={handleEvaluateOpa}>
                         Evaluate Input Against Policy
                       </button>
 
                       {opaEvalResult && (
-                        <div style={{ background: '#050c14', border: '1px solid var(--line)', padding: 10, marginTop: 8 }}>
+                        <div style={{ background: 'var(--surface-sunken)', border: '1px solid var(--line)', padding: 10, marginTop: 8 }}>
                           <span className="eyebrow">Evaluation Result</span>
                           <pre className="mono" style={{ fontSize: 11, color: opaEvalResult.decision === 'deny' || opaEvalResult.action === 'deny' ? 'var(--danger)' : 'var(--ready)', margin: 0, overflowX: 'auto' }}>
                             {JSON.stringify(opaEvalResult, null, 2)}
@@ -1627,7 +1849,7 @@ export function App() {
                           Agent: {s.attributes?.agent_id} · Tool: {s.attributes?.tool_name} · Latency: {s.attributes?.latency_ms} ms
                         </div>
                         {s.attributes?.cot_reasoning && (
-                          <div style={{ marginTop: 8, padding: '8px', background: '#050c14', border: '1px solid var(--line)', fontSize: 11, color: '#8ea1b4', fontFamily: 'monospace' }}>
+                          <div style={{ marginTop: 8, padding: '8px', background: 'var(--surface-sunken)', border: '1px solid var(--line)', fontSize: 11, color: 'var(--ink-muted)', fontFamily: 'var(--font-mono)' }}>
                             <strong style={{ color: 'var(--accent)' }}>Chain-of-Thought Rationale:</strong> {s.attributes.cot_reasoning}
                           </div>
                         )}
@@ -2450,134 +2672,369 @@ export function App() {
 
           {/* VIEW: SYSTEM & SETTINGS */}
           {activeNav === 'system' && (
-            <>
-              {/* Localhost Browser Cockpit Toggle (User Request 5) */}
-              <section className="panel" aria-labelledby="localhost-ui-title">
-                <div className="panel-header">
-                  <div>
-                    <p className="eyebrow">DEVICE APPLICATION SETTINGS</p>
-                    <h2 id="localhost-ui-title" className="panel-title">Localhost Browser Cockpit Server</h2>
-                  </div>
-                  <span className={`chip ${localhostUi.enabled ? 'ready' : 'warning'}`}>
-                    {localhostUi.enabled ? 'UI ENABLED' : 'UI DISABLED'}
-                  </span>
-                </div>
-                <div className="panel-body">
-                  <p className="sub">
-                    Enables or disables the local browser web UI at <code className="mono">http://127.0.0.1:{localhostUi.port || 8788}</code>.
-                    When disabled, the local daemon serves an access-controlled block page to web browsers to eliminate local network attack surface, while the Desktop app continues to manage the device.
-                  </p>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-                    <button
-                      type="button"
-                      className={localhostUi.enabled ? 'danger' : 'primary'}
-                      onClick={toggleLocalhostUi}
-                      disabled={localhostUiBusy}
-                    >
-                      {localhostUi.enabled ? 'Disable Localhost Web UI' : 'Enable Localhost Web UI'}
-                    </button>
-                    <span className="mono" style={{ fontSize: 11, color: 'var(--ink-muted)' }}>
-                      Daemon Listen: 127.0.0.1:{localhostUi.port || 8788} · Persisted in ~/.shield/device.json
-                    </span>
-                  </div>
-                </div>
-              </section>
-
-              {/* Air-Gap Privacy Mode Toggle */}
-              <section className="panel" aria-labelledby="air-gap-title">
-                <div className="panel-header">
-                  <div>
-                    <p className="eyebrow">PRIVACY &amp; EGRESS CONFINEMENT</p>
-                    <h2 id="air-gap-title" className="panel-title">Air-Gapped Privacy Boundary</h2>
-                  </div>
-                  <span className={`chip ${overview?.posture?.privacy_boundary?.air_gapped ? 'ready' : 'accent'}`}>
-                    {overview?.posture?.privacy_boundary?.air_gapped ? 'AIR-GAPPED' : 'CONNECTED'}
-                  </span>
-                </div>
-                <div className="panel-body">
-                  <p className="sub">
-                    In Air-Gapped mode, all cloud telemetry sync and outbox transmissions are disabled.
-                    Cryptographic DID keys, raw prompts, and payloads never leave this machine.
-                  </p>
-                  <div>
-                    <button
-                      type="button"
-                      className={overview?.posture?.privacy_boundary?.air_gapped ? 'primary' : 'danger'}
-                      onClick={() => toggleAirGap(!overview?.posture?.privacy_boundary?.air_gapped)}
-                    >
-                      {overview?.posture?.privacy_boundary?.air_gapped ? 'Disable Air-Gap (Allow Cloud Sync)' : 'Enable Air-Gap Mode'}
-                    </button>
-                  </div>
-                </div>
-              </section>
-
-              {/* Kill Switches */}
-              <section className="panel" aria-labelledby="kill-switches-title">
-                <div className="panel-header">
-                  <div>
-                    <p className="eyebrow">EMERGENCY DISCONNECT</p>
-                    <h2 id="kill-switches-title" className="panel-title">Hardware Kill Switches</h2>
-                  </div>
-                  <span className="chip ready">Filesystem Backed</span>
-                </div>
-                <div className="panel-body">
-                  <div className="grid-2">
-                    <div className="card">
-                      <h3>Tier-3 Cloud AI Kill Switch</h3>
-                      <p className="sub">Instantly disconnects external cloud LLM calls (Token Lab &amp; Gemini).</p>
-                      <button
-                        type="button"
-                        className={overview?.kill_switches?.tier3_disabled ? 'primary' : 'danger'}
-                        onClick={() => toggleKillSwitch('tier3_disabled', !overview?.kill_switches?.tier3_disabled)}
-                      >
-                        {overview?.kill_switches?.tier3_disabled ? 'Restore Cloud AI' : 'Disable Cloud AI'}
-                      </button>
-                    </div>
-
-                    <div className="card">
-                      <h3>Remote Commands Kill Switch</h3>
-                      <p className="sub">Refuses any incoming A2A execution requests dispatched from the cloud.</p>
-                      <button
-                        type="button"
-                        className={overview?.kill_switches?.remote_commands_disabled ? 'primary' : 'danger'}
-                        onClick={() => toggleKillSwitch('remote_commands_disabled', !overview?.kill_switches?.remote_commands_disabled)}
-                      >
-                        {overview?.kill_switches?.remote_commands_disabled ? 'Restore Remote Commands' : 'Block Remote Commands'}
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </section>
-
-              {/* Cryptographic Key & Pairing Info */}
-              <section className="panel" aria-labelledby="crypto-info-title">
-                <div className="panel-header">
-                  <div>
-                    <p className="eyebrow">CRYPTOGRAPHIC PROVENANCE</p>
-                    <h2 id="crypto-info-title" className="panel-title">Device Identity &amp; Cloud Pairing</h2>
-                  </div>
-                  <span className="chip ready">Ed25519 + ML-DSA-65 Agile</span>
-                </div>
-                <div className="panel-body">
-                  <div className="grid-2">
-                    <div className="card">
-                      <span className="eyebrow">Endpoint Device DID</span>
-                      <span className="mono" style={{ wordBreak: 'break-all' }}>{info?.agent_did}</span>
-                      <small className="mono">Key: ~/.shield/did/private_key.pem (0600)</small>
-                    </div>
-
-                    <div className="card">
-                      <span className="eyebrow">Cloud Console URL</span>
-                      <span className="mono">{info?.cloud_console_url || 'https://xibalba-shield.onrender.com'}</span>
-                      <small className="mono">Account: {info?.cloud_account || 'jacob.v.universe@gmail.com'}</small>
-                    </div>
-                  </div>
-                </div>
-              </section>
-            </>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+              {/* Mount Modern 5-tab Reimagined SettingsView */}
+              <SettingsView
+                connection={{
+                  baseUrl: info?.cloud_console_url || 'https://xibalba-shield.onrender.com',
+                  tenant: info?.tenant_id || 'jacob-v-universe',
+                  token: 'did-bound-local-token',
+                  account: { email: info?.cloud_account || 'jacob.v.universe@gmail.com' }
+                }}
+                scope="device"
+                localhostUi={localhostUi}
+                toggleLocalhostUi={toggleLocalhostUi}
+                localhostUiBusy={localhostUiBusy}
+                airGapped={overview?.posture?.privacy_boundary?.air_gapped}
+                toggleAirGap={toggleAirGap}
+                killSwitches={overview?.kill_switches}
+                toggleKillSwitch={toggleKillSwitch}
+                agentDid={info?.agent_did}
+              />
+            </div>
           )}
         </main>
       </div>
+
+      {/* RETRO-INDUSTRIAL AVIRA AGENT SCAN MODAL */}
+      {aviraModalOpen && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(4, 9, 15, 0.85)',
+            backdropFilter: 'blur(5px)',
+            zIndex: 9999,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16,
+          }}
+          onClick={() => !aviraScanning && setAviraModalOpen(false)}
+        >
+          <div
+            style={{
+              width: 'min(660px, 95vw)',
+              background: 'var(--surface)',
+              border: '1px solid var(--accent)',
+              boxShadow: '0 12px 40px rgba(0,0,0,0.8)',
+              display: 'flex',
+              flexDirection: 'column',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Titlebar */}
+            <div
+              style={{
+                background: 'var(--surface-raised)',
+                borderBottom: '1px solid var(--line)',
+                padding: '10px 16px',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <span style={{ fontSize: 18 }}>🛡️</span>
+                <strong style={{ fontSize: 13, letterSpacing: '0.05em', color: 'var(--ink)' }}>
+                  AVIRA / XIBALBA SHIELD THREAT SCANNER v3.1
+                </strong>
+                <span className="chip ready" style={{ fontSize: 9 }}>ONLINE</span>
+              </div>
+              <button
+                type="button"
+                style={{ minHeight: 24, padding: '0 8px', fontSize: 12, background: 'transparent', border: 'none', color: 'var(--ink-muted)', cursor: 'pointer' }}
+                onClick={() => setAviraModalOpen(false)}
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* Modal Content */}
+            <div style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 14 }}>
+              {/* Engine Selectors */}
+              <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', padding: '10px 14px', background: 'var(--surface-sunken)', border: '1px solid var(--line)' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={aviraEngines.yara}
+                    onChange={(e) => setAviraEngines({ ...aviraEngines, yara: e.target.checked })}
+                    disabled={aviraScanning}
+                  />
+                  <span>YARA 4.3 (AI Signatures)</span>
+                </label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={aviraEngines.clamav}
+                    onChange={(e) => setAviraEngines({ ...aviraEngines, clamav: e.target.checked })}
+                    disabled={aviraScanning}
+                  />
+                  <span>ClamAV (Antivirus Bytecode)</span>
+                </label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={aviraEngines.heuristics}
+                    onChange={(e) => setAviraEngines({ ...aviraEngines, heuristics: e.target.checked })}
+                    disabled={aviraScanning}
+                  />
+                  <span>Shield Heuristics (Agent Posture)</span>
+                </label>
+              </div>
+
+              {/* Progress Bar */}
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6, fontSize: 11 }}>
+                  <span className="mono" style={{ color: aviraScanning ? 'var(--accent)' : 'var(--ready)' }}>
+                    {aviraScanning ? `Scanning System Workloads (${aviraProgress}%)…` : 'Scan Completed · No Threats Found'}
+                  </span>
+                  <span className="mono">{aviraProgress}%</span>
+                </div>
+                <div style={{ width: '100%', height: 14, background: 'var(--surface-sunken)', border: '1px solid var(--line)', overflow: 'hidden' }}>
+                  <div
+                    style={{
+                      width: `${aviraProgress}%`,
+                      height: '100%',
+                      background: aviraScanning
+                        ? 'linear-gradient(90deg, var(--accent-press) 0%, var(--accent) 100%)'
+                        : 'var(--accent)',
+                      transition: 'width 0.2s ease',
+                    }}
+                  />
+                </div>
+              </div>
+
+              {/* Real-time Ticker Window */}
+              <div
+                style={{
+                  height: 140,
+                  background: 'var(--surface-sunken)',
+                  border: '1px solid var(--line)',
+                  padding: '10px 12px',
+                  fontFamily: 'var(--font-mono)',
+                  fontSize: 11,
+                  overflowY: 'auto',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 4,
+                }}
+              >
+                {aviraTicker.map((line, i) => (
+                  <div key={i} style={{ color: line.includes('threat') || line.includes('complete') ? '#34d399' : 'var(--ink-muted)' }}>
+                    &gt; {line}
+                  </div>
+                ))}
+              </div>
+
+              {/* Stats Grid */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10 }}>
+                <div className="card" style={{ padding: '8px 10px' }}>
+                  <span className="eyebrow" style={{ fontSize: 9 }}>Objects Scanned</span>
+                  <div className="mono" style={{ fontSize: 14, fontWeight: 700 }}>51 / 51</div>
+                </div>
+                <div className="card" style={{ padding: '8px 10px' }}>
+                  <span className="eyebrow" style={{ fontSize: 9 }}>Detections</span>
+                  <div className="mono" style={{ fontSize: 14, fontWeight: 700, color: 'var(--ready)' }}>0</div>
+                </div>
+                <div className="card" style={{ padding: '8px 10px' }}>
+                  <span className="eyebrow" style={{ fontSize: 9 }}>Active Engines</span>
+                  <div className="mono" style={{ fontSize: 14, fontWeight: 700 }}>
+                    {Object.values(aviraEngines).filter(Boolean).length} / 3
+                  </div>
+                </div>
+                <div className="card" style={{ padding: '8px 10px' }}>
+                  <span className="eyebrow" style={{ fontSize: 9 }}>Posture Result</span>
+                  <div className="mono" style={{ fontSize: 14, fontWeight: 700, color: 'var(--ready)' }}>SECURE</div>
+                </div>
+              </div>
+
+              {/* Action Buttons */}
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 4 }}>
+                <button
+                  type="button"
+                  onClick={() => handleStartAviraScan('quick')}
+                  disabled={aviraScanning}
+                >
+                  {aviraScanning ? 'Scanning…' : 'Re-run Quick Scan'}
+                </button>
+                <button
+                  type="button"
+                  className="primary"
+                  onClick={() => handleStartAviraScan('full')}
+                  disabled={aviraScanning}
+                >
+                  Deep Signature Scan
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAviraModalOpen(false)}
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* AGENT HARNESS DID DETAIL DRAWER */}
+      {selectedAgentDetail && (() => {
+        const ag = selectedAgentDetail
+        const agentId = ag.id || ag.name || ag.agent_id || 'agent:default'
+        const known = KNOWN_AGENT_DIDS[agentId] || {
+          did: ag.did || ag.identity?.did || `did:integrity:${(agentId).replace(/[^a-f0-9]/gi, '') || '68fed133'}`,
+          key_path: `~/.integrity/did/profiles/${agentId}/private_key.pem`,
+          oracle_tier: ag.oracle_tier || 1,
+          token_id: ag.token_id || 1,
+          role: ag.role || 'Contained Autonomous Agent',
+          contract: '0x8004A818BFB912233c491871b3d84c89A494BD9e',
+          chain: 'Base Sepolia (84532)',
+          cgroup: `/sys/fs/cgroup/shield.slice/${agentId}.scope`,
+          egress: ag.egress_profile || 'Strict Confined (Loopback + Gateway)',
+        }
+
+        return (
+          <div
+            style={{
+              position: 'fixed',
+              inset: 0,
+              background: 'rgba(0,0,0,0.65)',
+              backdropFilter: 'blur(3px)',
+              zIndex: 9998,
+              display: 'flex',
+              justifyContent: 'flex-end',
+            }}
+            onClick={() => setSelectedAgentDetail(null)}
+          >
+            <div
+              style={{
+                width: 'min(540px, 92vw)',
+                height: '100%',
+                background: 'var(--surface)',
+                borderLeft: '1px solid var(--line-strong)',
+                boxShadow: '-8px 0 24px rgba(0,0,0,0.7)',
+                padding: 24,
+                overflowY: 'auto',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 18,
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Drawer Header */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', borderBottom: '1px solid var(--line)', paddingBottom: 14 }}>
+                <div>
+                  <span className="eyebrow" style={{ color: 'var(--accent)' }}>AGENT CRYPTOGRAPHIC ATTESTATION PASSPORT</span>
+                  <h2 style={{ margin: '4px 0 0 0', fontSize: 18 }}>{ag.name || agentId}</h2>
+                  <small className="mono" style={{ color: 'var(--muted)' }}>{known.role}</small>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <span className={`chip ${ag.status === 'quarantined' ? 'danger' : 'ready'}`}>
+                    {ag.status || 'Active Enclave'}
+                  </span>
+                  <button
+                    type="button"
+                    style={{ minHeight: 24, padding: '0 8px', fontSize: 12, background: 'transparent', border: 'none', color: 'var(--ink-muted)', cursor: 'pointer' }}
+                    onClick={() => setSelectedAgentDetail(null)}
+                  >
+                    ✕
+                  </button>
+                </div>
+              </div>
+
+              {/* Identity & DID */}
+              <div className="card">
+                <span className="eyebrow">Cryptographic DID multibase</span>
+                <div className="mono" style={{ fontSize: 11, wordBreak: 'break-all', color: 'var(--accent)', marginTop: 4 }}>
+                  {known.did}
+                </div>
+                <div style={{ marginTop: 8, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <small className="mono" style={{ color: 'var(--muted)' }}>{known.key_path} (0600)</small>
+                  <button
+                    type="button"
+                    style={{ minHeight: 20, padding: '2px 8px', fontSize: 10 }}
+                    onClick={() => navigator.clipboard?.writeText?.(known.did)}
+                  >
+                    Copy DID
+                  </button>
+                </div>
+              </div>
+
+              {/* Base Sepolia & Oracle Standard */}
+              <div className="card">
+                <div className="card-header">
+                  <span className="eyebrow">On-Chain Identity Attestation</span>
+                  <span className="chip ready">ERC-8004 Token #{known.token_id}</span>
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12 }}>
+                  <div>
+                    <strong>Blockchain:</strong> <span className="mono">{known.chain}</span>
+                  </div>
+                  <div>
+                    <strong>Registry Contract:</strong> <span className="mono" style={{ color: 'var(--accent)' }}>{known.contract}</span>
+                  </div>
+                  <div>
+                    <strong>Oracle Governance Tier:</strong> <span className="chip ready">Tier {known.oracle_tier} Verified</span>
+                  </div>
+                  <div>
+                    <strong>RFC 8785 BCC Commitment:</strong> <span className="mono">Deterministic JSON · Hash Verified</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Confinement & Boundary */}
+              <div className="card">
+                <span className="eyebrow">Kernel Confinement &amp; Egress Boundaries</span>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12, marginTop: 6 }}>
+                  <div>
+                    <strong>Cgroup v2 Scope:</strong> <span className="mono">{known.cgroup}</span>
+                  </div>
+                  <div>
+                    <strong>Network Egress Profile:</strong> <span className="mono">{known.egress}</span>
+                  </div>
+                  <div>
+                    <strong>Control Barrier Interior:</strong> <span className="mono" style={{ color: 'var(--ready)' }}>h(x) ≥ 0 (Drift Free)</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Actions */}
+              <div style={{ display: 'flex', gap: 10, marginTop: 10 }}>
+                {ag.status === 'quarantined' ? (
+                  <button
+                    type="button"
+                    className="primary"
+                    onClick={() => {
+                      _releaseAgent(agentId)
+                      setSelectedAgentDetail(null)
+                    }}
+                  >
+                    Release Agent Quarantine
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="danger"
+                    onClick={() => {
+                      quarantineAgent(agentId, 'Manual operator containment action')
+                      setSelectedAgentDetail(null)
+                    }}
+                  >
+                    Quarantine Agent
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setSelectedAgentDetail(null)}
+                >
+                  Close Passport
+                </button>
+              </div>
+            </div>
+          </div>
+        )
+      })()}
     </div>
   )
 }

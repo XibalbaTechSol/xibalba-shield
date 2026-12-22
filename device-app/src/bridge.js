@@ -12,15 +12,38 @@ import { invoke } from '@tauri-apps/api/core'
 
 function createLoopbackBridge(cfg) {
   const base = (cfg.baseUrl || '').replace(/\/+$/, '')
-  const headers = {
-    'Content-Type': 'application/json',
-    Authorization: `Bearer ${cfg.token || ''}`,
+  let cachedToken = cfg.token || ''
+  const getToken = async () => {
+    if (cachedToken) return cachedToken
+    if (typeof cfg.getToken === 'function') {
+      cachedToken = await cfg.getToken()
+      return cachedToken
+    }
+    return ''
   }
   const req = async (path, opts = {}) => {
+    const token = await getToken()
+    const headers = {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    }
     const res = await fetch(`${base}${path}`, {
       ...opts,
       headers: { ...headers, ...opts.headers },
     })
+    if (res.status === 401 && typeof cfg.getToken === 'function') {
+      cachedToken = ''
+      const freshToken = await getToken()
+      if (freshToken) {
+        const retryRes = await fetch(`${base}${path}`, {
+          ...opts,
+          headers: { ...opts.headers, 'Content-Type': 'application/json', Authorization: `Bearer ${freshToken}` },
+        })
+        const retryData = await retryRes.json()
+        if (!retryRes.ok) throw new Error(retryData?.error || `HTTP ${retryRes.status}`)
+        return retryData
+      }
+    }
     const data = await res.json()
     if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`)
     return data
@@ -210,6 +233,11 @@ function createLoopbackBridge(cfg) {
         method: 'POST',
         body: JSON.stringify({ enabled: Boolean(enabled), port: port ? Number(port) : undefined }),
       }),
+    configureHardwarePosture: (posture) =>
+      req('/local/posture/configure', {
+        method: 'POST',
+        body: JSON.stringify(posture),
+      }),
     freezeProcess: (pid, name = 'manual_freeze') =>
       req('/local/actions/freeze-process', {
         method: 'POST',
@@ -252,6 +280,11 @@ function createLoopbackBridge(cfg) {
       }),
     aisReasoning: (agentId) => req(`/local/ais/agents/${encodeURIComponent(agentId)}/reasoning`),
     aisHistory: (agentId) => req(`/local/ais/agents/${encodeURIComponent(agentId)}/history`),
+    simulateAttack: (scenario = 'prompt_injection') =>
+      req('/local/demo/attack', {
+        method: 'POST',
+        body: JSON.stringify({ scenario }),
+      }),
     recordAisEvent: (event) =>
       req('/local/ais/record', {
         method: 'POST',
@@ -271,6 +304,25 @@ export function resolveBridge() {
   }
   if (window.__SHIELD_LOCAL_API__) {
     return createLoopbackBridge(window.__SHIELD_LOCAL_API__)
+  }
+  if (typeof window.location !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
+    const base = 'http://127.0.0.1:8788'
+    return createLoopbackBridge({
+      baseUrl: base,
+      getToken: async () => {
+        try {
+          const res = await fetch(`${base}/local/token`)
+          if (res.ok) {
+            const data = await res.json()
+            if (data.token) {
+              if (typeof localStorage !== 'undefined') localStorage.setItem('shield_cockpit_token', data.token)
+              return data.token
+            }
+          }
+        } catch {}
+        return (typeof localStorage !== 'undefined' && localStorage.getItem('shield_cockpit_token')) || ''
+      },
+    })
   }
   return null
 }

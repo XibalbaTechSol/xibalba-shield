@@ -1,0 +1,12 @@
+pack_format: integrity.pack/1
+name: developer-workstation
+version: 1.0.0
+kernel_range: ">=1.0.0 <2.0.0"
+decision_contract: integrity.decision/1
+entrypoint: data.shield.policy
+event_classes:
+  process_activity: {no_match: log_only}
+  file_activity: {no_match: log_only}
+  network_flow: {no_match: log_only}
+  agent_event: {no_match: log_only}
+description: "Developer Workstation Guardrails -- protects .env files, private SSH/cloud keys, prevents destructive bash one-liners, and denies unauthorized git branch force-pushes."

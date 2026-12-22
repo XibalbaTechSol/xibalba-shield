@@ -1128,6 +1128,9 @@ SHIELD_POLICY_PACKS = (
     ("smb", "SMB & Autonomous Workspace", "smb-2026.08"),
     ("professional-services", "Professional Services & Client Data", "professional-services-2026.08"),
     ("regulated", "Regulated Enterprise & Healthcare", "regulated-2026.08"),
+    ("developer-workstation", "Developer Workstation & Build Guard", "developer-workstation-2026.12"),
+    ("consumer-privacy", "Consumer Privacy & Secret Vault Guard", "consumer-privacy-2026.12"),
+    ("financial-trading", "Algorithmic & Financial Trading Risk Gate", "financial-trading-2026.12"),
 )
 
 

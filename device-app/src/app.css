@@ -193,26 +193,27 @@ html, body, #root {
   flex-wrap: wrap;
 }
 
+h1, h2, h3, h4, h5, h6 {
+  font-family: var(--font-heading);
+  font-weight: var(--heading-weight);
+  color: var(--ink);
+  line-height: 1.15;
+  letter-spacing: -0.015em;
+}
+
 h1 {
   margin: 2px 0 4px;
   font-size: 26px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  color: var(--ink);
 }
 
 h2 {
   margin: 0 0 8px;
-  font-size: 18px;
-  font-weight: 600;
-  color: var(--ink);
+  font-size: 20px;
 }
 
 h3 {
   margin: 0 0 6px;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--ink);
+  font-size: 16px;
 }
 
 .eyebrow {
@@ -383,9 +384,9 @@ tbody tr:hover {
 
 /* Buttons & Inputs */
 button {
-  min-height: 36px;
-  padding: 0 14px;
-  font-size: 12px;
+  min-height: 28px;
+  padding: 0 10px;
+  font-size: 11px;
   font-weight: 600;
   font-family: var(--font-ui);
   cursor: pointer;
@@ -397,11 +398,13 @@ button {
   justify-content: center;
   gap: 6px;
   transition: all 0.12s ease;
+  letter-spacing: 0.04em;
+  border-radius: 0 !important;
 }
 
 button:hover:not(:disabled) {
   border-color: var(--line-strong);
-  background: #18283a;
+  background: var(--surface-raised);
 }
 
 button.primary {
@@ -446,13 +449,14 @@ button:focus-visible {
 }
 
 input[type="text"], input[type="search"], input[type="number"], select {
-  min-height: 34px;
-  padding: 6px 10px;
-  font-size: 12px;
+  min-height: 28px;
+  padding: 4px 8px;
+  font-size: 11px;
   font-family: var(--font-mono);
   background: var(--surface-sunken);
   color: var(--ink);
   border: 1px solid var(--line);
+  border-radius: 0 !important;
 }
 
 input:focus, select:focus {

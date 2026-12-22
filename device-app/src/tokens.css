@@ -1,40 +1,145 @@
-/* Xibalba unified UI tokens — Cloud design language
-   Source of truth: integrity-console/integrity-dashboard/src/index.css
-   Do not add a second palette, do not add radii, do not add decorative gradients. */
+/* Xibalba Shield & Console Design Tokens — Industry Steel Blue Dark Specification
+   Dark-only, zero border radius, compact tactile typography. */
+@import url('https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;700&family=Barlow+Condensed:wght@400;600&family=JetBrains+Mono:wght@400;500&display=swap');
+
 :root {
-  --ground: #08111b;
-  --surface: #0d1824;
-  --surface-raised: #111f2d;
-  --surface-sunken: #0a1520;
-  --line: #213246;
-  --line-strong: #2d4361;
+  /* Industry Steel Blue Tonal Ramps */
+  --neutral-100: #f5f5f8;
+  --neutral-200: #e7e7ea;
+  --neutral-300: #d4d4d7;
+  --neutral-400: #b7b7ba;
+  --neutral-500: #98989b;
+  --neutral-600: #7a7a7d;
+  --neutral-700: #5d5d60;
+  --neutral-800: #424244;
+  --neutral-900: #2b2b2d;
 
-  --ink: #eef5fb;
-  --ink-muted: #8ea1b4;
-  --ink-dim: #536b83;
+  --accent-100: #eef6ff;
+  --accent-200: #d6ebff;
+  --accent-300: #b5d9fd;
+  --accent-400: #94bce3;
+  --accent-500: #749dc4;
+  --accent-600: #597ea3;
+  --accent-700: #416180;
+  --accent-800: #2c455d;
+  --accent-900: #1d2d3d;
 
-  --accent: #36a7ff;
-  --accent-hover: #5cb8ff;
-  --accent-press: #1b8cd4;
-  --accent-ink: #06111c;
-  --accent-wash: rgba(54, 167, 255, 0.12);
-  --accent-line: rgba(54, 167, 255, 0.38);
+  /* Ground & Surfaces: Industry Steel Blue Dark Ground */
+  --ground: #14171a;
+  --surface: #1b1f23;
+  --surface-raised: #262b30;
+  --surface-sunken: #0e1012;
+  --line: rgba(255, 255, 255, 0.14);
+  --line-strong: rgba(255, 255, 255, 0.25);
+  --line-faint: rgba(255, 255, 255, 0.08);
 
-  --success: #42d68b;
-  --success-wash: rgba(66, 214, 139, 0.12);
-  --warning: #f0b429;
-  --warning-wash: rgba(240, 180, 41, 0.12);
-  --danger: #ff6b7a;
-  --danger-wash: rgba(255, 107, 122, 0.12);
+  /* Typography Ramp */
+  --ink: #eef0f1;
+  --ink-muted: #b7bcc1;
+  --ink-dim: #7a828b;
 
-  --series-1: #3987e5;
-  --series-2: #199e70;
-  --series-3: #9085e9;
-  --series-4: #d55181;
+  /* Primary Accent: Steel Blue */
+  --accent: #94bce3;
+  --accent-hover: #b5d9fd;
+  --accent-press: #749dc4;
+  --accent-ink: #14171a;
+  --accent-wash: rgba(148, 188, 227, 0.14);
+  --accent-line: rgba(148, 188, 227, 0.38);
 
-  --font-ui: Inter, ui-sans-serif, system-ui, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  /* Status Hues */
+  --success: #38b27d;
+  --success-wash: rgba(56, 178, 125, 0.12);
+  --warning: #d7aa6c;
+  --warning-wash: rgba(215, 170, 108, 0.14);
+  --danger: #d88383;
+  --danger-wash: rgba(216, 131, 131, 0.16);
+
+  /* Categorical Data Series */
+  --series-1: #94bce3;
+  --series-2: #749dc4;
+  --series-3: #597ea3;
+  --series-4: #d7aa6c;
+
+  /* Fonts */
+  --font-ui: 'Barlow', system-ui, sans-serif;
+  --font-heading: 'Barlow Condensed', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  --heading-weight: 600;
+
   color-scheme: dark;
+}
+
+/* Theme Variant Overrides */
+[data-theme="obsidian"] {
+  --ground: #0a0b0d;
+  --surface: #121316;
+  --surface-raised: #1a1c21;
+  --surface-sunken: #060708;
+  --line: rgba(255, 255, 255, 0.10);
+  --line-strong: rgba(255, 255, 255, 0.20);
+  --accent: #94bce3;
+  --accent-hover: #b5d9fd;
+  --accent-press: #749dc4;
+  color-scheme: dark;
+}
+
+[data-theme="slate"] {
+  --ground: #0f172a;
+  --surface: #1e293b;
+  --surface-raised: #334155;
+  --surface-sunken: #020617;
+  --line: rgba(255, 255, 255, 0.15);
+  --line-strong: rgba(255, 255, 255, 0.30);
+  --accent: #38bdf8;
+  --accent-hover: #7dd3fc;
+  --accent-press: #0284c7;
+  color-scheme: dark;
+}
+
+[data-theme="light"] {
+  --ground: #f4f6f8;
+  --surface: #ffffff;
+  --surface-raised: #e9ecef;
+  --surface-sunken: #dee2e6;
+  --line: rgba(0, 0, 0, 0.14);
+  --line-strong: rgba(0, 0, 0, 0.28);
+  --line-faint: rgba(0, 0, 0, 0.06);
+  --ink: #14171a;
+  --ink-muted: #57606a;
+  --ink-dim: #8c959f;
+  --accent: #27629b;
+  --accent-hover: #1b4975;
+  --accent-press: #14355a;
+  --accent-ink: #ffffff;
+  --accent-wash: rgba(39, 98, 155, 0.12);
+  --accent-line: rgba(39, 98, 155, 0.35);
+  color-scheme: light;
+}
+
+/* Font Scale Overrides */
+[data-font-size="small"] {
+  font-size: 13px;
+}
+
+[data-font-size="normal"] {
+  font-size: 14px;
+}
+
+[data-font-size="large"] {
+  font-size: 16px;
+}
+
+/* UI Density Overrides */
+[data-density="compact"] .panel,
+[data-density="compact"] .card,
+[data-density="compact"] .settings-card {
+  padding: 12px 14px !important;
+}
+
+[data-density="compact"] .nav-item,
+[data-density="compact"] .side nav button {
+  height: 34px !important;
+  padding: 6px 10px !important;
 }
 
 * {

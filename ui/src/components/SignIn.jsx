@@ -286,11 +286,11 @@ export function SignIn({ back, connect, initialMode = 'login' }) {
                 type="button"
                 className="chip-btn"
                 onClick={() => {
-                  setEmail('admin@tenant-a.com')
+                  setEmail('jacob@xibalbasolutions.com')
                   setPassword('AdminPassword123!')
                 }}
               >
-                admin
+                jacob (tenant-a)
               </button>
               <button
                 type="button"
