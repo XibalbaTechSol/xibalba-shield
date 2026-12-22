@@ -230,7 +230,7 @@ defence and runs on every shareable object.
 ### 5.1 Unified ontology alignment
 
 `shield/immunity/ontology.py` projects mesh records onto the shared Xibalba
-ontology (`xb:` v0.6, owned by `xibalba-ontology`). Shield **mints no new `xb:`
+ontology (`xb:` v0.7, owned by `xibalba-ontology`). Shield **mints no new `xb:`
 terms**; mesh-specific vocabulary (behavior classes, capability classes, bundle
 rules) stays Shield-internal until the ontology owner extends the shared model.
 
@@ -248,7 +248,7 @@ rules) stays Shield-internal until the ontology owner extends the shared model.
 | Shared-cloud reasoning scope | union of `xb:FleetMembership` | `reasoning_scope` is the derived tenant/host set a `SharedCloud` reasoner serves. |
 | Identity conflict | functional `xb:runsOn` | One DID claiming two hosts is flagged (`identity_conflict`), never silently merged. |
 
-These projections use existing v0.6 terms only. Shield does not mint `xb:` terms;
+These projections use existing v0.7 terms only. Shield does not mint `xb:` terms;
 when the shared model needs a new one, it changes in `xibalba-ontology` first.
 | Antibody record | `xb:EpisodicMemory` | `xb:ownedBy` tenant; `prov:wasAttributedTo` reporter. |
 | Label warrant | `xb:epistemicClass` `EpistemicObservation` / `EpistemicInference` | SLM-only evidence is an inference. |

@@ -223,7 +223,7 @@ Shield Mesh (real, tenant-only v1) adds a cross-endpoint learning layer around t
 - The backend promotes a behavior only after corroboration by at least three independent reporters (weighted quorum), and refuses `contain` rules in v1. Tier-2-only evidence additionally requires operator approval.
 - Corroboration clusters on a **behavior hash** (behavior fields only, never the privacy salt or SLM confidence), so the same behavior from different endpoints corroborates. Clustering is a setting (`SHIELD_MESH_CLUSTERING=exact|fuzzy|adaptive`, exact by default); promotion from a widened fuzzy/adaptive cluster always requires operator approval.
 - Promoted rules ship as signed, versioned **Immunity Bundles**. Endpoints verify signature and expiry, cache atomically, support rollback, and compose rules with Tier 1 through an overlay that can only escalate or observe — never allow, never weaken a deny/contain.
-- Records project onto the shared Xibalba ontology (`xb:` v0.6) instead of inventing a parallel identity model.
+- Records project onto the shared Xibalba ontology (`xb:` v0.7) instead of inventing a parallel identity model.
 
 Current limits: tenant-only sharing by default (cross-tenant sharing is gated and off until an operator enables it and a tenant opts in; `global_anonymized` is still rejected at intake), sensor/EDR coverage is Linux-first while the mesh runtime and MCP hooks run on Linux, macOS and Windows, and zero-shot Qwen2.5-0.5B is the descriptor compiler (no training). Mesh facts are installed into OPA as runtime data (`data.shield.mesh.bundles.<bundle_id>`) and matched by the `shield.mesh.overlay` Rego package; the base policy pack stays hash-pinned and untouched. See `docs/design/immunity-mesh.md`.
 
