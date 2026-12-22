@@ -77,6 +77,7 @@ def train(texts, labels, weights, model_name, out_dir, epochs, seed, smoke):
     from transformers import (
         AutoModelForSequenceClassification,
         AutoTokenizer,
+        DataCollatorWithPadding,
         Trainer,
         TrainingArguments,
     )
@@ -91,7 +92,9 @@ def train(texts, labels, weights, model_name, out_dir, epochs, seed, smoke):
     model = AutoModelForSequenceClassification.from_pretrained(model_name, num_labels=len(LABELS))
 
     def tokenize(batch_texts):
-        return tokenizer(batch_texts, padding=True, truncation=True, max_length=128, return_tensors="pt")
+        # Shell commands are short; 64 tokens covers all but a few long
+        # pipelines and halves activation memory (see the batch-size note).
+        return tokenizer(batch_texts, padding=True, truncation=True, max_length=64, return_tensors="pt")
 
     class Dataset(torch.utils.data.Dataset):
         def __init__(self, xs, ys, ws):
@@ -110,7 +113,9 @@ def train(texts, labels, weights, model_name, out_dir, epochs, seed, smoke):
             }
 
     class WeightedTrainer(Trainer):
-        def compute_loss(self, model, inputs, return_outputs=False):
+        # num_items_in_batch is passed by current transformers; the weighted
+        # loss here is a mean, not a token sum, so it is accepted and unused.
+        def compute_loss(self, model, inputs, return_outputs=False, num_items_in_batch=None):
             labels = inputs.pop("labels")
             confidence = inputs.pop("confidence")
             outputs = model(**inputs)
@@ -124,16 +129,27 @@ def train(texts, labels, weights, model_name, out_dir, epochs, seed, smoke):
     training_args = TrainingArguments(
         output_dir=str(out_dir),
         num_train_epochs=epochs,
-        per_device_train_batch_size=8,
-        per_device_eval_batch_size=8,
+        # Memory-lean on CPU: this box has ~1.4GB available RAM, while
+        # DeBERTa+AdamW needs ~2.5GB at batch 8/length 128 -- which makes it
+        # swap and run ~100x slower. Batch 4 x accumulation 2 keeps the same
+        # effective batch while fitting in RAM.
+        per_device_train_batch_size=4,
+        per_device_eval_batch_size=4,
+        gradient_accumulation_steps=2,
         eval_strategy="epoch",
         save_strategy="epoch",
         logging_steps=10,
         learning_rate=3e-5,
-        warmup_ratio=0.1,
+        # warmup_steps, not the removed warmup_ratio: current transformers
+        # rejects the latter (10% of an ~116-step epoch run rounds to ~10).
+        warmup_steps=10,
         seed=seed,
         report_to=[],
         disable_tqdm=False,
+        # The weighted loss consumes a per-row `confidence` column that the
+        # model's forward() does not declare; Trainer would otherwise strip it
+        # from every batch before the collator runs.
+        remove_unused_columns=False,
     )
 
     trainer = WeightedTrainer(
@@ -141,6 +157,13 @@ def train(texts, labels, weights, model_name, out_dir, epochs, seed, smoke):
         args=training_args,
         train_dataset=Dataset(train_texts, train_labels, train_weights),
         eval_dataset=Dataset(eval_texts, eval_labels, eval_weights),
+        # Each example is tokenized alone, so lengths are ragged: the default
+        # collator cannot stack them. Pad per batch, then re-attach the
+        # per-row teacher confidence, which DataCollatorWithPadding drops.
+        data_collator=lambda features: {
+            **DataCollatorWithPadding(tokenizer)([{k: v for k, v in f.items() if k != "confidence"} for f in features]),
+            "confidence": torch.stack([f["confidence"] for f in features]),
+        },
     )
     trainer.train()
 
