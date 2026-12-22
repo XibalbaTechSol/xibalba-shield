@@ -1,5 +1,12 @@
 # Xibalba Shield Wiki — Log
 
+## [2026-12-22] feat | Device cockpit settings gear and responsive layout fixes
+
+- Added a **Settings** gear to the device cockpit topbar (`device-app/src/SettingsModal.jsx`) consolidating protection mode (enforce/observe/quarantine, quarantine needs confirmation), air-gap, Tier 3 and remote-command kill switches, cloud tenant enroll/sync, signed audit export, and read-only endpoint identity. All controls call the existing loopback bridge methods; the wiki caveat that these are state flags (not enforcement) still applies.
+- Fixed cockpit layout defects: the sidebar rail now scrolls instead of clipping its footer on short viewports, `CLOUD UPLINK` text and the endpoint DID no longer wrap/clip in the narrow rail, tables scroll inside their card at ~1024px instead of widening the page, and telemetry card headers wrap.
+- Cockpit views now follow `hashchange`, so browser back/forward and deep links switch tabs.
+- Updated `concepts/device-app.md` with the operator-settings surface.
+
 ## [2026-11-21] feat | Auth0 OIDC unification, Google SSO fix, and 2-column UI visual audit
 
 - Unified OAuth authentication across Xibalba Shield with Auth0 OIDC tenant (`[redacted]`, Client ID `[redacted]`).
