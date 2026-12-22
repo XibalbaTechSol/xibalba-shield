@@ -9,7 +9,8 @@
         {"handle": "quant", "deployment_scope": "DedicatedLocal", "runs_on": "xibalba-workstation"},
         {"handle": "nurse.rachel", "deployment_scope": "DedicatedLocal"},
         {"handle": "xibalba.claude", "deployment_scope": "DedicatedLocal", "runs_on": "xibalba-workstation"},
-        {"handle": "xibalba.codex", "deployment_scope": "DedicatedLocal", "runs_on": "xibalba-workstation"}
+        {"handle": "xibalba.codex", "deployment_scope": "DedicatedLocal", "runs_on": "xibalba-workstation"},
+        {"did": "did:integrity:aefe2991be329c832da837f0a7f88e396a6cc55244a6de71add3ea2478e56f7c", "display_name": "Nurse Rachel (pca-os harness)", "deployment_scope": "DedicatedLocal", "runs_on": "xibalba-workstation"}
       ]
     }
   }
