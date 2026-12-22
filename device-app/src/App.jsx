@@ -179,12 +179,22 @@ export function App() {
   const [activeTab, setActiveTab] = useState(() => {
     try {
       const h = (window.location.hash || '').replace(/^#/, '')
-      if (['dashboard', 'graph', 'telemetry', 'agents', 'network', 'vault', 'posture', 'audit'].includes(h)) {
+      if (NAV_ITEMS.some((item) => item.id === h)) {
         return h
       }
     } catch {}
     return 'dashboard'
   })
+
+  // Keep the view in sync with the URL so browser back/forward and deep links work.
+  useEffect(() => {
+    const onHashChange = () => {
+      const h = (window.location.hash || '').replace(/^#/, '')
+      if (NAV_ITEMS.some((item) => item.id === h)) setActiveTab(h)
+    }
+    window.addEventListener('hashchange', onHashChange)
+    return () => window.removeEventListener('hashchange', onHashChange)
+  }, [])
 
   const handleTabChange = (tabId) => {
     setActiveTab(tabId)

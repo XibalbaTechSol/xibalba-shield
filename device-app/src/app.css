@@ -275,6 +275,7 @@ html, body, #root {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 6px;
   background: rgba(255, 255, 255, 0.02);
   border: 1px solid var(--steel-border);
   padding: 6px 8px;
@@ -287,6 +288,13 @@ html, body, #root {
   transition: all 0.15s ease;
 }
 
+.footer-did-button > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .footer-did-button:hover {
   background: var(--elevated-2);
   border-color: var(--shield-accent);
@@ -294,6 +302,7 @@ html, body, #root {
 }
 
 .did-copy-hint {
+  flex-shrink: 0;
   font: 700 9px/1 var(--font-mono);
   letter-spacing: 0.08em;
   color: var(--shield-accent);
@@ -407,6 +416,7 @@ html, body, #root {
 
 .card-header {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: flex-start;
   gap: 12px;
@@ -513,7 +523,10 @@ h3 {
 /* Tables */
 table {
   position: relative;
+  display: block;
   width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
   border-collapse: collapse;
 }
 
@@ -533,10 +546,15 @@ td {
   border-bottom: 1px solid var(--hairline-faint);
   vertical-align: middle;
   font-size: 13px;
+  overflow-wrap: anywhere;
 }
 
 tr:hover td {
   background: rgba(255, 255, 255, 0.015);
+}
+
+td button {
+  white-space: nowrap;
 }
 
 .mono {
@@ -618,6 +636,7 @@ button:focus-visible {
   font: 700 11px/1 var(--font-mono);
   letter-spacing: 0.05em;
   text-transform: uppercase;
+  white-space: nowrap;
 }
 
 .state.stopped {
@@ -664,6 +683,7 @@ button:focus-visible {
   letter-spacing: 0.08em;
   text-transform: uppercase;
   border: 1px solid var(--steel-border);
+  white-space: nowrap;
 }
 
 .badge.accent {
@@ -969,6 +989,12 @@ code {
   line-height: 1.45;
 }
 
+@media (max-height: 800px) {
+  .sidebar-header { padding: 14px 18px 12px; gap: 8px; }
+  .sidebar-footer { gap: 8px; padding: 10px 14px 12px; }
+  .cloud-uplink-pill { padding: 8px 10px; gap: 6px; }
+}
+
 /* Mobile & Responsive Breakpoints */
 .mobile-nav-toggle {
   display: none;
@@ -1025,10 +1051,6 @@ code {
   }
   .grid-2, .identity-grid, .telemetry-grid, .posture-grid, .kpi-ribbon {
     grid-template-columns: 1fr;
-  }
-  table {
-    display: block;
-    overflow-x: auto;
   }
 }
 
@@ -1390,6 +1412,7 @@ code {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  flex-wrap: wrap;
 }
 .uplink-title-row,
 .uplink-icon-row {
@@ -1404,6 +1427,7 @@ code {
   font-weight: 700;
   letter-spacing: 0.06em;
   color: var(--ink-muted);
+  white-space: nowrap;
 }
 
 .uplink-tenant {
@@ -1411,6 +1435,7 @@ code {
   padding: 2px 6px;
   background: var(--elevated);
   border: 1px solid var(--steel-border);
+  white-space: nowrap;
 }
 .uplink-tenant.bound {
   color: var(--status-safe);
@@ -1431,9 +1456,9 @@ code {
 .uplink-meta {
   display: flex;
   align-items: baseline;
+  flex-wrap: wrap;
   gap: 6px;
   color: var(--ink-dim);
-  white-space: nowrap;
 }
 
 .uplink-actions {
@@ -1458,6 +1483,7 @@ code {
   color: var(--ink-muted);
   cursor: pointer;
   text-decoration: none;
+  white-space: nowrap;
   transition: all 0.15s ease;
 }
 .uplink-btn:hover {
