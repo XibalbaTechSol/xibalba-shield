@@ -51,6 +51,7 @@ import hashlib
 import json
 import os
 import platform
+import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
@@ -201,12 +202,14 @@ def build_snapshot_graph(
     config: dict[str, Any],
     *,
     surface: str = "shield",
+    oracle_erc8004: dict[str, dict[str, Any]] | None = None,
 ) -> tuple[Graph, list[str]]:
     """Project (Oracle directory x tenant config) into FleetMembership triples.
 
     Returns ``(graph, errors)``; callers must not write the graph when
     errors is non-empty.
     """
+    oracle_erc8004 = oracle_erc8004 or {}
     by_handle = {str(a.get("handle")): a for a in oracle_agents if a.get("handle")}
     by_did = {str(a.get("id") or a.get("did") or ""): a for a in oracle_agents}
     graph = Graph()
@@ -309,6 +312,53 @@ def build_snapshot_graph(
             created = oracle.get("created_at")
             if created:
                 graph.add((membership, XB.enrolledAt, Literal(str(created), datatype=XSD.dateTime)))
+
+            binding = oracle_erc8004.get(did) or entry.get("erc8004")
+            if isinstance(binding, dict):
+                registry = str(
+                    binding.get("registry")
+                    or binding.get("identity_registry_address")
+                    or ""
+                ).strip()
+                chain_id = binding.get("chain_id")
+                token_id = binding.get("token_id")
+                if token_id is None:
+                    token_id = binding.get("agent_token_id")
+                if registry and chain_id is not None and token_id is not None:
+                    b_seed = f"{registry.lower()}:{chain_id}:{token_id}:{did}"
+                    b_node = XBI[f"erc8004/{hashlib.sha256(b_seed.encode('utf-8')).hexdigest()[:16]}"]
+                    raw_state = str(binding.get("binding_state") or binding.get("binding_status") or "").strip().lower()
+                    state_ind = {
+                        "verified": XB.BindingVerified,
+                        "bindingverified": XB.BindingVerified,
+                        "pending": XB.BindingPending,
+                        "stale": XB.BindingPending,
+                        "bindingpending": XB.BindingPending,
+                        "revoked": XB.BindingRevoked,
+                        "transfer_conflict": XB.BindingRevoked,
+                        "bindingrevoked": XB.BindingRevoked,
+                    }.get(raw_state, XB.BindingPending)
+                    graph.add((b_node, RDF.type, XB.Erc8004Identity))
+                    graph.add((b_node, XB.hasSubject, subject_node))
+                    graph.add((b_node, XB.erc8004Registry, Literal(registry, datatype=XSD.string)))
+                    graph.add((b_node, XB.chainId, Literal(int(chain_id), datatype=XSD.nonNegativeInteger)))
+                    graph.add((b_node, XB.erc8004TokenId, Literal(int(token_id), datatype=XSD.nonNegativeInteger)))
+                    graph.add((state_ind, RDF.type, XB.BindingState))
+                    graph.add((b_node, XB.bindingState, state_ind))
+                    if binding.get("verified_at"):
+                        graph.add((b_node, XB.verifiedAt, Literal(str(binding["verified_at"]), datatype=XSD.dateTime)))
+                    nft_owner = binding.get("nft_owner") or binding.get("nft_owner_address")
+                    if nft_owner:
+                        graph.add((b_node, XB.nftOwner, Literal(str(nft_owner), datatype=XSD.string)))
+                    wallet = binding.get("agent_wallet") or binding.get("agent_wallet_address")
+                    if wallet:
+                        graph.add((b_node, XB.agentWallet, Literal(str(wallet), datatype=XSD.string)))
+                    reg_uri = binding.get("registration_uri")
+                    if reg_uri:
+                        graph.add((b_node, XB.registrationUri, Literal(str(reg_uri), datatype=XSD.string)))
+                    reg_sha = binding.get("registration_sha256")
+                    if reg_sha:
+                        graph.add((b_node, XB.registrationSha256, Literal(str(reg_sha), datatype=XSD.string)))
     return graph, errors
 
 
@@ -346,7 +396,30 @@ def main(argv: list[str] | None = None) -> int:
         explicit = json.loads(Path(args.config).read_text(encoding="utf-8"))
         config = merge_configs(config, explicit)
 
-    graph, errors = build_snapshot_graph(oracle_agents, config, surface=args.surface)
+    oracle_erc8004: dict[str, dict[str, Any]] = {}
+    if args.oracle_url:
+        base = args.oracle_url.rstrip("/")
+        dids_to_lookup: set[str] = set()
+        for tcfg in (config.get("tenants") or {}).values():
+            for ent in (tcfg or {}).get("agents") or []:
+                if isinstance(ent, dict) and ent.get("did"):
+                    dids_to_lookup.add(str(ent["did"]))
+        for did in sorted(dids_to_lookup):
+            try:
+                ereq = urllib.request.Request(
+                    f"{base}/v1/agent/{urllib.parse.quote(did, safe='')}/erc8004",
+                    headers={"Accept": "application/json"},
+                )
+                with urllib.request.urlopen(ereq, timeout=15) as eresp:  # noqa: S310
+                    epayload = json.loads(eresp.read().decode("utf-8"))
+                if isinstance(epayload, dict) and epayload.get("agent_token_id") is not None:
+                    oracle_erc8004[did] = epayload
+            except Exception as exc:
+                print(f"note: ERC-8004 lookup skipped for {did}: {exc}")
+
+    graph, errors = build_snapshot_graph(
+        oracle_agents, config, surface=args.surface, oracle_erc8004=oracle_erc8004
+    )
     if errors:
         for error in errors:
             print(f"error: {error}")

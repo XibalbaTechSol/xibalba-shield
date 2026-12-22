@@ -1068,7 +1068,17 @@ export function App() {
                       <tbody>
                         {overview.agents.map((ag) => (
                           <tr key={ag.agent_id}>
-                            <td className="mono">{ag.agent_id}</td>
+                            <td className="mono">
+                              <div>{ag.agent_id}</div>
+                              {ag.did_class && (
+                                <span className="badge" style={{ marginRight: 4 }}>{ag.did_class}</span>
+                              )}
+                              {ag.erc8004?.token_id && (
+                                <span className="badge accent">
+                                  ERC-8004 #{ag.erc8004.token_id} · c{ag.erc8004.chain_id} ({String(ag.erc8004.binding_state || '').replace('Binding', '')})
+                                </span>
+                              )}
+                            </td>
                             <td className="mono">{ag.runtime} ({ag.pid || '—'})</td>
                             <td>
                               <span className={`badge ${ag.status === 'quarantined' || ag.status === 'shadow_unregistered' ? 'warning' : 'success'}`}>

@@ -30,11 +30,14 @@ function buildLocalGraph(agents, deviceLabel) {
     const y = 170 + Math.floor(i / perRow) * 150;
     const shadow = a.status === 'shadow_unregistered';
     const quarantined = a.status === 'quarantined';
+    const passport = a.erc8004 || (Array.isArray(a.erc8004_identities) ? a.erc8004_identities[0] : null);
     nodes.push({
       id: `agent:${agentId}`,
       type: 'agent',
       label: a.handle || a.name || agentId,
       sub: agentId,
+      didClass: a.did_class || (String(agentId).startsWith('did:integrity:agent:') ? 'SubjectId' : 'LegacyKeyId'),
+      token: passport ? `#${passport.token_id} (c${passport.chain_id}) · ${String(passport.binding_state || '').replace('Binding', '')}` : null,
       x, y,
       status: shadow ? 'critical' : quarantined ? 'contained' : (a.oracle_verified ? 'protected' : 'guarded'),
       threat: shadow ? 'high' : quarantined ? 'medium' : 'unknown',
@@ -439,6 +442,12 @@ export function KnowledgeGraph({ cloudConsoleUrl = 'https://xibalba-shield.onren
                   {selectedNode.status.toUpperCase()}
                 </span>
               </div>
+              {selectedNode.didClass && (
+                <div className="kg-meta-row">
+                  <small>DID CLASS (v0.7)</small>
+                  <span className="mono badge">{selectedNode.didClass}</span>
+                </div>
+              )}
               {selectedNode.token && (
                 <div className="kg-meta-row">
                   <small>ERC-8004 PASSPORT</small>

@@ -45,11 +45,14 @@ function buildFleetGraph(agents) {
   ordered.forEach((a, i) => {
     const [x, y] = place(i, 4, 170);
     const registered = a.registration_status === 'registered' || a.membership_state === 'Registered';
+    const passport = a.erc8004 || (Array.isArray(a.erc8004_identities) ? a.erc8004_identities[0] : null);
     nodes.push({
       id: `agent:${a.agent_id}`,
       type: 'agent',
       label: a.handle || a.display_name || a.name || a.agent_id,
       sub: a.agent_id,
+      didClass: a.did_class || (String(a.agent_id).startsWith('did:integrity:agent:') ? 'SubjectId' : 'LegacyKeyId'),
+      token: passport ? `#${passport.token_id} (c${passport.chain_id}) · ${String(passport.binding_state || '').replace('Binding', '')}` : null,
       x, y,
       status: registered ? 'protected' : 'guarded',
       threat: 'unknown',
@@ -528,6 +531,12 @@ export function KnowledgeGraphView({
                     {selectedNode.status.toUpperCase()}
                   </span>
                 </div>
+                {selectedNode.didClass && (
+                  <div className="meta-pair">
+                    <small>DID CLASS (v0.7)</small>
+                    <span className="mono badge">{selectedNode.didClass}</span>
+                  </div>
+                )}
                 {selectedNode.token && (
                   <div className="meta-pair">
                     <small>ERC-8004 PASSPORT</small>
