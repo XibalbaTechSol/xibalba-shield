@@ -32,9 +32,11 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from integrity_sdk.did import Keypair
+
+from .integrity_core_client import fetch_integrity_core_agent, fetch_integrity_core_status
 
 from .a2a import (
     DEFAULT_CRYPTO_SUITE,
@@ -2367,6 +2369,17 @@ def create_local_cockpit_server(
                 return
             if path == "/local/cortex/scopes":
                 self._send_json({"scopes": fetch_super_cortex_scopes()})
+                return
+            if path == "/local/integrity-core/status":
+                qs = parse_qs(urlparse(self.path).query)
+                force = str((qs.get("refresh") or [""])[0]).lower() in ("1", "true", "yes")
+                self._send_json(fetch_integrity_core_status(force_refresh=force))
+                return
+            if path.startswith("/local/integrity-core/agent/"):
+                qs = parse_qs(urlparse(self.path).query)
+                did_arg = unquote(path.removeprefix("/local/integrity-core/agent/")).strip()
+                force = str((qs.get("refresh") or [""])[0]).lower() in ("1", "true", "yes")
+                self._send_json(fetch_integrity_core_agent(did_arg, force_refresh=force))
                 return
             if path.startswith("/local/xns/resolve/"):
                 handle_arg = path.removeprefix("/local/xns/resolve/").strip()

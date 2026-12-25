@@ -78,6 +78,15 @@ export function createLocalApi() {
       req('/local/quarantine/release', { method: 'POST', body: JSON.stringify({ agent_id: agentId }) }),
     blockFlow: (dstIp, dstPort, agentId = '', reason = 'operator_blocked_flow') =>
       req('/local/agent-network/block', { method: 'POST', body: JSON.stringify({ dst_ip: dstIp, dst_port: dstPort, agent_id: agentId, reason }) }),
+    blockPort: (port, protocol = 'tcp') =>
+      req('/local/ports/block', { method: 'POST', body: JSON.stringify({ port: Number(port), proto: String(protocol || 'tcp').toLowerCase() }) }),
+    integrityCoreStatus: ({ refresh = false } = {}) =>
+      req(`/local/integrity-core/status${refresh ? '?refresh=1' : ''}`),
+    integrityCoreAgent: (did, { refresh = false } = {}) =>
+      req(`/local/integrity-core/agent/${encodeURIComponent(did)}${refresh ? '?refresh=1' : ''}`),
+    resolveXns: (handle) => req(`/local/xns/resolve/${encodeURIComponent(String(handle || '').replace(/^@/, ''))}`),
+    checkXnsAvailable: (handle) => req(`/local/xns/available/${encodeURIComponent(String(handle || '').replace(/^@/, ''))}`),
+    claimXns: (agentId, handle) => req('/local/xns/claim', { method: 'POST', body: JSON.stringify({ agent_id: agentId, handle: String(handle || '').replace(/^@/, '') }) }),
     setAgentEgressProfile: (agentId, egressProfile) =>
       req('/local/agents/egress-profile', { method: 'POST', body: JSON.stringify({ agent_id: agentId, egress_profile: egressProfile }) }),
     toggleVaultPath: (path, locked) =>

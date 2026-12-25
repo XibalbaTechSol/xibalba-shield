@@ -4,7 +4,6 @@ import { Landing } from './components/Landing'
 import { SignIn } from './components/SignIn'
 import { Dashboard } from './components/Dashboard'
 import { DevicePair } from './components/DevicePair'
-import './App.css'
 import { readSession, writeSession, removeSession } from './storage'
 import { resolveUiContext } from './context'
 
