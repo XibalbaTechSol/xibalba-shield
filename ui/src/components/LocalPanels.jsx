@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { LocalTopologyGraph } from './LocalTopologyGraph'
 
 // Local-cockpit panels merged into the unified shell's views. These are the
 // surfaces the inline cockpit HTML and the Tauri device-app served from
@@ -275,12 +276,13 @@ export function LocalPanels({ section, api, canAct, cloudUrl }) {
 
   const graphPanel = (
     <Card title="Local topology — agents on this device" badge={overview ? `${overview.agents.length} agents` : ''}>
-      {!overview || overview.agents.length === 0 ? <p className="local-note">No live topology source on this device yet.</p> : (
-        <table className="local-table">
-          <thead><tr><th>Node</th><th>Runtime</th><th>Status</th><th>Egress</th></tr></thead>
-          <tbody>{overview.agents.map((a) => <tr key={a.agent_id}><td>{a.name || a.handle || a.agent_id}<small>{a.agent_id}</small></td><td>{a.runtime}</td><td>{a.status}</td><td>{a.egress_profile}</td></tr>)}</tbody>
-        </table>
-      )}
+      <LocalTopologyGraph
+        agents={overview?.agents || []}
+        deviceId={status.device_id || overview?.device_info?.device_id || 'This device'}
+        cloudUrl={cloudUrl}
+        canAct={canAct}
+        onQuarantine={(agentId) => act(() => api.quarantineAgent(agentId, 'kg_operator_action'), 'Agent quarantined from topology graph.')}
+      />
       <p className="local-note">Fleet-wide topology lives in the cloud console: <a href={`${cloudUrl || 'https://xibalba-shield.onrender.com'}/#graph`} target="_blank" rel="noopener noreferrer">open macro topology ↗</a></p>
     </Card>
   )
