@@ -20,6 +20,21 @@ uv pip install -e ".[dev]" --python .venv/bin/python
 
 Follow existing Python style: 4-space indentation, type hints, dataclasses for structured records, explicit exceptions, and small stdlib-first modules. Keep event schema names and policy fields stable; they are cross-module contracts. Use snake_case for functions, modules, variables, and test files; use PascalCase for classes. Avoid silent mocks or fake security claims in code, tests, and docs.
 
+## Validation Target
+
+When validating anything associated with the Integrity Protocol, validate the
+deployed/cloud version first. A localhost result does not prove deployed
+behavior. For Shield, the current deployed target is
+<https://xibalba-shield.onrender.com>; discover the current URL from service
+or deployment configuration rather than assuming a host.
+
+Use localhost only when Shield or the component under test has no
+deployed/cloud version, the deployed host is unavailable, or the work is
+explicitly validating an undeployed local change (for example a local sensor,
+policy engine, or backend change). State which target was used and why any
+localhost fallback was necessary. Verify hostname and service identity, not
+merely a port or process name.
+
 ## Testing Guidelines
 
 Tests use `pytest` and are named `tests/test_*.py`. Add focused tests beside the behavior you change: CLI wiring in `test_cli.py`, backend API in `test_backend.py`, policy logic in `test_policy_engine.py`, and distribution/SIEM/DLP in `test_distribution_siem_dlp.py`. Root eBPF and live Integrity checks must skip honestly unless real dependencies exist.
