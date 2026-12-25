@@ -25,6 +25,9 @@ import {
   Bug
 } from 'lucide-react'
 import { ShieldApi } from '../api'
+import { createLocalApi } from '../localApi'
+import { resolveUiContext, setContextOverride, LOCAL_VIEW_IDS } from '../context'
+import { LocalPanels } from './LocalPanels'
 import { Brand } from './Brand'
 import { Overview } from './Overview'
 import { ResourceView } from './ResourceView'
@@ -259,6 +262,12 @@ const NAV = NAV_GROUPS.flatMap((g) => g.items.map(([id, Icon, label]) => [id, Ic
 const VIEW_LABELS = Object.fromEntries(NAV.map(([id, , label]) => [id, label]))
 
 export function Dashboard({ connection, logout, onUnauthorized }) {
+  const [uiContext, setUiContext] = useState(() => resolveUiContext())
+  const localApi = useMemo(() => createLocalApi(), [])
+  const applyContextOverride = (mode) => {
+    setContextOverride(mode)
+    setUiContext(resolveUiContext())
+  }
   const [realOnly, setRealOnly] = useState(() => readSession('shield-real-only') !== 'false')
   const [menu, setMenu] = useState(false)
   const [navCollapsed, setNavCollapsed] = useState(false)
@@ -277,6 +286,16 @@ export function Dashboard({ connection, logout, onUnauthorized }) {
     } catch {}
     return 'overview'
   })
+  const visibleNavGroups = uiContext.isLocalEffective
+    ? NAV_GROUPS
+      .map((g) => ({ ...g, items: g.items.filter(([id]) => LOCAL_VIEW_IDS.includes(id)) }))
+      .filter((g) => g.items.length > 0)
+    : NAV_GROUPS
+
+  useEffect(() => {
+    if (uiContext.isLocalEffective && !LOCAL_VIEW_IDS.includes(view)) setView('overview')
+  }, [uiContext.isLocalEffective, view])
+
   const [timeRange, setTimeRange] = useState('24h')
   const [selectedAgentId, setSelectedAgentId] = useState(() => {
     const shared = sharedScopeFromUrl()
@@ -326,6 +345,13 @@ export function Dashboard({ connection, logout, onUnauthorized }) {
   )
 
   const refresh = useCallback(async () => {
+    // Served by the loopback cockpit: there is no /api/shield control plane
+    // on this origin. LocalPanels poll /local/* themselves.
+    if (resolveUiContext().isLocalDetected) {
+      setStatus({ state: 'live', message: 'Local cockpit live' })
+      setRefreshing(false)
+      return
+    }
     setRefreshing(true)
     const results = await Promise.allSettled([
       api.dashboard(),
@@ -507,7 +533,7 @@ export function Dashboard({ connection, logout, onUnauthorized }) {
         </header>
 
         <nav>
-          {NAV_GROUPS.map(({ section, items }) => (
+          {visibleNavGroups.map(({ section, items }) => (
             <div key={section} className="nav-group">
               <small>{section}</small>
               {items.map(([id, Icon, label]) => (
@@ -527,12 +553,32 @@ export function Dashboard({ connection, logout, onUnauthorized }) {
         </nav>
         <div className="bottom-profile" style={{ marginTop: 'auto', padding: '1rem 0.75rem 0' }}>
           {profileMenu && <div className="profile-menu" role="menu">
+            <div className="context-control" role="group" aria-label="UI context">
+              <span>Context</span>
+              <div className="context-segments">
+                {[['auto', 'Auto'], ['cloud', 'Cloud'], ['local', 'This device']].map(([mode, label]) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    aria-pressed={uiContext.override === mode}
+                    className={uiContext.override === mode ? 'active' : ''}
+                    onClick={() => applyContextOverride(mode)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <small>{uiContext.override === 'auto' ? `Auto: ${uiContext.isLocalDetected ? 'this device' : 'cloud'}` : `Manual: ${uiContext.isLocalEffective ? 'this device' : 'cloud'} view`}</small>
+            </div>
             <button type="button" role="menuitem" onClick={() => { setProfileMenu(false); openView('settings') }}>Settings</button>
-            <button type="button" role="menuitem" onClick={() => { setProfileMenu(false); openView('billing') }}>
-              Billing & Plans{data.billing?.plan?.plan_id ? ` (${String(data.billing.plan.plan_id).toUpperCase()})` : ''}
-            </button>
-            <button type="button" role="menuitem" onClick={() => logout()}>Log out</button>
+            {!uiContext.isLocalEffective && (
+              <button type="button" role="menuitem" onClick={() => { setProfileMenu(false); openView('billing') }}>
+                Billing & Plans{data.billing?.plan?.plan_id ? ` (${String(data.billing.plan.plan_id).toUpperCase()})` : ''}
+              </button>
+            )}
+            {!uiContext.isLocalDetected && <button type="button" role="menuitem" onClick={() => logout()}>Log out</button>}
           </div>}
+          {!uiContext.isLocalDetected && (
           <nav aria-label="Account navigation" className="account-nav">
             <button
               type="button"
@@ -543,6 +589,7 @@ export function Dashboard({ connection, logout, onUnauthorized }) {
               <span>Log out</span>
             </button>
           </nav>
+          )}
           <button
             type="button"
             className="profile-btn"
@@ -583,21 +630,23 @@ export function Dashboard({ connection, logout, onUnauthorized }) {
             <strong className="header-page-title" title={(PAGE_HEADER_CONFIG[view] || {}).title || VIEW_LABELS[view] || 'Console'}>
               {(PAGE_HEADER_CONFIG[view] || {}).title || VIEW_LABELS[view] || 'Console'}
             </strong>
-            <small className="header-page-subtitle" title={`${connection.tenant || 'Authenticated tenant'} · ${(PAGE_HEADER_CONFIG[view] || {}).subtitle || ''}`}>
-              <span className="header-tenant-name">{connection.tenant || 'Authenticated tenant'}</span>
+            <small className="header-page-subtitle" title={`${uiContext.isLocalEffective ? `Local device${uiContext.deviceId ? ` ${uiContext.deviceId}` : ''}` : connection.tenant || 'Authenticated tenant'} · ${(PAGE_HEADER_CONFIG[view] || {}).subtitle || ''}`}>
+              <span className="header-tenant-name">{uiContext.isLocalEffective ? `Local device${uiContext.deviceId ? ` ${uiContext.deviceId}` : ''}` : connection.tenant || 'Authenticated tenant'}</span>
               <span className="header-subtitle-sep"> · </span>
               <span className="header-subtitle-text">{(PAGE_HEADER_CONFIG[view] || {}).subtitle || 'Live control plane telemetry'}</span>
             </small>
           </div>
           <div className="tools">
             <div
-              className="plane-badge cloud"
-              title="Cloud Control Plane: Multi-Tenant Fleet Governance, Global OPA Rules, Central SIEM"
+              className={uiContext.isLocalEffective ? 'plane-badge local' : 'plane-badge cloud'}
+              title={uiContext.isLocalEffective
+                ? 'Local Cockpit: this device only, break-glass controls gated by the loopback bearer'
+                : 'Cloud Control Plane: Multi-Tenant Fleet Governance, Global OPA Rules, Central SIEM'}
             >
               <span className="plane-dot" />
-              <span>CLOUD CONTROL</span>
+              <span>{uiContext.isLocalEffective ? 'LOCAL COCKPIT' : 'CLOUD CONTROL'}{uiContext.override !== 'auto' ? ' · MANUAL' : ''}</span>
             </div>
-            <DeviceBridgePill devices={data.devices} />
+            {!uiContext.isLocalDetected && <DeviceBridgePill devices={data.devices} />}
             <button
               aria-label="Refresh data"
               title="Refresh"
@@ -615,7 +664,7 @@ export function Dashboard({ connection, logout, onUnauthorized }) {
             >
               <i aria-hidden="true" />
               {status.state === 'live'
-                ? 'Control plane live'
+                ? (uiContext.isLocalDetected ? 'Local cockpit live' : 'Control plane live')
                 : status.state === 'connecting'
                 ? 'Connecting'
                 : 'Disconnected'}
@@ -634,6 +683,7 @@ export function Dashboard({ connection, logout, onUnauthorized }) {
 
         </header>
 
+        {!uiContext.isLocalEffective && (
         <div className="sub-header-bar" role="toolbar" aria-label="Page Sub-navigation and Search">
           <div className="sub-header-tabs" role="tablist" aria-label={`${(PAGE_HEADER_CONFIG[view] || {}).title || 'Page'} Sub-navigation`}>
             {currentSubTabs.map((tab) => (
@@ -676,6 +726,7 @@ export function Dashboard({ connection, logout, onUnauthorized }) {
             </div>
           </div>
         </div>
+        )}
 
         {status.state === 'error' && (
           <div className="api-alert" role="alert">
@@ -688,7 +739,14 @@ export function Dashboard({ connection, logout, onUnauthorized }) {
         )}
 
         <div className={`content ${view}-page`}>
-          {view === 'overview' ? (
+          {uiContext.isLocalEffective ? (
+            <LocalPanels
+              section={LOCAL_VIEW_IDS.includes(view) ? view : 'overview'}
+              api={localApi}
+              canAct={uiContext.localActions}
+              cloudUrl={uiContext.cloudUrl}
+            />
+          ) : view === 'overview' ? (
             <Overview
               data={data}
               protectedCount={protectedCount}

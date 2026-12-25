@@ -13255,3 +13255,33 @@ h1, h2, h3, h4, b {
   color: #38bdf8 !important;
   border-color: #0284c7 !important;
 }
+
+/* Unified local cockpit context (subset mode on 127.0.0.1:8788) */
+.plane-badge.local { color: #7dd3fc; border-color: rgba(125, 211, 252, 0.45); }
+.plane-badge.local .plane-dot { background: #38bdf8; }
+.context-control { padding: 0.6rem 0.75rem; border-bottom: 1px solid var(--line, #1e293b); display: grid; gap: 0.4rem; }
+.context-control > span { font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #94a3b8; }
+.context-control small { color: #94a3b8; font-size: 11px; }
+.context-segments { display: flex; gap: 4px; }
+.context-segments button { flex: 1; padding: 5px 6px; font-size: 11px; font-weight: 700; background: #0f172a; color: #cbd5e1; border: 1px solid #334155; cursor: pointer; }
+.context-segments button.active { background: #162238; color: #38bdf8; border-color: #0284c7; }
+.local-panels { display: grid; gap: 16px; padding: 4px 0 24px; }
+.local-context-note { color: #94a3b8; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
+.local-card { background: #0c121d; border: 1px solid #1e293b; border-top: 2px solid #38bdf8; padding: 16px 18px; }
+.local-card-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; }
+.local-card-head h3 { margin: 0; font-size: 15px; }
+.local-badge { font-size: 10px; font-weight: 700; letter-spacing: 0.06em; color: #7dd3fc; border: 1px solid rgba(125,211,252,.4); padding: 3px 8px; text-transform: uppercase; }
+.local-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 8px 0; border-bottom: 1px solid rgba(30,41,59,.7); flex-wrap: wrap; }
+.local-row:last-child { border-bottom: 0; }
+.local-row-value { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; text-align: right; }
+.local-note { color: #94a3b8; font-size: 13px; }
+.local-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.local-table th, .local-table td { text-align: left; padding: 8px 10px; border-bottom: 1px solid rgba(30,41,59,.7); vertical-align: top; }
+.local-table td small { display: block; color: #64748b; font-size: 11px; word-break: break-all; }
+.local-btn { padding: 6px 12px; font-size: 12px; font-weight: 700; background: #162238; color: #e2e8f0; border: 1px solid #334155; cursor: pointer; }
+.local-btn:hover:not(:disabled) { border-color: #38bdf8; color: #38bdf8; }
+.local-btn.danger { border-color: rgba(248,113,113,.5); color: #fca5a5; }
+.local-btn:disabled { opacity: .45; cursor: not-allowed; }
+.local-enroll { display: grid; gap: 10px; margin-bottom: 12px; }
+.local-enroll label { display: grid; gap: 6px; font-size: 12px; font-weight: 700; color: #cbd5e1; }
+.local-enroll textarea { background: #0f172a; color: #e2e8f0; border: 1px solid #334155; padding: 8px; font: inherit; }
