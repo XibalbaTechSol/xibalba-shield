@@ -342,6 +342,7 @@ code, pre, .mono {
   padding: 16px;
   margin-bottom: 14px;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .panel-inset {
@@ -1008,6 +1009,17 @@ textarea.code-area {
   margin-bottom: 12px;
 }
 
+.bar {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+.bar-fill {
+  height: 100%;
+  background: var(--accent);
+}
 .pre-json {
   background: var(--bg-inset);
   border: 1px solid var(--border);

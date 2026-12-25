@@ -9,6 +9,8 @@ export function ResponseView({
   localActions,
   responseLedger,
   edrConnectors = [],
+  enforcementOutcomes,
+  exporterStatus,
   onRefresh,
   onResumeFrozen,
   onDecideHitl,
@@ -22,6 +24,8 @@ export function ResponseView({
   const hitl = localData?.hitl_pending || []
   const malicious = localData?.malicious_tasks || []
   const ledgerRows = responseLedger?.entries || responseLedger?.ledger || responseLedger?.items || []
+  const outcomeRows = enforcementOutcomes?.enforcement_outcomes || []
+  const responders = exporterStatus?.exporter_status?.[0]?.status?.responders || null
   const isAirGapped = Boolean(localData?.status?.air_gapped || localData?.kill_switches?.air_gap)
 
   const run = async (id, fn, okText) => {
@@ -244,6 +248,67 @@ export function ResponseView({
                         <td><Pill tone={r.status === 'executed' ? 'ok' : r.status === 'pending' ? 'warn' : 'muted'}>{r.status || 'recorded'}</Pill></td>
                         <td className="mono tiny">{r.device_id || '—'}</td>
                         <td className="tiny muted">{formatTimeAgo(r.created_at || r.updated_at)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+
+          {responders?.capabilities ? (
+            <section className="panel">
+              <div className="panel-head">
+                <h3>Endpoint Responder Readiness &amp; Missing Proofs</h3>
+                <Pill tone="accent">fail-closed</Pill>
+              </div>
+              <div className="table-wrap">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Responder</th>
+                      <th>Capability</th>
+                      <th>Ready</th>
+                      <th>Missing Proofs</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {Object.entries(responders.capabilities).map(([name, cap]) => {
+                      const ready = Boolean(responders.readiness?.ready?.[name])
+                      const missing = responders.readiness?.missing?.[name] || []
+                      return (
+                        <tr key={name}>
+                          <td className="mono small" style={{ fontWeight: 600 }}>{name}</td>
+                          <td><Pill tone={cap ? 'ok' : 'muted'}>{cap ? 'enabled' : 'disabled'}</Pill></td>
+                          <td><Pill tone={ready ? 'ok' : 'warn'}>{ready ? 'ready' : 'gated'}</Pill></td>
+                          <td className="tiny muted mono">{missing.length ? missing.join(', ') : 'none'}</td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          ) : null}
+
+          <section className="panel">
+            <div className="panel-head">
+              <h3>Enforcement Outcomes</h3>
+              <span className="tiny faint">{outcomeRows.length} entries</span>
+            </div>
+            {outcomeRows.length === 0 ? (
+              <div className="small muted">No enforcement execution outcomes recorded for this tenant yet.</div>
+            ) : (
+              <div className="table-wrap">
+                <table className="data-table">
+                  <thead><tr><th>Action</th><th>Result</th><th>Device</th><th>When</th></tr></thead>
+                  <tbody>
+                    {outcomeRows.slice(0, 20).map((o, i) => (
+                      <tr key={o.id || o.outcome_id || i}>
+                        <td className="mono small">{o.action || '—'}</td>
+                        <td><Pill tone={o.success || o.status === 'succeeded' ? 'ok' : 'warn'}>{o.status || (o.success ? 'succeeded' : 'recorded')}</Pill></td>
+                        <td className="mono tiny">{o.device_id || '—'}</td>
+                        <td className="tiny muted">{formatTimeAgo(o.recorded_at || o.created_at)}</td>
                       </tr>
                     ))}
                   </tbody>

@@ -63,6 +63,11 @@ def oracle_base_url(explicit: str | None = None) -> str:
     return raw.strip().rstrip("/")
 
 
+def oracle_fallback_url(explicit: str | None = None) -> str:
+    raw = explicit if explicit is not None else os.environ.get("INTEGRITY_ORACLE_FALLBACK_URL", "")
+    return raw.strip().rstrip("/")
+
+
 def bcc_base_url(explicit: str | None = None) -> str:
     raw = (
         explicit
@@ -70,6 +75,11 @@ def bcc_base_url(explicit: str | None = None) -> str:
         or os.environ.get("INTEGRITY_BCC_URL")
         or DEFAULT_BCC_URL
     )
+    return raw.strip().rstrip("/")
+
+
+def bcc_fallback_url(explicit: str | None = None) -> str:
+    raw = explicit if explicit is not None else os.environ.get("BCC_MIDDLEWARE_FALLBACK_URL", "")
     return raw.strip().rstrip("/")
 
 
@@ -299,10 +309,48 @@ def _now_iso() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
+def _is_render_url(url: str) -> bool:
+    return "onrender.com" in (url or "").lower()
+
+
+def _probe_base_with_fallback(
+    primary_base: str,
+    fb_base: str,
+    health_path: str,
+    allow_plain_ok: bool,
+    timeout: float,
+    do_fetch: Callable[[str, float, bool], UpstreamResult],
+) -> tuple[str, UpstreamResult, dict[str, Any]]:
+    primary = do_fetch(f"{primary_base}{health_path}", timeout, allow_plain_ok)
+    if primary.ok or not fb_base:
+        return primary_base, primary, {
+            "source_target": "render" if _is_render_url(primary_base) else "primary",
+            "primary_url": primary_base,
+            "primary_state": primary.state,
+            "primary_detail": primary.detail,
+        }
+    fb = do_fetch(f"{fb_base}{health_path}", timeout, allow_plain_ok)
+    if fb.ok:
+        return fb_base, fb, {
+            "source_target": "local_fallback",
+            "primary_url": primary_base,
+            "primary_state": primary.state,
+            "primary_detail": primary.detail,
+        }
+    return primary_base, primary, {
+        "source_target": "render" if _is_render_url(primary_base) else "primary",
+        "primary_url": primary_base,
+        "primary_state": primary.state,
+        "primary_detail": f"{primary.detail or primary.state} (fallback also {fb.state})",
+    }
+
+
 def fetch_integrity_core_status(
     *,
     oracle_url: str | None = None,
     bcc_url: str | None = None,
+    oracle_fallback: str | None = None,
+    bcc_fallback: str | None = None,
     timeout: float = DEFAULT_TIMEOUT_SECONDS,
     force_refresh: bool = False,
     fetcher: Callable[[str, float, bool], UpstreamResult] | None = None,
@@ -310,7 +358,9 @@ def fetch_integrity_core_status(
     """Fetch aggregated live status for Render-deployed Integrity Core services."""
     o_base = oracle_base_url(oracle_url)
     b_base = bcc_base_url(bcc_url)
-    cache_key = ("status", o_base, b_base)
+    o_fb = oracle_fallback_url(oracle_fallback)
+    b_fb = bcc_fallback_url(bcc_fallback)
+    cache_key = ("status", o_base, o_fb, b_base, b_fb)
     if not force_refresh and fetcher is None:
         cached = _get_cached(cache_key, STATUS_CACHE_TTL_SECONDS)
         if cached is not None:
@@ -318,18 +368,20 @@ def fetch_integrity_core_status(
 
     do_fetch = fetcher or _default_fetch
 
-    tasks: dict[str, tuple[str, bool]] = {
-        "oracle_health": (f"{o_base}/healthz", True),
-        "oracle_snapshot": (f"{o_base}/v1/agents/snapshot", False),
-        "oracle_unregistered": (f"{o_base}/v1/shield/unregistered-agents", False),
-        "oracle_leaderboard": (f"{o_base}/v1/leaderboard", False),
-        "bcc_health": (f"{b_base}/health", False),
-        "bcc_spool": (f"{b_base}/v1/audit/spool/status", False),
-        "bcc_receipts": (f"{b_base}/v1/audit/spool/receipts?limit=15", False),
-    }
-
-    results: dict[str, UpstreamResult] = {}
     with ThreadPoolExecutor(max_workers=4) as pool:
+        o_probe_fut = pool.submit(_probe_base_with_fallback, o_base, o_fb, "/healthz", True, timeout, do_fetch)
+        b_probe_fut = pool.submit(_probe_base_with_fallback, b_base, b_fb, "/health", False, timeout, do_fetch)
+        o_active, o_health, o_fb_meta = o_probe_fut.result()
+        b_active, b_health, b_fb_meta = b_probe_fut.result()
+
+        tasks: dict[str, tuple[str, bool]] = {
+            "oracle_snapshot": (f"{o_active}/v1/agents/snapshot", False),
+            "oracle_unregistered": (f"{o_active}/v1/shield/unregistered-agents", False),
+            "oracle_leaderboard": (f"{o_active}/v1/leaderboard", False),
+            "bcc_spool": (f"{b_active}/v1/audit/spool/status", False),
+            "bcc_receipts": (f"{b_active}/v1/audit/spool/receipts?limit=15", False),
+        }
+        results: dict[str, UpstreamResult] = {}
         futures = {
             name: pool.submit(do_fetch, url, timeout, allow_plain)
             for name, (url, allow_plain) in tasks.items()
@@ -337,11 +389,9 @@ def fetch_integrity_core_status(
         for name, fut in futures.items():
             results[name] = fut.result()
 
-    o_health = results["oracle_health"]
     o_snap = results["oracle_snapshot"]
     o_unreg = results["oracle_unregistered"]
     o_board = results["oracle_leaderboard"]
-    b_health = results["bcc_health"]
     b_spool = results["bcc_spool"]
     b_receipts = results["bcc_receipts"]
 
@@ -369,7 +419,8 @@ def fetch_integrity_core_status(
         "generated_at": _now_iso(),
         "cached": False,
         "oracle": {
-            "url": o_base,
+            "url": o_active,
+            **o_fb_meta,
             "state": oracle_state,
             "ok": o_health.ok,
             "latency_ms": o_health.latency_ms,
@@ -395,7 +446,8 @@ def fetch_integrity_core_status(
             "leaderboard_ok": o_board.ok,
         },
         "bcc": {
-            "url": b_base,
+            "url": b_active,
+            **b_fb_meta,
             "state": bcc_state,
             "ok": b_health.ok,
             "latency_ms": b_health.latency_ms,
@@ -418,6 +470,7 @@ def fetch_integrity_core_agent(
     did: str,
     *,
     oracle_url: str | None = None,
+    oracle_fallback: str | None = None,
     timeout: float = DEFAULT_TIMEOUT_SECONDS,
     force_refresh: bool = False,
     fetcher: Callable[[str, float, bool], UpstreamResult] | None = None,
@@ -435,7 +488,8 @@ def fetch_integrity_core_agent(
         }
 
     o_base = oracle_base_url(oracle_url)
-    cache_key = ("agent", o_base, clean_did)
+    o_fb = oracle_fallback_url(oracle_fallback)
+    cache_key = ("agent", o_base, o_fb, clean_did)
     if not force_refresh and fetcher is None:
         cached = _get_cached(cache_key, AGENT_CACHE_TTL_SECONDS)
         if cached is not None:
@@ -443,14 +497,22 @@ def fetch_integrity_core_agent(
 
     encoded = encode_did(clean_did)
     do_fetch = fetcher or _default_fetch
+    if o_fb:
+        o_active, _, o_fb_meta = _probe_base_with_fallback(o_base, o_fb, "/healthz", True, timeout, do_fetch)
+    else:
+        o_active = o_base
+        o_fb_meta = {
+            "source_target": "render" if _is_render_url(o_base) else "primary",
+            "primary_url": o_base,
+        }
 
     tasks: dict[str, str] = {
-        "agent": f"{o_base}/v1/agent/{encoded}",
-        "ais": f"{o_base}/v1/agent/{encoded}/ais",
-        "verify": f"{o_base}/v1/agent/{encoded}/verify",
-        "erc8004": f"{o_base}/v1/agent/{encoded}/erc8004",
-        "anchoring_coverage": f"{o_base}/v1/agent/{encoded}/anchoring-coverage",
-        "provenance": f"{o_base}/v1/agent/{encoded}/provenance",
+        "agent": f"{o_active}/v1/agent/{encoded}",
+        "ais": f"{o_active}/v1/agent/{encoded}/ais",
+        "verify": f"{o_active}/v1/agent/{encoded}/verify",
+        "erc8004": f"{o_active}/v1/agent/{encoded}/erc8004",
+        "anchoring_coverage": f"{o_active}/v1/agent/{encoded}/anchoring-coverage",
+        "provenance": f"{o_active}/v1/agent/{encoded}/provenance",
     }
 
     results: dict[str, UpstreamResult] = {}
@@ -472,7 +534,8 @@ def fetch_integrity_core_agent(
         "ontology_version": "0.7.0",
         "generated_at": _now_iso(),
         "cached": False,
-        "oracle_url": o_base,
+        "oracle_url": o_active,
+        **o_fb_meta,
         "did": clean_did,
         "encoded_did": encoded,
         "state": overall_state,

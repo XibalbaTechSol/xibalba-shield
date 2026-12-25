@@ -105,6 +105,11 @@ export function IntegrityEvidenceView({
             </div>
             <UpstreamStatusPill label="BCC" state={bcc?.state || 'unknown'} latencyMs={bcc?.latency_ms} />
           </div>
+          {bcc?.source_target === 'local_fallback' ? (
+            <div className="banner banner-warn" style={{ marginBottom: 12 }}>
+              <span>Render BCC is <strong>{bcc.primary_state || 'unavailable'}</strong>; displaying live local fallback ({bcc.url}).</span>
+            </div>
+          ) : null}
           {!bcc?.ok ? (
             <div className="banner banner-warn" style={{ marginBottom: 12 }}>
               <span>{bcc?.detail || 'BCC Middleware currently unreachable.'}</span>
@@ -126,10 +131,21 @@ export function IntegrityEvidenceView({
             <div className="kv">
               <div className="kv-k">Spool Pending / Dropped</div>
               <div className="kv-v mono">
-                {spool ? `${spool.pending ?? 0} / ${spool.dropped_total ?? 0}` : 'not reported'}
+                {spool ? `${Number(spool.pending ?? 0).toLocaleString()} / ${Number(spool.dropped_total ?? 0).toLocaleString()}` : 'not reported'}
               </div>
             </div>
           </div>
+          {spool?.max_rows ? (
+            <div style={{ marginTop: 10 }}>
+              <div className="row-inline" style={{ justifyContent: 'space-between', marginBottom: 4 }}>
+                <span className="tiny muted">Spool Capacity</span>
+                <span className="mono tiny">{Math.min(100, Math.round((Number(spool.pending ?? 0) / Number(spool.max_rows)) * 100))}% of {Number(spool.max_rows).toLocaleString()}</span>
+              </div>
+              <div className="bar">
+                <div className="bar-fill" style={{ width: `${Math.min(100, Math.round((Number(spool.pending ?? 0) / Number(spool.max_rows)) * 100))}%` }} />
+              </div>
+            </div>
+          ) : null}
         </section>
       </div>
 

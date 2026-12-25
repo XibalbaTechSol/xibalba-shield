@@ -5,9 +5,11 @@ import { readSession, removeSession } from '../storage'
 const providerHref = (provider) =>
   `/api/shield/auth/oauth/${provider}/authorize?redirect_to=${encodeURIComponent(window.location.origin + '/')}`
 
-export function SignIn({ back, initialMode = 'login' }) {
-  const [error] = useState(() => readSession('shield-auth-notice'))
+export function SignIn({ back, connect, initialMode = 'login' }) {
+  const [error, setError] = useState(() => readSession('shield-auth-notice'))
   const [providers, setProviders] = useState({ google: true, github: true })
+  const [connectingLocal, setConnectingLocal] = useState(false)
+  const isLoopback = ['127.0.0.1', 'localhost', '::1'].includes(window.location.hostname)
 
   useEffect(() => {
     removeSession('shield-auth-notice')
@@ -20,6 +22,29 @@ export function SignIn({ back, initialMode = 'login' }) {
       })
       .catch(() => {})
   }, [])
+
+  const connectLocalProxy = async () => {
+    if (!connect) return
+    setConnectingLocal(true)
+    setError('')
+    try {
+      const res = await fetch('/__shield_dev/session', { method: 'POST' })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || !data?.dev_proxy) {
+        throw new Error(data?.error || 'Local control-plane proxy session unavailable.')
+      }
+      connect({
+        tenant: data.tenant_id || 'tenant-a',
+        token: '__shield_local_proxy__',
+        baseUrl: window.location.origin,
+        account: { display_name: 'Local Operator' },
+      })
+    } catch (err) {
+      setError(err?.message || 'Unable to connect to local Shield proxy.')
+    } finally {
+      setConnectingLocal(false)
+    }
+  }
 
   return (
     <div className="auth-page">
@@ -60,6 +85,18 @@ export function SignIn({ back, initialMode = 'login' }) {
             <a href={providerHref('auth0')} className="btn btn-primary" style={{ justifyContent: 'center', padding: '9px 12px' }}>
               Continue with Email (Auth0)
             </a>
+            {isLoopback && connect ? (
+              <button
+                type="button"
+                className="btn"
+                id="local-proxy-connect-btn"
+                disabled={connectingLocal}
+                onClick={connectLocalProxy}
+                style={{ justifyContent: 'center', padding: '9px 12px' }}
+              >
+                {connectingLocal ? 'Connecting to local control plane…' : 'Connect via Local Control Plane (:8435)'}
+              </button>
+            ) : null}
           </div>
 
           <div className="tiny faint">

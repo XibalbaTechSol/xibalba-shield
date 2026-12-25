@@ -7,6 +7,8 @@ import {
   LogOut,
   Menu,
   Network,
+  Pause,
+  Play,
   RefreshCw,
   Search,
   Settings,
@@ -102,10 +104,13 @@ function normalizeLocalAgent(raw, deviceId) {
   }
 }
 
-export function Shell({ connection, logout, onUnauthorized }) {
+const LOCAL_CLOUD_TENANTS = ['tenant-a', 'jacob-v-universe-org', 'default']
+
+export function Shell({ connection, logout, onUnauthorized, onSwitchTenant }) {
   const [ctx, setCtx] = useState(() => resolveUiContext())
   const mode = ctx.effectiveMode
   const isLocal = mode === 'local'
+  const isLoopback = ['127.0.0.1', 'localhost', '::1'].includes(window.location.hostname)
 
   const [activeView, setActiveView] = useState('overview')
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
@@ -113,6 +118,8 @@ export function Shell({ connection, logout, onUnauthorized }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const [selectedAgent, setSelectedAgent] = useState(null)
   const [refreshing, setRefreshing] = useState(false)
+  const [autoRefresh, setAutoRefresh] = useState(() => isLoopback)
+  const [lastUpdated, setLastUpdated] = useState('')
 
   // Data state
   const [fleet, setFleet] = useState([])
@@ -134,6 +141,11 @@ export function Shell({ connection, logout, onUnauthorized }) {
   const [tenantSettings, setTenantSettings] = useState(null)
   const [integrations, setIntegrations] = useState([])
   const [decisionTrace, setDecisionTrace] = useState(null)
+  const [cortexOutbox, setCortexOutbox] = useState(null)
+  const [hermesStatus, setHermesStatus] = useState(null)
+  const [exporterStatus, setExporterStatus] = useState(null)
+  const [enforcementOutcomes, setEnforcementOutcomes] = useState(null)
+  const [runtimeResources, setRuntimeResources] = useState(null)
 
   const localApi = useMemo(() => (ctx.isLocalDetected ? createLocalApi() : null), [ctx.isLocalDetected])
   const cloudApi = useMemo(() => {
@@ -198,6 +210,7 @@ export function Shell({ connection, logout, onUnauthorized }) {
             bcc: { state: 'offline', ok: false, detail: core.reason?.message || 'Core proxy unavailable' },
           })
         }
+        setLastUpdated(new Date().toLocaleTimeString([], { hour12: false }))
         return
       }
 
@@ -219,6 +232,11 @@ export function Shell({ connection, logout, onUnauthorized }) {
         cloudApi.responseLedger(),
         cloudApi.edrConnectors(),
         cloudApi.request('/api/shield/decision-trace'),
+        cloudApi.cortexOutbox(),
+        cloudApi.hermesStatus(),
+        cloudApi.exporterStatus(),
+        cloudApi.enforcementOutcomes(),
+        cloudApi.runtimeResources(),
       ])
       const unauthorized = reqs.some((r) => r.status === 'rejected' && /\b401\b/.test(String(r.reason?.message || '')))
       if (unauthorized && onUnauthorized) {
@@ -237,6 +255,12 @@ export function Shell({ connection, logout, onUnauthorized }) {
       if (val(1)) setSummary(val(1))
       if (val(2)) setDevices(Array.isArray(val(2).devices) ? val(2).devices : (Array.isArray(val(2)) ? val(2) : []))
       if (val(3)) setCoreStatus(val(3))
+      else {
+        setCoreStatus({
+          oracle: { state: 'offline', ok: false, detail: reqs[3]?.reason?.message || 'Core proxy endpoint unavailable on this backend' },
+          bcc: { state: 'offline', ok: false, detail: reqs[3]?.reason?.message || 'Core proxy endpoint unavailable on this backend' },
+        })
+      }
       if (val(4)) setOpaPolicies(val(4))
       if (val(5)) setMeshStatus(val(5))
       if (val(6)) setMeshQueue(val(6))
@@ -249,6 +273,12 @@ export function Shell({ connection, logout, onUnauthorized }) {
       if (val(13)) setResponseLedger(val(13))
       if (val(14)) setEdrConnectors(val(14).connectors || [])
       if (val(15)) setDecisionTrace(val(15))
+      if (val(16)) setCortexOutbox(val(16))
+      if (val(17)) setHermesStatus(val(17))
+      if (val(18)) setExporterStatus(val(18))
+      if (val(19)) setEnforcementOutcomes(val(19))
+      if (val(20)) setRuntimeResources(val(20))
+      setLastUpdated(new Date().toLocaleTimeString([], { hour12: false }))
     } finally {
       setRefreshing(false)
     }
@@ -258,17 +288,17 @@ export function Shell({ connection, logout, onUnauthorized }) {
     loadAll({ refreshCore: false })
   }, [loadAll])
 
-  // Conservative 15s loopback poll ONLY in local mode when tab is visible.
-  // Never aggressively polls Render proxies.
+  // Conservative 15s polling when enabled on loopback (pauses when hidden).
+  // Passes refreshCore: false so Render 60s cache is always respected.
   useEffect(() => {
-    if (!ctx.isLocalDetected || !localApi) return undefined
+    if (!autoRefresh) return undefined
     const timer = setInterval(() => {
       if (document.visibilityState === 'visible') {
         loadAll({ refreshCore: false })
       }
     }, 15000)
     return () => clearInterval(timer)
-  }, [ctx.isLocalDetected, localApi, loadAll])
+  }, [autoRefresh, loadAll])
 
   const fetchOracleAgent = useCallback((did, opts) => {
     if (ctx.isLocalDetected && localApi) return localApi.integrityCoreAgent(did, opts)
@@ -347,6 +377,7 @@ export function Shell({ connection, logout, onUnauthorized }) {
           <div className="mono tiny" style={{ wordBreak: 'break-all' }}>
             {isLocal ? (localData?.device_info?.device_id || ctx.deviceId || 'local-device') : (connection?.tenant || 'unscoped')}
           </div>
+          {lastUpdated ? <div className="mono tiny faint">synced {lastUpdated}</div> : null}
         </div>
       </aside>
 
@@ -381,6 +412,16 @@ export function Shell({ connection, logout, onUnauthorized }) {
               state={coreStatus?.bcc?.state || 'unknown'}
               latencyMs={coreStatus?.bcc?.latency_ms}
             />
+            <button
+              type="button"
+              className={`btn btn-sm ${autoRefresh ? 'btn-primary' : ''}`}
+              onClick={() => setAutoRefresh((v) => !v)}
+              title="Toggle 15s live telemetry refresh"
+              aria-pressed={autoRefresh}
+            >
+              {autoRefresh ? <Pause size={12} /> : <Play size={12} />}
+              <span>{autoRefresh ? 'Live' : 'Paused'}</span>
+            </button>
             <button type="button" className="cmd-trigger" onClick={() => setCmdOpen(true)}>
               <Search size={13} />
               <span>Search agents…</span>
@@ -425,6 +466,20 @@ export function Shell({ connection, logout, onUnauthorized }) {
                   <div className="tiny faint">
                     Detected: <span className="mono">{ctx.detectedMode}</span> · localActions: <span className="mono">{String(ctx.localActions)}</span>
                   </div>
+                  {!ctx.isLocalDetected && connection?.token === '__shield_local_proxy__' && onSwitchTenant ? (
+                    <>
+                      <div className="kv-k" style={{ marginTop: 4 }}>Local Backend Tenant</div>
+                      <select
+                        aria-label="Switch local Shield tenant"
+                        value={connection?.tenant || 'tenant-a'}
+                        onChange={(e) => { onSwitchTenant(e.target.value); setMenuOpen(false) }}
+                      >
+                        {LOCAL_CLOUD_TENANTS.map((t) => (
+                          <option key={t} value={t}>{t}</option>
+                        ))}
+                      </select>
+                    </>
+                  ) : null}
                   {!ctx.isLocalDetected && logout ? (
                     <button
                       type="button"
@@ -450,6 +505,11 @@ export function Shell({ connection, logout, onUnauthorized }) {
               coreStatus={coreStatus}
               localData={localData}
               localActions={ctx.localActions}
+              cortexOutbox={cortexOutbox}
+              hermesStatus={hermesStatus}
+              exporterStatus={exporterStatus}
+              opaPolicies={opaPolicies}
+              runtimeResources={runtimeResources}
               onSelectAgent={setSelectedAgent}
               onNavigate={setActiveView}
               onRefresh={loadAll}
@@ -492,6 +552,8 @@ export function Shell({ connection, logout, onUnauthorized }) {
               localActions={ctx.localActions}
               responseLedger={responseLedger}
               edrConnectors={edrConnectors}
+              enforcementOutcomes={enforcementOutcomes}
+              exporterStatus={exporterStatus}
               onRefresh={() => loadAll({ refreshCore: false })}
               onResumeFrozen={(pid) => localApi?.resumeFrozen(pid)}
               onDecideHitl={(id, dec) => localApi?.decideHitl(id, dec)}

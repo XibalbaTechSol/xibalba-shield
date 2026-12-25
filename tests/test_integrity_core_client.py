@@ -225,3 +225,35 @@ def test_local_cockpit_integrity_core_routes_require_bearer() -> None:
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_fetch_status_falls_back_transparently_on_suspended() -> None:
+    clear_cache()
+
+    def fake_fetch(url: str, timeout: float, allow_plain_ok: bool) -> UpstreamResult:
+        if url.startswith("https://bcc.render.test"):
+            return UpstreamResult("suspended", False, 503, 18, url, detail="Render service suspended (HTTP 503)")
+        if url == "http://127.0.0.1:8000/health":
+            return UpstreamResult("online", True, 200, 4, url, data={"status": "online", "mode": "shadow", "opa_reachable": True})
+        if url == "http://127.0.0.1:8000/v1/audit/spool/status":
+            return UpstreamResult("online", True, 200, 3, url, data={"pending": 500000, "max_rows": 500000, "dropped_total": 100})
+        if url.startswith("http://127.0.0.1:8000/v1/audit/spool/receipts"):
+            return UpstreamResult("online", True, 200, 3, url, data={"receipts": []})
+        if url.startswith("https://oracle.render.test"):
+            return UpstreamResult("rate_limited", False, 429, 20, url, detail="Upstream edge rate-limited (HTTP 429)")
+        return UpstreamResult("offline", False, 404, 5, url, detail="not found")
+
+    out = fetch_integrity_core_status(
+        oracle_url="https://oracle.render.test",
+        bcc_url="https://bcc.render.test",
+        bcc_fallback="http://127.0.0.1:8000",
+        fetcher=fake_fetch,
+    )
+    assert out["oracle"]["state"] == "rate_limited"
+    assert out["oracle"]["source_target"] == "primary"
+    assert out["bcc"]["state"] == "online"
+    assert out["bcc"]["source_target"] == "local_fallback"
+    assert out["bcc"]["primary_state"] == "suspended"
+    assert out["bcc"]["url"] == "http://127.0.0.1:8000"
+    assert out["bcc"]["health"]["mode"] == "shadow"
+    assert out["bcc"]["spool"]["pending"] == 500000

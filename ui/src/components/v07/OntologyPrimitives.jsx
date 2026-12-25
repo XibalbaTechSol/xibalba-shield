@@ -264,12 +264,12 @@ export function AgentCard({ agent, onSelect }) {
         }
       }}
     >
-      <div className="row-inline" style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
-        <div style={{ minWidth: 0 }}>
-          <div style={{ fontSize: 14.5, fontWeight: 650, color: 'var(--text)' }}>
+      <div className="row-inline" style={{ justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 8 }}>
+        <div style={{ minWidth: 0, flex: '1 1 160px' }}>
+          <div style={{ fontSize: 14.5, fontWeight: 650, color: 'var(--text)', overflowWrap: 'anywhere' }}>
             {agentPrimaryName(agent)}
           </div>
-          <div className="small muted mono">
+          <div className="small muted mono" style={{ overflowWrap: 'anywhere' }}>
             {agent.handle ? `@${agent.handle}` : 'no handle'}
             {agent.instance_label && agent.instance_label !== agentPrimaryName(agent) ? ` · ${agent.instance_label}` : ''}
           </div>

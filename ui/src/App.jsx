@@ -263,5 +263,20 @@ export default function App() {
     )
   }
 
-  return <Dashboard connection={connection} logout={logout} onUnauthorized={handleUnauthorized} />
+  const handleSwitchTenant = (nextTenant) => {
+    const clean = String(nextTenant || '').trim()
+    if (!clean) return
+    const nextConn = { ...connection, tenant: clean }
+    setConnection(nextConn)
+    writeSession('shield-connection', JSON.stringify(nextConn))
+  }
+
+  return (
+    <Dashboard
+      connection={connection}
+      logout={logout}
+      onUnauthorized={handleUnauthorized}
+      onSwitchTenant={handleSwitchTenant}
+    />
+  )
 }

@@ -24,6 +24,10 @@ export function OverviewView({
   coreStatus,
   localData,
   localActions,
+  cortexOutbox,
+  hermesStatus,
+  exporterStatus,
+  opaPolicies,
   onSelectAgent,
   onNavigate,
   onRefresh,
@@ -51,6 +55,7 @@ export function OverviewView({
 
   const decisions = summary?.latest_decisions || []
   const decisionsByAction = summary?.decisions_by_action || {}
+  const eventClasses = summary?.event_class_counts || {}
   const totalDecisions = Object.values(decisionsByAction).reduce((a, b) => a + Number(b || 0), 0)
   const oracle = coreStatus?.oracle
   const bcc = coreStatus?.bcc
@@ -58,6 +63,13 @@ export function OverviewView({
   const hitlCount = localData?.hitl_pending?.length ?? 0
   const isAirGapped = Boolean(localData?.status?.air_gapped || localData?.kill_switches?.air_gap)
   const protectionMode = localData?.protection?.mode || localData?.status?.enforcement_mode || 'unknown'
+  const expRow = exporterStatus?.exporter_status?.[0] || summary?.exporter_status?.[0]
+  const expState = expRow?.status || {}
+  const outbox = cortexOutbox?.outbox || null
+  const hermes = hermesStatus?.hermes || null
+  const activityBuckets = Array.isArray(localData?.activitySeries?.buckets) ? localData.activitySeries.buckets : []
+  const maxBucket = activityBuckets.reduce((m, b) => Math.max(m, Number(b.total ?? b.count ?? b.events ?? ((b.allowed || 0) + (b.blocked || 0) + (b.escalated || 0)))), 1)
+  const coreTag = (svc) => (svc?.source_target === 'local_fallback' ? `Local Live (Render ${svc.primary_state || 'down'})` : 'Render')
 
   const runLocalAction = async (fn) => {
     setBusy(true)
@@ -75,19 +87,22 @@ export function OverviewView({
       <div className="panel" style={{ padding: '12px 16px' }}>
         <div className="row-inline" style={{ justifyContent: 'space-between', gap: 12 }}>
           <div className="row-inline" style={{ gap: 10 }}>
-            <strong className="small">Integrity Core (Render)</strong>
+            <strong className="small">Integrity Core</strong>
             <UpstreamStatusPill
               label="Oracle"
               state={oracle?.state || 'unknown'}
               latencyMs={oracle?.latency_ms}
-              title={oracle?.detail || oracle?.url || 'https://integrity-oracle.onrender.com'}
+              title={`${coreTag(oracle)} · ${oracle?.detail || oracle?.url || 'https://integrity-oracle.onrender.com'}`}
             />
             <UpstreamStatusPill
               label="BCC"
               state={bcc?.state || 'unknown'}
               latencyMs={bcc?.latency_ms}
-              title={bcc?.detail || bcc?.url || 'https://bcc-middleware.onrender.com'}
+              title={`${coreTag(bcc)} · ${bcc?.detail || bcc?.url || 'https://bcc-middleware.onrender.com'}`}
             />
+            {bcc?.source_target === 'local_fallback' ? (
+              <Pill tone="warn">BCC local fallback (Render {bcc.primary_state || 'down'})</Pill>
+            ) : null}
             {oracle?.directory?.block_number ? (
               <span className="tiny mono muted">
                 Base Sepolia block #{oracle.directory.block_number.toLocaleString()}
@@ -240,41 +255,130 @@ export function OverviewView({
         />
       </section>
 
-      {/* Secondary Row: Recent Decisions (cloud) OR Local Host Resources (local) */}
+      {/* Live Telemetry & Sensor Pipeline Row */}
+      {mode !== 'local' ? (
+        <section className="panel">
+          <div className="panel-head">
+            <div>
+              <h3>Live eBPF Sensor, OPA &amp; Cortex Outbox Pipeline</h3>
+              <p className="tiny muted">Real-time control-plane counters from enrolled endpoints and durable outbox workers.</p>
+            </div>
+            <div className="row-inline" style={{ gap: 6 }}>
+              <Pill tone={expState?.sensors?.attached ? 'ok' : 'muted'}>
+                {expState?.sensors?.attached ? `eBPF: ${expState.sensors.attach_mode || 'attached'}` : 'No active sensor'}
+              </Pill>
+              {opaPolicies?.daemon_status ? (
+                <Pill tone={opaPolicies.daemon_status === 'healthy' ? 'ok' : 'warn'}>
+                  OPA v{opaPolicies.opa_version || '?'} · {opaPolicies.loaded_policy_count ?? 0} policies
+                </Pill>
+              ) : null}
+            </div>
+          </div>
+          <div className="kv-grid">
+            <div className="kv">
+              <div className="kv-k">Decisions Recorded</div>
+              <div className="kv-v mono">{totalDecisions.toLocaleString()}</div>
+            </div>
+            <div className="kv">
+              <div className="kv-k">Event Classes</div>
+              <div className="kv-v mono tiny">{Object.entries(eventClasses).map(([k, v]) => `${k}: ${Number(v).toLocaleString()}`).join(', ') || '—'}</div>
+            </div>
+            <div className="kv">
+              <div className="kv-k">Exporter Queue / Failures</div>
+              <div className="kv-v mono">
+                {expState?.exporter ? `${(expState.exporter.queue_depth ?? 0).toLocaleString()} / ${expState.exporter.export_failures ?? 0}` : '—'}
+              </div>
+            </div>
+            <div className="kv">
+              <div className="kv-k">Cortex Outbox Delivered</div>
+              <div className="kv-v mono">{outbox?.delivered_total != null ? outbox.delivered_total.toLocaleString() : '—'}</div>
+            </div>
+            <div className="kv">
+              <div className="kv-k">Outbox Drops / Dead-Letter</div>
+              <div className="kv-v mono" style={{ color: (outbox?.dead_letter ?? 0) > 0 ? 'var(--warn)' : undefined }}>
+                {outbox ? `${(outbox.capacity_dropped_total ?? 0).toLocaleString()} / ${(outbox.dead_letter ?? 0).toLocaleString()}` : '—'}
+              </div>
+            </div>
+            <div className="kv">
+              <div className="kv-k">Hermes Analyst</div>
+              <div className="kv-v">{hermes ? String(hermes.health || (hermes.healthy ? 'healthy' : 'degraded')) : '—'}</div>
+            </div>
+          </div>
+          {expState?.responders?.capabilities ? (
+            <div className="row-inline" style={{ gap: 6, marginTop: 10, flexWrap: 'wrap' }}>
+              <span className="tiny faint mono">Responders:</span>
+              {Object.entries(expState.responders.capabilities).map(([name, enabled]) => {
+                const isReady = Boolean(expState.responders?.readiness?.ready?.[name])
+                return (
+                  <Pill key={name} tone={isReady ? 'ok' : enabled ? 'warn' : 'muted'}>
+                    {name}: {isReady ? 'ready' : enabled ? 'cap-only' : 'gated'}
+                  </Pill>
+                )
+              })}
+            </div>
+          ) : null}
+        </section>
+      ) : null}
+
+      {/* Secondary Row: Recent Decisions (cloud) OR Local Host Resources & Activity Series (local) */}
       <div className="grid-2">
         <section className="panel" style={{ marginBottom: 0 }}>
           <div className="panel-head">
-            <h3>{mode === 'local' ? 'Host Resources & Posture' : 'Recent Policy Decisions'}</h3>
+            <h3>{mode === 'local' ? 'Host Resources & Live Activity' : 'Recent Policy Decisions'}</h3>
             <button type="button" className="btn btn-sm" onClick={() => onNavigate('response')}>
               View Response
             </button>
           </div>
           {mode === 'local' ? (
-            <div className="kv-grid">
-              <div className="kv">
-                <div className="kv-k">CPU Load</div>
-                <div className="kv-v mono">
-                  {localData?.resources?.cpu_percent !== undefined
-                    ? `${Number(localData.resources.cpu_percent).toFixed(1)}%`
-                    : 'not reported'}
+            <div className="stack">
+              {(() => {
+                const res = localData?.resources?.current || localData?.resources || {}
+                const cpu = res.cpu_pct ?? res.cpu_percent
+                const ram = res.ram_pct ?? res.memory_percent
+                return (
+                  <div className="kv-grid">
+                    <div className="kv">
+                      <div className="kv-k">CPU Load</div>
+                      <div className="kv-v mono">
+                        {cpu !== undefined ? `${Number(cpu).toFixed(1)}%` : 'not reported'}
+                        {res.cpu_cores ? <span className="tiny faint"> ({res.cpu_cores}c · L1 {res.load_1m ?? '—'})</span> : null}
+                      </div>
+                    </div>
+                    <div className="kv">
+                      <div className="kv-k">Memory Usage</div>
+                      <div className="kv-v mono">
+                        {ram !== undefined ? `${Number(ram).toFixed(1)}%` : 'not reported'}
+                        {res.ram_used_gb !== undefined ? <span className="tiny faint"> ({res.ram_used_gb}/{res.ram_total_gb} GB)</span> : null}
+                      </div>
+                    </div>
+                    <div className="kv">
+                      <div className="kv-k">Listening / Exposed Ports</div>
+                      <div className="kv-v mono">{localData?.ports?.listening_count ?? 0} / {localData?.ports?.exposed_count ?? 0}</div>
+                    </div>
+                    <div className="kv">
+                      <div className="kv-k">TCP / Thermal</div>
+                      <div className="kv-v mono">
+                        {res.tcp_established !== undefined ? `${res.tcp_established} est.` : '—'}
+                        {res.cpu_temp_c !== undefined ? ` · ${res.cpu_temp_c}°C` : ''}
+                      </div>
+                    </div>
+                  </div>
+                )
+              })()}
+              {activityBuckets.length > 0 ? (
+                <div>
+                  <div className="kv-k" style={{ marginBottom: 6 }}>Activity Series ({activityBuckets.length} buckets)</div>
+                  <svg viewBox="0 0 320 56" width="100%" height="56" role="img" aria-label="Local host live activity series" style={{ display: 'block', background: 'var(--bg-inset)', borderRadius: 4, border: '1px solid var(--border)' }}>
+                    {activityBuckets.map((b, i) => {
+                      const val = Number(b.total ?? b.count ?? b.events ?? ((b.allowed || 0) + (b.blocked || 0) + (b.escalated || 0)))
+                      const w = Math.max(2, (320 / activityBuckets.length) - 2)
+                      const h = Math.max(2, Math.round((val / maxBucket) * 44))
+                      const x = i * (320 / activityBuckets.length) + 1
+                      return <rect key={b.ts || b.bucket || i} x={x} y={52 - h} width={w} height={h} fill={b.blocked > 0 ? 'var(--err)' : 'var(--accent)'} rx="1" />
+                    })}
+                  </svg>
                 </div>
-              </div>
-              <div className="kv">
-                <div className="kv-k">Memory Usage</div>
-                <div className="kv-v mono">
-                  {localData?.resources?.memory_percent !== undefined
-                    ? `${Number(localData.resources.memory_percent).toFixed(1)}%`
-                    : 'not reported'}
-                </div>
-              </div>
-              <div className="kv">
-                <div className="kv-k">Listening Ports</div>
-                <div className="kv-v mono">{localData?.ports?.listening_count ?? 0}</div>
-              </div>
-              <div className="kv">
-                <div className="kv-k">Posture Status</div>
-                <div className="kv-v">{localData?.posture?.status || localData?.posture?.overall || 'not reported'}</div>
-              </div>
+              ) : null}
             </div>
           ) : decisions.length === 0 ? (
             <div className="small muted">No recent policy decisions recorded for this tenant.</div>
