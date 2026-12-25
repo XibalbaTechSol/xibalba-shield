@@ -338,3 +338,70 @@ def test_known_harness_catalog_matches_oracle_keepers():
         "did:integrity:b812b3dbc5fbbe922ce240c1e48f5852bf4411016c4f708803f3dc550fc50346",
     ):
         assert stale not in dids
+
+
+def test_local_cockpit_serves_unified_ui_dist_with_context_bootstrap(tmp_path):
+    """The unified operator console (ui/dist) is served at 8788 with the
+    local-context bootstrap; the legacy inline cockpit's route spellings
+    (/local/airgap, /local/ports/block) keep working."""
+    dist = tmp_path / "ui-dist"
+    assets = dist / "assets"
+    assets.mkdir(parents=True)
+    (dist / "index.html").write_text(
+        "<!doctype html><html><head><title>Shield</title></head><body>app</body></html>",
+        encoding="utf-8",
+    )
+    (assets / "app.js").write_text("console.log('unified');", encoding="utf-8")
+
+    kp = Keypair.generate()
+    state = LocalCockpitState(device_id="dev-unified-1", device_keypair=kp)
+    state.record_monitored_port(
+        port=4444, bind_address="0.0.0.0", protocol="TCP", state="LISTEN", pid=5188, process_name="node"
+    )
+    server, token = create_local_cockpit_server(state, host="127.0.0.1", port=0, ui_dist_dir=dist)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    auth_headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=5) as resp:
+            page = resp.read().decode("utf-8")
+        assert "__SHIELD_LOCAL_API__" in page
+        assert token in page
+        assert "__SHIELD_UI_CONTEXT__" in page
+        assert '"mode": "local"' in page
+        assert '"localActions": true' in page
+        assert "dev-unified-1" in page
+
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/assets/app.js", timeout=5) as resp:
+            assert resp.status == 200
+            assert "unified" in resp.read().decode("utf-8")
+
+        with pytest.raises(urllib.error.HTTPError) as exc_info:
+            urllib.request.urlopen(f"http://127.0.0.1:{port}/assets/missing.js", timeout=5)
+        assert exc_info.value.code == 404
+
+        # Legacy alias: /local/airgap -> /local/air-gap
+        alias_req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/local/airgap",
+            data=json.dumps({"enabled": True}).encode("utf-8"),
+            headers=auth_headers,
+            method="POST",
+        )
+        with urllib.request.urlopen(alias_req, timeout=5) as resp:
+            assert json.loads(resp.read().decode("utf-8"))["air_gapped"] is True
+
+        # Legacy inline-cockpit port block resolves via the port snapshot.
+        blk_req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/local/ports/block",
+            data=json.dumps({"port": 4444, "proto": "tcp"}).encode("utf-8"),
+            headers=auth_headers,
+            method="POST",
+        )
+        with urllib.request.urlopen(blk_req, timeout=5) as resp:
+            blocked = json.loads(resp.read().decode("utf-8"))
+        assert blocked["ok"] is True
+        assert blocked["destination"] == "0.0.0.0:4444"
+    finally:
+        server.shutdown()
+        server.server_close()

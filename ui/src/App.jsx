@@ -4,8 +4,8 @@ import { Landing } from './components/Landing'
 import { SignIn } from './components/SignIn'
 import { Dashboard } from './components/Dashboard'
 import { DevicePair } from './components/DevicePair'
-import './App.css'
 import { readSession, writeSession, removeSession } from './storage'
+import { resolveUiContext } from './context'
 
 export default function App() {
   const isPairRoute = () => {
@@ -18,8 +18,13 @@ export default function App() {
     }
   }
 
+  // Served by the loopback cockpit (127.0.0.1:8788 bootstrap): the per-boot
+  // bearer is the credential, so there is no Auth0/sign-in gate here.
+  const isLocalCockpit = resolveUiContext().isLocalDetected
+
   const getInitialRouteState = () => {
     try {
+      if (isLocalCockpit) return { view: 'dashboard', mode: 'login' }
       const hash = window.location.hash || ''
       if (isPairRoute()) return { view: 'pair', mode: 'login' }
       if (hash.startsWith('#signup')) return { view: 'signin', mode: 'signup' }
@@ -61,9 +66,17 @@ export default function App() {
     }
   }
 
-  const [connection, setConnection] = useState(() =>
-    JSON.parse(readSession('shield-connection', '{}'))
-  )
+  const [connection, setConnection] = useState(() => {
+    if (isLocalCockpit) {
+      return {
+        tenant: 'local-device',
+        token: '',
+        baseUrl: window.location.origin,
+        account: { display_name: 'Local operator' },
+      }
+    }
+    return JSON.parse(readSession('shield-connection', '{}'))
+  })
   const connect = (conn) => {
     setConnection(conn)
     writeSession('shield-connection', JSON.stringify(conn))
@@ -76,6 +89,7 @@ export default function App() {
   }
 
   useEffect(() => {
+    if (isLocalCockpit) return undefined
     const handleHash = () => {
       const hash = window.location.hash || ''
       if (isPairRoute()) {
@@ -94,9 +108,10 @@ export default function App() {
     }
     window.addEventListener('hashchange', handleHash)
     return () => window.removeEventListener('hashchange', handleHash)
-  }, [])
+  }, [isLocalCockpit])
 
   useEffect(() => {
+    if (isLocalCockpit) return undefined
     // Automatically restore session if returning from Auth0/OAuth or active cookie exists
     const checkOAuthAndSession = async () => {
       const hash = window.location.hash || ''
@@ -159,7 +174,7 @@ export default function App() {
       }
     }
     checkOAuthAndSession()
-  }, [])
+  }, [isLocalCockpit])
 
   const signOutLocally = (notice = '') => {
     const textNotice = typeof notice === 'string' ? notice : ''
@@ -176,6 +191,7 @@ export default function App() {
   // User-initiated sign-out. The session lives in an HttpOnly cookie this code cannot see, so the
   // server call is the only way to revoke it and clear the cookie. Gate on the tenant alone.
   const logout = async (notice = '') => {
+    if (isLocalCockpit) return
     if (connection.tenant) {
       try {
         await new ShieldApi(connection.baseUrl, connection.tenant, connection.token).auth(
@@ -194,6 +210,7 @@ export default function App() {
   // to another one) would otherwise end the live session of the tab the user is working in.
   // Ask the server who this browser is now, and only sign this tab out locally.
   const handleUnauthorized = async () => {
+    if (isLocalCockpit) return
     if (connection.token) {
       // Machine-minted admin token, not a cookie session: nothing shared to protect.
       await logout('Session expired. Sign in again to reconnect to this tenant.')
@@ -246,5 +263,20 @@ export default function App() {
     )
   }
 
-  return <Dashboard connection={connection} logout={logout} onUnauthorized={handleUnauthorized} />
+  const handleSwitchTenant = (nextTenant) => {
+    const clean = String(nextTenant || '').trim()
+    if (!clean) return
+    const nextConn = { ...connection, tenant: clean }
+    setConnection(nextConn)
+    writeSession('shield-connection', JSON.stringify(nextConn))
+  }
+
+  return (
+    <Dashboard
+      connection={connection}
+      logout={logout}
+      onUnauthorized={handleUnauthorized}
+      onSwitchTenant={handleSwitchTenant}
+    />
+  )
 }

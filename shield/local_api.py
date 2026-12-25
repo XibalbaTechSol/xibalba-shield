@@ -32,9 +32,11 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from integrity_sdk.did import Keypair
+
+from .integrity_core_client import fetch_integrity_core_agent, fetch_integrity_core_status
 
 from .a2a import (
     DEFAULT_CRYPTO_SUITE,
@@ -2097,9 +2099,11 @@ def create_local_cockpit_server(
 ) -> tuple[ThreadingHTTPServer, str]:
     """Create a loopback-only HTTP server for the Small Local Console.
 
-    When ``device-app/dist`` is available (via ``ui_dist_dir`` or auto-detected
-    beside the repo), serves the exact same built React UI as the native Tauri
-    desktop app so Desktop and Local Loopback are 100% identical.
+    When a built React UI is available (via ``ui_dist_dir``, ``SHIELD_UI_DIR``,
+    or auto-detected beside the repo), serves it with the loopback bootstrap
+    (``__SHIELD_LOCAL_API__`` token + ``__SHIELD_UI_CONTEXT__``). Preference
+    order: the unified operator console in ``ui/dist``, then the Tauri
+    ``device-app/dist``, then the minimal inline cockpit HTML fallback.
     Refuses any non-loopback host fail-closed.
     """
     if host not in LOOPBACK_HOSTS:
@@ -2111,9 +2115,18 @@ def create_local_cockpit_server(
         if (candidate / "index.html").is_file():
             dist_root = candidate
     else:
-        default_dist = (Path(__file__).resolve().parent.parent / "device-app" / "dist").resolve()
-        if (default_dist / "index.html").is_file():
-            dist_root = default_dist
+        repo_root = Path(__file__).resolve().parent.parent
+        candidates: list[Path] = []
+        env_ui_dir = os.environ.get("SHIELD_UI_DIR", "").strip()
+        if env_ui_dir:
+            candidates.append(Path(env_ui_dir).expanduser())
+        candidates.append(repo_root / "ui" / "dist")
+        candidates.append(repo_root / "device-app" / "dist")
+        for candidate in candidates:
+            resolved = candidate.resolve()
+            if (resolved / "index.html").is_file():
+                dist_root = resolved
+                break
 
     token = bearer_token or secrets.token_urlsafe(32)
     if token_path is not None:
@@ -2202,9 +2215,16 @@ def create_local_cockpit_server(
             if path == "/":
                 if dist_root is not None:
                     index_html = (dist_root / "index.html").read_text(encoding="utf-8")
+                    ui_context = {
+                        "mode": "local",
+                        "deviceId": state.device_id,
+                        "cloudUrl": state.cloud_console_url,
+                        "features": {"localActions": True, "cloudTenant": False},
+                    }
                     bootstrap = (
                         f"<script>window.__SHIELD_LOCAL_API__ = "
-                        f"{{ baseUrl: '', token: {json.dumps(token)} }};</script>"
+                        f"{{ baseUrl: '', token: {json.dumps(token)} }};"
+                        f"window.__SHIELD_UI_CONTEXT__ = {json.dumps(ui_context)};</script>"
                     )
                     if "</head>" in index_html:
                         index_html = index_html.replace("</head>", bootstrap + "\n</head>", 1)
@@ -2350,6 +2370,17 @@ def create_local_cockpit_server(
             if path == "/local/cortex/scopes":
                 self._send_json({"scopes": fetch_super_cortex_scopes()})
                 return
+            if path == "/local/integrity-core/status":
+                qs = parse_qs(urlparse(self.path).query)
+                force = str((qs.get("refresh") or [""])[0]).lower() in ("1", "true", "yes")
+                self._send_json(fetch_integrity_core_status(force_refresh=force))
+                return
+            if path.startswith("/local/integrity-core/agent/"):
+                qs = parse_qs(urlparse(self.path).query)
+                did_arg = unquote(path.removeprefix("/local/integrity-core/agent/")).strip()
+                force = str((qs.get("refresh") or [""])[0]).lower() in ("1", "true", "yes")
+                self._send_json(fetch_integrity_core_agent(did_arg, force_refresh=force))
+                return
             if path.startswith("/local/xns/resolve/"):
                 handle_arg = path.removeprefix("/local/xns/resolve/").strip()
                 res = resolve_gcloud_xns(handle_arg)
@@ -2376,6 +2407,12 @@ def create_local_cockpit_server(
             if body is None:
                 self._send_json({"error": "invalid json body"}, status=HTTPStatus.BAD_REQUEST)
                 return
+
+            # Canonicalize legacy inline-cockpit route spellings.
+            if path == "/local/airgap":
+                path = "/local/air-gap"
+            elif path == "/local/agents/quarantine":
+                path = "/local/quarantine/agent"
 
             if path == "/local/xns/claim":
                 handle_val = str(body.get("handle") or "").strip()
@@ -2414,6 +2451,37 @@ def create_local_cockpit_server(
             if path == "/local/quarantine/release":
                 res = state.release_agent_quarantine(agent_id=str(body.get("agent_id") or ""))
                 self._send_json(res)
+                return
+
+            if path == "/local/ports/block":
+                # Legacy inline-cockpit spelling: block by listening port.
+                # Resolve the bind address from the live port snapshot, then
+                # record the destination blocked exactly like a flow block.
+                try:
+                    want_port = int(body.get("port") or 0)
+                except (TypeError, ValueError):
+                    self._send_json({"error": "valid port is required"}, status=HTTPStatus.BAD_REQUEST)
+                    return
+                want_proto = str(body.get("proto") or body.get("protocol") or "tcp").upper()
+                match = next(
+                    (p for p in state.ports_snapshot()["ports"]
+                     if int(p["port"]) == want_port and str(p["protocol"]).upper() == want_proto),
+                    None,
+                )
+                if match is None:
+                    self._send_json({"error": f"no listening {want_proto} port {want_port}"}, status=HTTPStatus.NOT_FOUND)
+                    return
+                try:
+                    res = state.block_network_flow(
+                        dst_ip=str(match["bind_address"]),
+                        dst_port=want_port,
+                        agent_id="",
+                        reason="operator_blocked_port",
+                    )
+                except (ValueError, TypeError) as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
+                    return
+                self._send_json({**res, "port": want_port, "protocol": want_proto})
                 return
 
             if path == "/local/agent-network/block":

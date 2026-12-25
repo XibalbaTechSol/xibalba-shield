@@ -2219,6 +2219,25 @@ def make_handler(
                 )
                 return
 
+            if parsed.path == "/api/shield/integrity-core/status":
+                tenant_id = self._tenant_from_query_or_error(query)
+                if tenant_id is None or not self._require_admin(tenant_id=tenant_id):
+                    return
+                from shield.integrity_core_client import fetch_integrity_core_status
+                force = str((query.get("refresh") or [""])[0]).lower() in ("1", "true", "yes")
+                self._send_json(fetch_integrity_core_status(force_refresh=force))
+                return
+
+            if parsed.path.startswith("/api/shield/integrity-core/agent/"):
+                tenant_id = self._tenant_from_query_or_error(query)
+                if tenant_id is None or not self._require_admin(tenant_id=tenant_id):
+                    return
+                from shield.integrity_core_client import fetch_integrity_core_agent
+                did = unquote(parsed.path.removeprefix("/api/shield/integrity-core/agent/")).strip()
+                force = str((query.get("refresh") or [""])[0]).lower() in ("1", "true", "yes")
+                self._send_json(fetch_integrity_core_agent(did, force_refresh=force))
+                return
+
             if parsed.path.startswith("/api/shield/response-ledger/"):
                 intent_hash = parsed.path.removeprefix("/api/shield/response-ledger/")
                 tenant_id = self._tenant_from_query_or_error(query)
