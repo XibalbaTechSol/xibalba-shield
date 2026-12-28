@@ -2,7 +2,7 @@
 
 POST /classify {kind, text, path, process, file_magic, entropy}
   -> {label, confidence, rationale, signals}
-GET /healthz -> {status, model_id}
+GET /healthz (alias /health) -> {status, model_id}
 
 Stdlib HTTP server; model inference via transformers+peft when installed.
 Fails closed: any parse/inference error returns UNKNOWN (client escalates).
@@ -78,7 +78,7 @@ def make_handler(service: SlmService):
             self.wfile.write(body)
 
         def do_GET(self):
-            if self.path == "/healthz":
+            if self.path in ("/healthz", "/health"):
                 self._send(200, {"status": "ok", "model_id": service.model_id})
             else:
                 self._send(404, {"error": "not found"})
