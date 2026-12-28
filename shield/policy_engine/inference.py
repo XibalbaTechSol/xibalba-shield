@@ -11,7 +11,7 @@ import json
 import os
 from dataclasses import dataclass
 from urllib.error import URLError
-from urllib.request import Request, urlopen
+from urllib.request import Request
 from typing import Any, Mapping
 
 from integrity_sdk.core.decision_trace import DecisionEnvelope, FixtureJevProvider, JevAnalysis, JevProvider

@@ -31,7 +31,7 @@ dependencies = [
     "httpx>=0.27.0",
     # shield/nurse_rachel/vault.py AES-256-GCM payload encryption at rest (direct use;
     # previously only transitive via pyjwt[crypto], now via xibalba-auth0).
-    "cryptography>=42",
+    "cryptography>=50.0.0",
     "jsonschema>=4.23.0",
     "psycopg[binary]>=3.1.0",
     "requests>=2.34.2",
@@ -47,7 +47,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "pytest-asyncio>=0.24"]
+dev = ["pytest>=8.3.0", "pytest-asyncio>=0.24", "ruff>=0.17.0,<0.18.0"]
 
 [project.scripts]
 shield = "shield.cli:main"

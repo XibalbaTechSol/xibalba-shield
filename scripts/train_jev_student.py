@@ -196,7 +196,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[SMOKE] capping silver rows at {args.smoke_train}", file=sys.stderr)
 
     texts, labels, weights = load_silver(args.data, max_rows=args.smoke_train or None)
-    print(f"loaded {len(texts)} silver rows; labels: { {l: labels.count(i) for i, l in enumerate(LABELS)} }")
+    print(f"loaded {len(texts)} silver rows; labels: { {item: labels.count(i) for i, item in enumerate(LABELS)} }")
     train(texts, labels, weights, args.model, args.out, args.epochs, args.seed, args.smoke_train)
     return 0
 

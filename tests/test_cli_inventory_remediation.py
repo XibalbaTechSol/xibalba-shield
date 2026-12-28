@@ -1,7 +1,5 @@
 import json
 import time
-from pathlib import Path
-import pytest
 
 from shield.cli import main
 from shield.advisories import sign_advisory_source

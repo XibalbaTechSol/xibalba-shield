@@ -2,15 +2,12 @@
 operator resume path. Real ActionBroker, real subprocess, real signals -- the only injected
 piece is a recording sink, because that is the seam the router itself exposes."""
 from __future__ import annotations
-
 import os
 import signal
 import subprocess
 import sys
 import time
-
 import pytest
-
 from shield.agent_core.action_broker import ActionBroker
 from shield.agent_core.registry import AgentRegistry, DeviceContext
 from shield.agent_core.router import EventRouter
@@ -19,6 +16,18 @@ from shield.policy_engine import PolicyEngine
 from shield.schemas.events import (
     Activity, EnforcementOutcome, ProcessActivity, ProcessInfo,
 )
+import json
+import threading
+import urllib.request
+from http.server import ThreadingHTTPServer
+from shield.backend.api import make_handler
+from shield.backend.store import ShieldStore
+import json as _json
+import stat
+from shield.agent_core.outcome_log import LocalOutcomeLog, fan_out
+
+
+
 
 posix_only = pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals")
 
@@ -108,13 +117,7 @@ def test_shield_resume_reports_a_missing_process(capsys, tmp_path):
 
 # ---- end to end: freeze -> `shield resume` -> backend metrics ---------------------------------
 
-import json
-import threading
-import urllib.request
-from http.server import ThreadingHTTPServer
 
-from shield.backend.api import make_handler
-from shield.backend.store import ShieldStore
 
 _ADMIN = "e2e-admin-token"
 
@@ -168,10 +171,7 @@ def test_resume_is_recorded_and_counts_toward_false_freeze_rate(tmp_path):
 
 # ---- local outcome log: what the device-side app reads ----------------------------------------
 
-import json as _json
-import stat
 
-from shield.agent_core.outcome_log import LocalOutcomeLog, fan_out
 
 
 def test_local_outcome_log_appends_json_lines_with_private_permissions(tmp_path):
@@ -179,7 +179,7 @@ def test_local_outcome_log_appends_json_lines_with_private_permissions(tmp_path)
     assert log.append({"event_id": "e1", "pid": 4242, "action": "freeze", "completed": True})
     assert log.append({"event_id": "e2", "pid": None, "action": "contain", "completed": False})
     lines = (tmp_path / "sub" / "outcomes.jsonl").read_text().splitlines()
-    assert [_json.loads(l)["event_id"] for l in lines] == ["e1", "e2"]
+    assert [_json.loads(item)["event_id"] for item in lines] == ["e1", "e2"]
     if sys.platform != "win32":
         # Outcomes name processes on the device: file 0600, directory 0700.
         assert stat.S_IMODE((tmp_path / "sub" / "outcomes.jsonl").stat().st_mode) == 0o600

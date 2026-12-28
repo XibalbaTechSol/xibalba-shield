@@ -203,7 +203,6 @@ def test_cortex_outbox_rejects_when_storage_ceiling_is_reached(tmp_path, monkeyp
 def test_outbox_size_counts_live_pages_not_freed_space(tmp_path, monkeypatch):
     """Pruned rows leave free pages in the file; capacity must track live data only
     (regression: a 2-row outbox with ~13 MB of free pages dropped every event)."""
-    import sqlite3
     from shield.agent_core import cortex_memory
 
     monkeypatch.setenv("XIBALBA_CORTEX_OUTBOX", str(tmp_path / "outbox.sqlite3"))
@@ -239,7 +238,7 @@ def test_cortex_publishes_only_material_decisions_by_default(tmp_path, monkeypat
         base_url="http://127.0.0.1:1", token="t", agent_id="did:integrity:a",
         device_id="d", outbox_path=tmp_path / "outbox.sqlite3",
     )
-    event = SimpleNamespace(to_dict=lambda: {"class": "process_activity", "event_id": "evt-1"})
+    SimpleNamespace(to_dict=lambda: {"class": "process_activity", "event_id": "evt-1"})
     for i, action in enumerate(["log_only", "contain", "log_only", "deny", "escalate"]):
         # event_ref as an attribute, like the real PolicyDecision: the outbox row id
         # is derived from it, so each decision gets its own row.

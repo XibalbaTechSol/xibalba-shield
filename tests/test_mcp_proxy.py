@@ -5,7 +5,7 @@ from __future__ import annotations
 import io
 import json
 
-from shield.mcp_proxy import MCP_BLOCKED_ERROR_CODE, MCPProxy, MCPToolDecision, run_stdio_mcp_proxy
+from shield.mcp_proxy import MCP_BLOCKED_ERROR_CODE, MCPProxy, run_stdio_mcp_proxy
 
 
 class _RecordingA2A:

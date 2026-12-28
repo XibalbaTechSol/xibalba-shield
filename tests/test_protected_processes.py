@@ -94,21 +94,24 @@ def test_deleted_binary_suffix_is_handled(proc):
 def test_cgroup_with_protected_member_is_refused(proc, tmp_path):
     _add_proc(proc, 706, "/usr/bin/python3")
     _add_proc(proc, 707, "/usr/sbin/sshd")
-    cg = tmp_path / "cg"; cg.mkdir()
+    cg = tmp_path / "cg"
+    cg.mkdir()
     (cg / "cgroup.procs").write_text("706\n707\n")
     with pytest.raises(ProtectedProcessError):
         _guard(proc).assert_cgroup_allowed(cg)
 
 
 def test_cgroup_with_unreadable_membership_fails_closed(proc, tmp_path):
-    cg = tmp_path / "cg"; cg.mkdir()  # no cgroup.procs
+    cg = tmp_path / "cg"
+    cg.mkdir()  # no cgroup.procs
     with pytest.raises(ProtectedProcessError, match="fail closed"):
         _guard(proc).assert_cgroup_allowed(cg)
 
 
 def test_cgroup_of_ordinary_members_is_allowed(proc, tmp_path):
     _add_proc(proc, 708, "/usr/bin/python3")
-    cg = tmp_path / "cg"; cg.mkdir()
+    cg = tmp_path / "cg"
+    cg.mkdir()
     (cg / "cgroup.procs").write_text("708\n")
     _guard(proc).assert_cgroup_allowed(cg)
 
@@ -159,8 +162,10 @@ def test_resume_is_never_blocked_so_recovery_always_works(proc):
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals")
 def test_cgroup_freeze_refused_when_member_protected(proc, tmp_path):
     _add_proc(proc, 803, "/usr/sbin/sshd")
-    cg = tmp_path / "cg"; cg.mkdir()
-    (cg / "cgroup.freeze").write_text("0\n"); (cg / "cgroup.procs").write_text("803\n")
+    cg = tmp_path / "cg"
+    cg.mkdir()
+    (cg / "cgroup.freeze").write_text("0\n")
+    (cg / "cgroup.procs").write_text("803\n")
     b = _broker(proc, [], enable_cgroup=True)
     with pytest.raises(ProtectedProcessError):
         b.freeze_cgroup(cg)

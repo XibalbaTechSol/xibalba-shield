@@ -8,7 +8,6 @@ import threading
 import time
 import urllib.request
 import urllib.error
-import pytest
 
 from integrity_sdk.did import Keypair
 

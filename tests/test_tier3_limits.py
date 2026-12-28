@@ -5,7 +5,8 @@ from shield.schemas.events import Decision, EscalationResponse
 def resp(): return EscalationResponse(Decision("contain"), verdict="release")
 
 def test_kill_switch_disables_actuation_but_records(tmp_path):
-    flag = tmp_path / "disable"; flag.touch()
+    flag = tmp_path / "disable"
+    flag.touch()
     out = Tier3Consumer(tmp_path / "db", mode="enforce", action_broker=object(), disabled_flag_path=flag).apply(resp())
     assert not out.applied and out.reason == "tier3_disabled"
 

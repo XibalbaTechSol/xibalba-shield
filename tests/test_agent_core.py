@@ -12,7 +12,6 @@ from shield.schemas.events import (
     ProcessActivity,
     ProcessInfo,
 )
-from shield.schemas.policy_rule import PolicyRule
 
 from unittest.mock import patch
 

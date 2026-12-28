@@ -14,7 +14,6 @@ from shield.backend.api import (
 )
 from shield.sensors.network import (
     ProcNetTcpSensor,
-    RealLinuxNetworkSensor,
     SUSPICIOUS_OUTBOUND_PORTS,
 )
 

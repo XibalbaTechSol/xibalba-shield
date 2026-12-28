@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Protocol
-from urllib.request import Request, urlopen
+from urllib.request import Request
 
 from integrity_sdk.did import Keypair
 

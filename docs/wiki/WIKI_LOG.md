@@ -696,3 +696,11 @@
   projection already stated this). Test docstring aligned.
 - README ecosystem topology: five repositories, `pca-os` added as downstream
   agency product.
+
+## 2026-12-28 — Ontology concept page
+
+- Added `docs/wiki/concepts/ontology.md`: the shared `xb:` vocabulary
+  package (module layout, subject/identity/principal/instance model,
+  immunity vocabulary + TERMS allowlist rule, fleet snapshot/projection,
+  guardrail stack, v0.8.0 tag pinning). Linked from README's new Ontology
+  section; index + TOC synced.

@@ -15,10 +15,8 @@ an architectural limitation, not fabricated as a test that doesn't actually exer
 
 from __future__ import annotations
 
-import os
 from unittest.mock import MagicMock, patch
 
-import pytest
 
 from shield.agent_core.registry import AgentRegistry, DeviceContext
 from shield.agent_core.router import EventRouter
@@ -184,7 +182,7 @@ def test_export_decision_still_returns_a_clean_failure_when_disk_is_also_full(mo
     combine into). export_decision() must still return its normal failure dict, not
     raise a second, unrelated exception that masks the original submission failure."""
     from shield.integrity_exporter import IntegrityExporter
-    from shield.schemas.events import Activity as EvActivity, Decision, EventRef, PolicyDecision, RuleRef
+    from shield.schemas.events import Decision, EventRef, PolicyDecision, RuleRef
 
     mock_load_did.return_value = ("did:test:agent", object(), {})
     mock_bcc.NonceStore.return_value = MagicMock(next=MagicMock(return_value="nonce-1"))
@@ -303,7 +301,7 @@ def test_a_fresh_exporter_instance_after_restart_delivers_what_the_old_one_spool
     constructed pointed at the same durable spool path -- the real continuity guarantee
     a durable, disk-backed spool exists to provide."""
     from shield.integrity_exporter import IntegrityExporter
-    from shield.schemas.events import Activity as EvActivity, Decision, EventRef, PolicyDecision, RuleRef
+    from shield.schemas.events import Decision, EventRef, PolicyDecision, RuleRef
 
     mock_load_did.return_value = ("did:test:agent", object(), {})
     mock_bcc.NonceStore.return_value = MagicMock(next=MagicMock(return_value="nonce-1"))

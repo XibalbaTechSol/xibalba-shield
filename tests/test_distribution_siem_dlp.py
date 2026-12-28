@@ -13,7 +13,7 @@ from shield.agent_core.eventlog import EventLog
 from shield.config import ConfigError, DeviceConfig, fetch_tenant_policy, load_device_config, load_policy_bundle
 from integrity_sdk.security.redactor import classify_metadata
 from shield.integrations.siem import export_decision_log_to_jsonl, post_decision_log_to_webhook
-from shield.schemas.events import Activity, EventRef, PolicyDecision, ProcessActivity, ProcessInfo, RuleRef, Decision
+from shield.schemas.events import EventRef, PolicyDecision, RuleRef, Decision
 
 
 def _decision(action: str = "allow") -> PolicyDecision:

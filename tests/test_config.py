@@ -12,7 +12,7 @@ import json
 
 import pytest
 
-from shield.config import ConfigError, DeviceConfig, load_device_config, load_policy_bundle, load_policy_rules, sign_policy_bundle
+from shield.config import ConfigError, load_device_config, load_policy_bundle, load_policy_rules, sign_policy_bundle
 
 
 # ---- load_policy_rules ----
@@ -286,7 +286,7 @@ def test_require_signed_policy_rejects_an_invalidly_signed_bundle(tmp_path):
     from integrity_sdk.did import Keypair
 
     keypair = Keypair.generate()
-    other = Keypair.generate()
+    Keypair.generate()
     doc = sign_policy_bundle(_real_policy(), keypair)
     path = tmp_path / "rules.json"
     path.write_text(json.dumps(doc))
