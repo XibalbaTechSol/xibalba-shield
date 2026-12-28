@@ -240,7 +240,7 @@ def load_snapshot_memberships(
             skipped += 1
             continue
         state_ref = graph.value(membership, term("registrationState"))
-        # v0.6: runsOn/deploymentScope live on AgentInstance, not on the durable agent.
+        # v0.6/v0.7: runsOn/deploymentScope live on AgentInstance, not on the durable agent.
         scope_ref = graph.value(agent_ref, term("deploymentScope"))
         host_refs = []
         for instance in graph.subjects(term("instanceOf"), agent_ref):
