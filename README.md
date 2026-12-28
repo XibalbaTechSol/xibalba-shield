@@ -1,8 +1,25 @@
 # Xibalba Shield
 
+[![CI](https://github.com/XibalbaTechSol/xibalba-shield/actions/workflows/ci.yml/badge.svg)](https://github.com/XibalbaTechSol/xibalba-shield/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 > **"The EDR detects and acts. Shield proves who acted, under what authority, and that the record is untampered."**
 
 Xibalba Shield provides boundary gating and verifiable response governance for autonomous AI agents and enterprise endpoints.
+
+## Quick start for developers
+
+Prerequisites: Python 3.12 with [uv](https://docs.astral.sh/uv/) (Linux recommended for sensor/eBPF tests).
+
+```bash
+git clone https://github.com/XibalbaTechSol/xibalba-shield.git
+cd xibalba-shield
+make setup      # venv (system-site-packages) + pip install -e ".[dev]"
+make test       # .venv/bin/python -m pytest
+make e2e        # root-free validation harness (live checks SKIP when absent)
+make check      # test + e2e
+```
+
+Full guide: [Quickstart](#quickstart) below · Spec: [SPECIFICATION.md](SPECIFICATION.md) · Plan: [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) · Contributing: [CONTRIBUTING.md](CONTRIBUTING.md) · Security: [SECURITY.md](SECURITY.md)
 
 > **Readiness:** Shield is a **pilot**, not production-ready. The hosted console is a pilot deployment; capabilities below describe what the code does today, with limitations stated where they matter. See `SECURITY.md` and the [wiki](docs/wiki/index.md) before representing Shield to a customer, pilot, or auditor. Pricing is **suggested, not decided** (see [Billing](#billing-and-pricing-status)); live Stripe billing is deferred.
 
@@ -429,7 +446,7 @@ docs/                  Design docs, runbooks, audits, pilot metrics
 Use a virtual environment with system packages visible if you want to run eBPF-related tests, because BCC is installed by the OS, not pip.
 
 ```bash
-cd /home/xibalba/Projects/xibalba-shield
+cd xibalba-shield   # after cloning; or run from your existing checkout
 uv venv --system-site-packages .venv
 uv pip install -e ".[dev]" --python .venv/bin/python
 .venv/bin/python -m pytest
@@ -884,7 +901,7 @@ With live `bcc_middleware`:
 ```bash
 cd /home/xibalba/Projects/integrity-core
 docker compose up -d --wait postgres redis opa oracle-backend bcc-middleware
-cd /home/xibalba/Projects/xibalba-shield
+cd xibalba-shield   # after cloning; or run from your existing checkout
 python3 scripts/e2e_validate.py --bcc-url http://localhost:8000
 ```
 
