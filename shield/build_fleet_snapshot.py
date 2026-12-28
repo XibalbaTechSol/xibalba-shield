@@ -163,7 +163,7 @@ def control_plane_config(
             "did": entry["did"],
             "deployment_scope": entry["deployment_scope"],
             "asserted_by": "local-control-plane",
-            "registration_state": "Registered" if entry["registered"] else "PendingVerification",
+            "registration_state": "RegistrationStateRegistered" if entry["registered"] else "RegistrationStatePendingVerification",
         }
         if entry.get("handle"):
             agent["handle"] = entry["handle"]
@@ -248,20 +248,22 @@ def build_snapshot_graph(
             did = str(oracle.get("id") or oracle.get("did") or did)
             agent_node = URIRef(did)
             tail = hashlib.sha256(did.encode("utf-8")).hexdigest()[:16]
-            subject_node = XBI[f"subject/{tail}"]
             identity_node = XBI[f"identity/{tail}"]
 
+            # v0.8: the Agent *is* its Subject -- no separate subject node.
+            # The Identity credential links back to the agent itself.
             graph.add((agent_node, RDF.type, XB.Agent))
-            graph.add((subject_node, RDF.type, XB.Subject))
-            graph.add((agent_node, XB.hasSubject, subject_node))
+            graph.add((agent_node, RDF.type, XB.Subject))
             graph.add((identity_node, RDF.type, XB.Identity))
-            graph.add((identity_node, XB.hasSubject, subject_node))
+            graph.add((identity_node, XB.hasSubject, agent_node))
             graph.add((identity_node, XB.identityDid, Literal(did, datatype=XSD.string)))
             graph.add((
                 identity_node,
                 XB.didClass,
-                XB.SubjectId if did.startswith("did:integrity:agent:") else XB.LegacyKeyId,
+                XB.DidClassSubject if did.startswith("did:integrity:agent:") else XB.DidClassKey,
             ))
+            graph.add((agent_node, XB.didClass, XB.DidClassSubject if did.startswith("did:integrity:agent:") else XB.DidClassKey))
+            graph.add((agent_node, XB.hasIdentity, identity_node))
             graph.add((agent_node, XB.activeIdentity, identity_node))
             graph.add((agent_node, XB.currentDid, Literal(did, datatype=XSD.string)))
             display = entry.get("display_name") or oracle.get("name") or oracle.get("handle") or handle
@@ -295,13 +297,18 @@ def build_snapshot_graph(
             graph.add((membership, RDF.type, XB.FleetMembership))
             graph.add((membership, XB.memberAgent, agent_node))
             graph.add((membership, XB.memberOf, tenant_node))
+            # Canonical RegistrationState* individuals (v0.8); legacy bare
+            # labels (Registered/PendingVerification/Expired) still accepted.
             state = {
-                "registered": XB.Registered,
-                "pendingverification": XB.PendingVerification,
-                "expired": XB.Expired,
+                "registered": XB.RegistrationStateRegistered,
+                "registrationstateregistered": XB.RegistrationStateRegistered,
+                "pendingverification": XB.RegistrationStatePendingVerification,
+                "registrationstatependingverification": XB.RegistrationStatePendingVerification,
+                "expired": XB.RegistrationStateExpired,
+                "registrationstateexpired": XB.RegistrationStateExpired,
             }.get(
                 str(entry.get("registration_state") or "registered").lower().replace("_", "").replace(" ", ""),
-                XB.Registered,
+                XB.RegistrationStateRegistered,
             )
             graph.add((membership, XB.registrationState, state))
             graph.add((membership, XB.observedOn, Literal(surface)))
@@ -339,7 +346,7 @@ def build_snapshot_graph(
                         "bindingrevoked": XB.BindingRevoked,
                     }.get(raw_state, XB.BindingPending)
                     graph.add((b_node, RDF.type, XB.Erc8004Identity))
-                    graph.add((b_node, XB.hasSubject, subject_node))
+                    graph.add((b_node, XB.hasSubject, agent_node))
                     graph.add((b_node, XB.erc8004Registry, Literal(registry, datatype=XSD.string)))
                     graph.add((b_node, XB.chainId, Literal(int(chain_id), datatype=XSD.nonNegativeInteger)))
                     graph.add((b_node, XB.erc8004TokenId, Literal(int(token_id), datatype=XSD.nonNegativeInteger)))

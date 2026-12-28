@@ -1,11 +1,15 @@
-"""Projection of Shield Mesh records onto the unified Xibalba ontology (``xb:``; v0.7 pin).
+"""Projection of Shield Mesh records onto the unified Xibalba ontology (``xb:``; v0.8 pin).
 
 The ontology is owned by ``xibalba-ontology``; Shield must not mint new ``xb:`` terms.
-This module only *reuses* existing terms:
+Fleet/mesh projections delegate to the canonical ``xibalba_ontology.adapters``
+(``membership_to_graph``, ``antibody_to_graph``, ``bundle_to_graph``); this module
+keeps the Shield-side contracts (content-free mesh records, pseudonymous reporter,
+bitemporal received/created stamps) as thin wrappers around them. Terms reused:
 
-- subject/identity (v0.6 axis, current in v0.7): ``xb:Agent``, ``xb:Subject``, ``xb:Identity``,
-  ``xb:hasSubject``, ``xb:activeIdentity``, ``xb:identityDid``, ``xb:currentDid``,
-  ``xb:didClass`` (``xb:SubjectId`` / ``xb:LegacyKeyId``);
+- subject/identity (v0.8: an Agent *is* its Subject): ``xb:Agent``, ``xb:Subject``,
+  ``xb:Identity``, ``xb:hasSubject``, ``xb:hasIdentity``, ``xb:activeIdentity``,
+  ``xb:identityDid``, ``xb:currentDid``, ``xb:didClass``
+  (``xb:DidClassSubject`` / ``xb:DidClassKey``);
 - principal/control: ``xb:Principal``, ``xb:controlledBy``, ``xb:actsFor``;
 - instance and placement: ``xb:AgentInstance``, ``xb:instanceOf``, ``xb:runsOn``,
   ``xb:deploymentScope``, ``xb:Host``;
@@ -23,14 +27,13 @@ This module only *reuses* existing terms:
   ``xb:ControlZone`` (``GreenZone``/``YellowZone``/``RedZone``).
 
 Mesh-specific vocabulary (``behavior_class``, capability classes, bundle rules)
-stays Shield-internal until the ontology owner extends the shared model. The DID
-binding stays endpoint-side: the mesh-side record never asserts ``xb:did`` for a
-pseudonymous reporter.
+is first-class in the ontology since v0.8 (``ontology/immunity.ttl``); Shield's
+schema remains the content-free source. The DID binding stays endpoint-side: the
+mesh-side record never asserts a DID for a pseudonymous reporter.
 """
 
 from __future__ import annotations
 
-import hashlib
 import json
 from dataclasses import dataclass
 from typing import Iterable
@@ -56,6 +59,7 @@ TERMS: frozenset[str] = frozenset(
         "Subject",
         "Identity",
         "hasSubject",
+        "hasIdentity",
         "activeIdentity",
         "identityDid",
         "currentDid",
@@ -66,8 +70,8 @@ TERMS: frozenset[str] = frozenset(
         "instanceOf",
         "didClass",
         "DidClass",
-        "SubjectId",
-        "LegacyKeyId",
+        "DidClassSubject",
+        "DidClassKey",
         "runsOn",
         "deploymentScope",
         "DedicatedLocal",
@@ -84,7 +88,9 @@ TERMS: frozenset[str] = frozenset(
         "LivenessUnknown",
         "memberAgent",
         "memberOf",
-        "Registered",
+        "RegistrationStateRegistered",
+        "RegistrationStatePendingVerification",
+        "RegistrationStateExpired",
         "hostName",
         # account / workspace
         "Account",
@@ -122,6 +128,94 @@ TERMS: frozenset[str] = frozenset(
         "GreenZone",
         "YellowZone",
         "RedZone",
+        # immunity mesh (v0.8 first-class vocabulary; emitted via the canonical
+        # antibody_to_graph / bundle_to_graph adapters)
+        "Antibody",
+        "antibodyDescriptor",
+        "antibodyLabel",
+        "AntibodyLabelMalicious",
+        "antibodyNonce",
+        "BehaviorDescriptor",
+        "behaviorClass",
+        "BehaviorClassReverseShell",
+        "hasCapability",
+        "CapabilityNetworkEgress",
+        "CapabilitySpawnShell",
+        "hasTargetClass",
+        "TargetClassSystemBinary",
+        "hasLineageToken",
+        "LineageTokenAgentRuntime",
+        "LineageTokenChild",
+        "LineageTokenShell",
+        "flowDirection",
+        "flowDestClass",
+        "flowPortClass",
+        "descriptorAgentKind",
+        "descriptorToolClass",
+        "descriptorModelClass",
+        "taintSource",
+        "taintSink",
+        "slmConfidence",
+        "descriptorSaltId",
+        "descriptorKMin",
+        "evidenceSource",
+        "EvidenceSourceTier1",
+        "decisionAction",
+        "DecisionActionContain",
+        "decisionTier",
+        "DecisionTierTier1",
+        "decisionRuleId",
+        "reporterId",
+        "meshConsentScope",
+        "MeshConsentScopeTenantShared",
+        "ImmunityBundle",
+        "bundleId",
+        "bundleVersion",
+        "bundleExpiresAt",
+        "hasBundleRule",
+        "BundleRule",
+        "ruleId",
+        "ruleAction",
+        "ruleSeverity",
+        "SeverityMedium",
+        "ruleConfidence",
+        "ruleMatchBehaviorClass",
+        "ruleProvenance",
+        "BundleProvenance",
+        "provenanceAntibodyId",
+        "provenanceReporterCount",
+        "provenanceTenantCount",
+        "provenanceSource",
+        # remaining canonical mesh individuals an adapter may emit for other
+        # valid Shield records (same immunity.ttl vocabulary)
+        "AntibodyLabelSuspicious",
+        "AntibodyLabelBenign",
+        "EvidenceSourceTier2Advisory",
+        "EvidenceSourceTier3",
+        "EvidenceSourceOperator",
+        "EvidenceSourceEdr",
+        "DecisionActionAllow",
+        "DecisionActionDeny",
+        "DecisionActionEscalate",
+        "DecisionActionLogOnly",
+        "DecisionTierTier2",
+        "DecisionTierTier2Unresolved",
+        "DecisionTierTier3",
+        "MeshConsentScopeLocalOnly",
+        "MeshConsentScopeGlobalAnonymized",
+        "SeverityInformational",
+        "SeverityLow",
+        "SeverityHigh",
+        "SeverityCritical",
+        "BehaviorClassUnknownActivity",
+        "CapabilityReadSensitive",
+        "TargetClassConfigStore",
+        "LineageTokenUnknown",
+        "privacyMechanism",
+        "PrivacyMechanismNone",
+        "clusterMode",
+        "ClusterModeUnknown",
+        "signature",
     }
 )
 
@@ -189,12 +283,41 @@ def tenant_iri(tenant_id: str) -> str:
 
 
 def did_class_for(did: str) -> str:
-    """DID trust model (v0.6 axis, current in v0.7): durable subject vs key pointer.
+    """DID trust model (v0.8): durable subject vs key pointer.
 
     ``did:integrity:agent:<base32>`` is a subject that survives rotation;
     ``did:integrity:<hex>`` is a key pointer and is never silently promoted.
     """
-    return xb("SubjectId") if str(did).startswith(_SUBJECT_DID_PREFIX) else xb("LegacyKeyId")
+    return xb("DidClassSubject") if str(did).startswith(_SUBJECT_DID_PREFIX) else xb("DidClassKey")
+
+
+# Legacy (pre-v0.8) labels accepted at the Shield boundary and mapped onto the
+# canonical individuals; removed terms are never emitted.
+_DID_CLASS_ALIASES = {
+    "subjectid": "DidClassSubject",
+    "didclasssubject": "DidClassSubject",
+    "legacykeyid": "DidClassKey",
+    "didclasskey": "DidClassKey",
+}
+_REGISTRATION_STATE_LABELS = {
+    "registered": "registered",
+    "registrationstateregistered": "registered",
+    "pendingverification": "pending_verification",
+    "pending_verification": "pending_verification",
+    "registrationstatependingverification": "pending_verification",
+    "expired": "expired",
+    "registrationstateexpired": "expired",
+}
+
+
+def _graph_triples(graph: object) -> list[Triple]:
+    """Convert an rdflib graph from a canonical adapter into Shield Triples."""
+    from rdflib import Literal
+
+    return [
+        Triple(str(s), str(p), str(o), isinstance(o, Literal))
+        for s, p, o in graph  # type: ignore[attr-defined]
+    ]
 
 
 def visibility_scope_for_consent(consent_scope: str) -> str:
@@ -240,17 +363,23 @@ def fleet_membership_triples(
     surface: str = "shield",
     host_name: str | None = None,
     deployment_scope: str | None = None,
-    registration_state: str = "Registered",
+    registration_state: str = "RegistrationStateRegistered",
     asserted_by: str = "oracle-directory",
     liveness_state: str | None = None,
     did_class: str | None = None,
 ) -> list[Triple]:
-    """Project one agent into the ontology's fleet shape (mirrors
-    ``shield/build_fleet_snapshot.py`` but emits triples instead of a TTL file).
+    """Project one agent into the ontology's fleet shape via the canonical
+    ``membership_to_graph`` adapter (v0.8: Agent *is* its Subject, the Identity
+    credential links back with ``hasSubject``, states are ``RegistrationState*``
+    individuals, tenancy is FleetMembership only).
 
-    v0.5 requires a DID class and an assertion source on every membership;
+    Legacy bare state labels (``Registered``/``PendingVerification``/``Expired``)
+    and legacy DID-class labels are accepted and mapped to canonical terms.
+    A DID class that contradicts the DID form is rejected, never promoted.
     ``livenessState`` is optional because absence means unknown, never active.
     """
+    from xibalba_ontology.adapters import membership_to_graph
+
     did = str(agent_did or "")
     if not did.startswith("did:"):
         raise ValueError("agent_did must be a DID")
@@ -258,53 +387,34 @@ def fleet_membership_triples(
         raise ValueError(f"asserted_by must be one of {ASSERTION_SOURCES_V05}")
     if liveness_state is not None and liveness_state not in _LIVENESS_STATES:
         raise ValueError(f"liveness_state must be one of {tuple(_LIVENESS_STATES)}")
-    resolved_class = did_class or did_class_for(did)
-    if resolved_class not in (xb("SubjectId"), xb("LegacyKeyId")):
-        raise ValueError("did_class must be xb:SubjectId or xb:LegacyKeyId")
+    if did_class is not None:
+        label = str(did_class).rsplit("#", 1)[-1].rsplit(":", 1)[-1].strip().lower()
+        canonical = _DID_CLASS_ALIASES.get(label)
+        if canonical is None or xb(canonical) != did_class_for(did):
+            raise ValueError("did_class must be xb:DidClassSubject or xb:DidClassKey for this DID")
+    state_key = str(registration_state or "").strip().lower().replace("-", "").replace(" ", "")
+    state_label = _REGISTRATION_STATE_LABELS.get(state_key) or _REGISTRATION_STATE_LABELS.get(
+        str(registration_state or "").strip().lower()
+    )
+    if state_label is None:
+        raise ValueError(f"unknown registration_state {registration_state!r}")
 
-    tenant = tenant_iri(tenant_id)
-    membership = f"{XBI}membership/{surface}/{hashlib.sha256(did.encode('utf-8')).hexdigest()[:16]}"
-    tail = hashlib.sha256(did.encode("utf-8")).hexdigest()[:16]
-    subject = f"{XBI}subject/{tail}"
-    identity = f"{XBI}identity/{tail}"
-    triples = [
-        Triple(did, RDF_TYPE, xb("Agent")),
-        Triple(subject, RDF_TYPE, xb("Subject")),
-        Triple(did, xb("hasSubject"), subject),
-        Triple(identity, RDF_TYPE, xb("Identity")),
-        Triple(identity, xb("hasSubject"), subject),
-        Triple(identity, xb("identityDid"), did, object_is_literal=True),
-        Triple(identity, xb("didClass"), resolved_class),
-        Triple(did, xb("activeIdentity"), identity),
-        Triple(did, xb("currentDid"), did, object_is_literal=True),
-        Triple(membership, RDF_TYPE, xb("FleetMembership")),
-        Triple(membership, xb("memberAgent"), did),
-        Triple(membership, xb("memberOf"), tenant),
-        Triple(membership, xb("registrationState"), xb(registration_state)),
-        Triple(membership, xb("observedOn"), surface, object_is_literal=True),
-        Triple(membership, xb("assertedBy"), asserted_by, object_is_literal=True),
-    ]
-    if liveness_state is not None:
-        triples.append(Triple(membership, xb("livenessState"), xb(_LIVENESS_STATES[liveness_state])))
+    agent: dict[str, object] = {
+        "did": did,
+        "registration_state": state_label,
+    }
     if host_name:
-        host = f"{XBI}host/{str(host_name).strip().replace(' ', '-').lower()}"
-        instance = f"{XBI}instance/{tail}"
-        triples.extend(
-            [
-                Triple(host, RDF_TYPE, xb("Host")),
-                Triple(host, xb("hostName"), str(host_name), object_is_literal=True),
-                Triple(instance, RDF_TYPE, xb("AgentInstance")),
-                Triple(instance, xb("instanceOf"), did),
-                Triple(instance, xb("runsOn"), host),
-            ]
-        )
-        if deployment_scope:
-            triples.append(Triple(instance, xb("deploymentScope"), xb(deployment_scope)))
-    elif deployment_scope:
-        # deploymentScope is also allowed on the durable agent when no
-        # running instance is known.
-        triples.append(Triple(did, xb("deploymentScope"), xb(deployment_scope)))
-    return triples
+        agent["runs_on"] = str(host_name)
+    if deployment_scope:
+        agent["deployment_scope"] = str(deployment_scope)
+    if liveness_state is not None:
+        agent["liveness_state"] = liveness_state
+        # membership_to_graph keys liveness by the bare label; _LIVENESS_STATES
+        # is kept for the allowlist validation above.
+    graph = membership_to_graph(
+        [agent], tenant=tenant_iri(tenant_id), surface=surface, asserted_by=asserted_by
+    )
+    return _graph_triples(graph)
 
 
 def memory_record_triples(
@@ -314,27 +424,56 @@ def memory_record_triples(
     received_at: str,
     record_iri: str | None = None,
 ) -> list[Triple]:
-    """Project an antibody as an ``xb:EpisodicMemory`` with the five axes.
+    """Project an antibody as an ``xb:Antibody``/``xb:EpisodicMemory`` with the
+    five axes via the canonical ``antibody_to_graph`` adapter (v0.8).
 
-    Deliberately asserts no agent DID: ``reporter_id`` is a keyed pseudonym and the
-    DID binding stays on the endpoint.
+    Shield contracts preserved on top of the adapter:
+    - the record IRI is the stable mesh antibody id (adapter ``uri`` override);
+    - ``contentHash`` is the descriptor hash, ``sha256:<descriptor_hash>``;
+    - the epistemic class follows Shield's evidence rule (SLM-only = inference);
+    - bitemporal stamps keep their meaning: ``txFrom`` = mesh ``received_at``,
+      ``validFrom`` = antibody ``created_at`` (the adapter stamps only txFrom
+      from ``created_at``, so the interval is corrected here);
+    - deliberately asserts no agent DID: ``reporter_id`` is a keyed pseudonym,
+      attributed via a reporter IRI, and the DID binding stays on the endpoint.
+      The adapter's ``reporterId`` is that same pseudonym literal, never a DID.
     """
+    from xibalba_ontology.adapters import antibody_to_graph
+
     record = record_iri or f"{XBI}shield/mesh/antibody/{antibody.antibody_id()}"
-    interval = f"{record}#interval"
     reporter = f"{XBI}shield/mesh/reporter/{antibody.reporter_id}"
-    return [
-        Triple(record, RDF_TYPE, xb("EpisodicMemory")),
-        Triple(record, xb("ownedBy"), tenant_iri(tenant_id)),
-        Triple(record, xb("epistemicClass"), epistemic_class_for_sources(antibody.evidence_sources)),
-        Triple(record, xb("lifecycleStatus"), xb("LifecycleActive")),
-        Triple(record, xb("visibilityScope"), visibility_scope_for_consent(antibody.consent_scope)),
-        Triple(record, xb("contentHash"), f"sha256:{antibody.descriptor.descriptor_hash()}", object_is_literal=True),
-        Triple(record, xb("hasBitemporalInterval"), interval),
-        Triple(interval, RDF_TYPE, xb("BitemporalInterval")),
-        Triple(interval, xb("txFrom"), str(received_at), object_is_literal=True),
-        Triple(interval, xb("validFrom"), antibody.created_at, object_is_literal=True),
-        Triple(record, PROV_ATTRIBUTED_TO, reporter),
+    # Validate the tenant token the same way tenant_iri did before delegation.
+    tenant = tenant_iri(tenant_id)
+    payload = antibody.to_dict()
+    payload["uri"] = record
+    payload["content_hash"] = f"sha256:{antibody.descriptor.descriptor_hash()}"
+    payload["epistemic_class"] = (
+        "inference"
+        if epistemic_class_for_sources(antibody.evidence_sources) == xb("EpistemicInference")
+        else "observation"
+    )
+    graph = antibody_to_graph(payload, tenant=tenant, owner=reporter)
+    triples = _graph_triples(graph)
+    # Correct the bitemporal interval to Shield's received/valid semantics.
+    interval_subjects = {
+        t.object for t in triples if t.predicate == xb("hasBitemporalInterval")
+    }
+    triples = [
+        t for t in triples
+        if not (t.predicate == xb("txFrom") and t.subject in interval_subjects)
     ]
+    for interval in sorted(interval_subjects):
+        triples.append(Triple(interval, xb("txFrom"), str(received_at), object_is_literal=True))
+        triples.append(Triple(interval, xb("validFrom"), antibody.created_at, object_is_literal=True))
+    return triples
+
+
+def bundle_triples(bundle: ImmunityBundle) -> list[Triple]:
+    """Project a signed bundle via the canonical ``bundle_to_graph`` adapter
+    (v0.8 first-class mesh vocabulary; closed descriptor/rule shapes)."""
+    from xibalba_ontology.adapters import bundle_to_graph
+
+    return _graph_triples(bundle_to_graph(bundle.to_dict()))
 
 
 def bundle_semantics(bundle: ImmunityBundle) -> dict[str, dict[str, str]]:
@@ -358,6 +497,7 @@ __all__ = [
     "action_class_for_rule",
     "actor_class_for_agent_kind",
     "bundle_semantics",
+    "bundle_triples",
     "control_zone_for_severity",
     "epistemic_class_for_sources",
     "fleet_membership_triples",

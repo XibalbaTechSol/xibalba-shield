@@ -75,7 +75,7 @@ def test_unknown_scope_is_an_error():
     assert errors and "deployment_scope" in errors[0]
 
 
-def test_snapshot_projects_v07_erc8004_credentials(tmp_path):
+def test_snapshot_projects_v08_erc8004_credentials(tmp_path):
     erc8004 = {
         CLOUD: {
             "chain_id": 84532,
@@ -96,7 +96,7 @@ def test_snapshot_projects_v07_erc8004_credentials(tmp_path):
     }
     graph, errors = build_snapshot_graph(_oracle(), _config(), oracle_erc8004=erc8004)
     assert errors == []
-    path = tmp_path / "fleet-v07.ttl"
+    path = tmp_path / "fleet-v08.ttl"
     path.write_text(graph.serialize(format="turtle"))
 
     memberships, status = load_snapshot_memberships(str(path), validate=True)
@@ -107,7 +107,7 @@ def test_snapshot_projects_v07_erc8004_credentials(tmp_path):
     store = ShieldStore(tmp_path / "shield.sqlite3")
     try:
         proj = build_fleet_projection(store, tenant_id="tenant-a", memberships=memberships)
-        assert proj["ontology_version"] == "0.7.0"
+        assert proj["ontology_version"] == "0.8.0"
         by_did = {a["agent_id"]: a for a in proj["agents"]}
         assert by_did[CLOUD]["erc8004"]["token_id"] == "11367"
         assert by_did[CLOUD]["erc8004"]["binding_state"] == "BindingVerified"

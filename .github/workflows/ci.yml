@@ -19,7 +19,9 @@ concurrency:
 env:
   INTEGRITY_CORE_REF: 7c3dcb8290983f327520ee4f7d4690c5fb40cd20
   XIBALBA_AUTH0_REF: cb5fd23ef6ce6c11841a424ada276adb5e3b16e1
-  XIBALBA_ONTOLOGY_REF: 06f5f565076f81287dd537f59698a436f269989a
+  # xibalba-ontology v0.8.0 (tagged release = abc96056fab11420ed23bcc5db66c2f0d90da10d);
+  # must match the [tool.uv.sources] rev in pyproject.toml (scripts/check_pins.py).
+  XIBALBA_ONTOLOGY_REF: v0.8.0
 
 jobs:
   pins:

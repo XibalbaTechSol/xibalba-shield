@@ -230,9 +230,11 @@ defence and runs on every shareable object.
 ### 5.1 Unified ontology alignment
 
 `shield/immunity/ontology.py` projects mesh records onto the shared Xibalba
-ontology (`xb:` v0.7, owned by `xibalba-ontology`). Shield **mints no new `xb:`
+ontology (`xb:` v0.8, owned by `xibalba-ontology`). Shield **mints no new `xb:`
 terms**; mesh-specific vocabulary (behavior classes, capability classes, bundle
-rules) stays Shield-internal until the ontology owner extends the shared model.
+rules) is first-class in the ontology (`ontology/immunity.ttl`) since v0.8,
+projected via the canonical `xibalba_ontology.adapters` (`antibody_to_graph`,
+`bundle_to_graph`). Shield's schema remains the content-free source.
 
 | Mesh concept | Unified-ontology term(s) | Notes |
 |---|---|---|
@@ -240,7 +242,7 @@ rules) stays Shield-internal until the ontology owner extends the shared model.
 | Tenant | `xb:Tenant` at `xbi:tenant/<tenant_id>` | Same IRI shape as `build_fleet_snapshot.py`. |
 | Host | `xb:Host` via `xb:runsOn` | |
 | Agent↔tenant association | `xb:FleetMembership` (`memberAgent`, `memberOf`, `registrationState`, `observedOn`) | Fleet projection remains the authority. |
-| DID trust model | `xb:didClass` `SubjectId` / `LegacyKeyId` | A legacy key pointer is never silently promoted to a subject. |
+| DID trust model | `xb:didClass` `DidClassSubject` / `DidClassKey` | A legacy key pointer is never silently promoted to a subject. Legacy `SubjectId`/`LegacyKeyId` labels are normalized at the reader boundary, never emitted. |
 | Membership evidence | `xb:assertedBy` (evidence source) + `xb:observedOn` (UI surface) | The two are deliberately distinct. |
 | Account administration | `xb:Account` → `xb:represents` → `xb:Principal`; `xb:AccountMembership` → `xb:membershipTenant` + `xb:membershipRole` | Exposed as `account_scope` on `/api/shield/auth/me`; an account is not a tenant or an agent. |
 | Harness / role | `xb:harness` + `xb:agentRole` | Display classification derived from producer labels; grants nothing. |
@@ -248,7 +250,7 @@ rules) stays Shield-internal until the ontology owner extends the shared model.
 | Shared-cloud reasoning scope | union of `xb:FleetMembership` | `reasoning_scope` is the derived tenant/host set a `SharedCloud` reasoner serves. |
 | Identity conflict | functional `xb:runsOn` | One DID claiming two hosts is flagged (`identity_conflict`), never silently merged. |
 
-These projections use existing v0.7 terms only. Shield does not mint `xb:` terms;
+These projections use existing v0.8 terms only. Shield does not mint `xb:` terms;
 when the shared model needs a new one, it changes in `xibalba-ontology` first.
 | Antibody record | `xb:EpisodicMemory` | `xb:ownedBy` tenant; `prov:wasAttributedTo` reporter. |
 | Label warrant | `xb:epistemicClass` `EpistemicObservation` / `EpistemicInference` | SLM-only evidence is an inference. |
