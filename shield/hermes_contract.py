@@ -18,7 +18,7 @@ from typing import Any, Mapping
 from jsonschema import Draft202012Validator, FormatChecker
 
 from .canonical import canonical_bytes
-from .schemas.events import AgentEvent, FileActivity, NetworkFlow, NormalizedEvent, ProcessActivity, PolicyDecision
+from .schemas.events import NormalizedEvent, PolicyDecision
 
 SCHEMA_NAME = "xibalba.shield.hermes.event"
 SCHEMA_VERSION = "1.0.0"

@@ -8,18 +8,22 @@ kernel event to produce real, policy-evaluated `PolicyDecision`s.
 """
 
 from __future__ import annotations
-
 import json
 import shutil
 from types import SimpleNamespace
-
 from integrity_sdk.core.packs import load_pack
 from integrity_sdk.did import Keypair, public_key_multibase
-
 from shield.agent_core.eventlog import EventLog
 from shield.config import load_policy_bundle
 from shield.cli import main
 from shield.opa_local import load_signed_profile_pack
+import pytest
+from unittest.mock import patch
+from shield.schemas.events import Activity, ProcessActivity, ProcessInfo
+from tests.pack_test_support import install_fake_opa
+
+
+
 
 
 def test_local_run_reports_missing_opa_without_traceback(tmp_path, capsys):
@@ -59,10 +63,6 @@ def test_local_run_reaches_enforcement_loop(tmp_path, monkeypatch, capsys):
     assert "Traceback" not in captured.err
 
 
-import pytest
-from unittest.mock import patch
-from shield.schemas.events import Activity, ProcessActivity, ProcessInfo
-from tests.pack_test_support import install_fake_opa
 
 @pytest.fixture(autouse=True)
 def mock_opa(monkeypatch):

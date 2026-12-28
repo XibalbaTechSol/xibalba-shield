@@ -7,7 +7,7 @@ import logging
 import queue
 import threading
 from typing import Any
-from urllib.request import Request, urlopen
+from urllib.request import Request
 
 from .config import DeviceConfig
 from .config.tls import build_client_context

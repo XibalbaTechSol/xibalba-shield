@@ -18,7 +18,6 @@ from shield.agent_core.slm_backend import (
 from shield.policy_engine.engine import EvaluationContext, PolicyEngine
 from shield.schemas.events import Activity, ProcessActivity, ProcessInfo
 
-from unittest.mock import patch
 
 from tests.pack_test_support import install_fake_opa
 

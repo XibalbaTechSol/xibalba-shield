@@ -2,7 +2,6 @@ import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-import pytest
 
 from shield.agent_core.tier3_tokenlab_backend import (
     DEFAULT_TOKENLAB_MODEL,

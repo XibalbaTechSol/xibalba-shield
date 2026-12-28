@@ -1,9 +1,6 @@
 """Nurse Rachel Agent: Complete on-device agent coordinating patient session and triage."""
 
-from typing import Any, Dict, List, Optional
-from datetime import datetime, timezone
-import hashlib
-import json
+from typing import Any, Dict, Optional
 
 from shield.nurse_rachel.governor import AISGovernor, ActionSpaceZone
 from shield.nurse_rachel.vault import PatientVault

@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 from dataclasses import dataclass, asdict
 from typing import Mapping, Optional
 from urllib.error import URLError
-from urllib.request import Request, urlopen
+from urllib.request import Request
 
 from shield.transport_security import secure_urlopen
 

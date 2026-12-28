@@ -1,4 +1,3 @@
-import threading
 import time
 
 from shield.agent_core.registry import AgentRegistry, DeviceContext
@@ -13,17 +12,21 @@ class Engine:
 
 
 class Broker:
-    def __init__(self, order): self.order = order
+    def __init__(self, order):
+                               self.order = order
     def contain(self, pid):
         self.order.append("contain")
         return type("Result", (), {"action": "freeze", "method": "test", "completed": True, "escalated": False, "error": None})()
 
 
 class Backend:
-    def __init__(self, order, delay=0, error=None): self.order, self.delay, self.error = order, delay, error
+    def __init__(self, order, delay=0, error=None):
+                                                    self.order, self.delay, self.error = order, delay, error
     def adjudicate(self, request):
-        if self.delay: time.sleep(self.delay)
-        if self.error: raise self.error
+        if self.delay:
+                       time.sleep(self.delay)
+        if self.error:
+                       raise self.error
         self.order.append("tier3")
         return EscalationResponse(Decision("contain"), verdict="uncertain")
 
@@ -41,14 +44,16 @@ def test_containment_precedes_tier3_dispatch():
     r = router(action_broker=Broker(order), tier3_backend=Backend(order))
     r.handle(event())
     for _ in range(50):
-        if "tier3" in order: break
+        if "tier3" in order:
+                             break
         time.sleep(.01)
     assert order == ["contain", "tier3"]
 
 
 def test_slow_backend_does_not_delay_handle():
     r = router(tier3_backend=Backend([], delay=.25))
-    start = time.monotonic(); r.handle(event())
+    start = time.monotonic()
+    r.handle(event())
     assert time.monotonic() - start < .15
 
 
@@ -62,6 +67,7 @@ def test_sink_failure_does_not_escape_and_response_is_persisted():
     r = router(tier3_backend=Backend([]), tier3_sink=lambda response: (_ for _ in ()).throw(RuntimeError("sink")), tier3_store=store)
     r.handle(event())
     for _ in range(50):
-        if store.snapshot(): break
+        if store.snapshot():
+                             break
         time.sleep(.01)
     assert len(store.snapshot()) == 1

@@ -18,7 +18,6 @@ from __future__ import annotations
 import hashlib
 import re
 from dataclasses import dataclass
-from typing import Any, Sequence
 
 # Regex patterns for secrets and tokens
 SECRET_PATTERNS: list[tuple[str, re.Pattern[str]]] = [

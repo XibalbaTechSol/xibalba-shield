@@ -5,19 +5,16 @@ import json
 import secrets
 import sys
 import threading
-import time
 import urllib.parse
 import urllib.request
 from http import HTTPStatus
 from pathlib import Path
-from typing import Any
 
 import pytest
 
 from shield.backend.api import SESSION_COOKIE_NAME, run_server
 from shield.backend.store import ShieldStore
 from shield.device_pairing import (
-    DevicePairingFlow,
     detect_device_id,
     detect_device_type,
     load_or_create_device_did,

@@ -85,7 +85,8 @@ def test_secure_urlopen_refuses_redirect_with_credentials():
             secure_urlopen(req, timeout=5)
         assert exc.value.code == 302
     finally:
-        server.shutdown(); server.server_close()
+        server.shutdown()
+        server.server_close()
 
 
 def test_hybrid_prefix_bypass_rejected():
@@ -131,14 +132,16 @@ def test_siem_webhook_https_redaction_and_hmac(tmp_path, monkeypatch):
             received["body"] = body
             received["sig"] = self.headers.get("X-Shield-Signature")
             received["ts"] = self.headers.get("X-Shield-Timestamp")
-            self.send_response(204); self.end_headers()
+            self.send_response(204)
+            self.end_headers()
         def log_message(self, *a):
             pass
     server, base = _serve(Handler)
     try:
         result = post_decision_log_to_webhook(source, f"{base}/hook", signing_secret="whsec-test")
     finally:
-        server.shutdown(); server.server_close()
+        server.shutdown()
+        server.server_close()
     assert result.exported == 1
     assert b"hunter2" not in received["body"] and b"supersecretvalue" not in received["body"]
     expected = hmac.new(b"whsec-test", f"{received['ts']}.".encode() + received["body"],
@@ -190,4 +193,5 @@ def test_local_cockpit_cors_scoped_and_host_checked():
             urllib.request.urlopen(req, timeout=5)
         assert exc.value.code == 403
     finally:
-        server.shutdown(); server.server_close()
+        server.shutdown()
+        server.server_close()

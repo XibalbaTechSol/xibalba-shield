@@ -89,7 +89,7 @@ def _outcome_log_path(args: argparse.Namespace) -> Path:
 def _status(args: argparse.Namespace) -> int:
     log = EventLog(args.log_path)
     total = log.count()
-    print(f"xibalba-shield status")
+    print("xibalba-shield status")
     print(f"  decision log: {args.log_path}")
     print(f"  decisions recorded: {total}")
     if total == 0:
@@ -101,8 +101,6 @@ def _status(args: argparse.Namespace) -> int:
 def _inventory(args: argparse.Namespace) -> int:
     from .inventory import collect_inventory
     from .advisories import build_remediation_plan, load_advisories, match_advisories
-    import hashlib
-    import json
     import json
     snapshot = collect_inventory(max_processes=args.max_processes, max_packages=args.max_packages)
     if args.advisory_source:
@@ -525,7 +523,7 @@ def _run(args: argparse.Namespace) -> int:
         args.no_exporter = True
 
     rules = []
-    policy_version = getattr(args, "policy_version", "")
+    getattr(args, "policy_version", "")
     policy_hash = getattr(args, "policy_hash", "")
     reloader = None
     if args.rules is None and device_config.tenant_policy_url:
@@ -537,7 +535,6 @@ def _run(args: argparse.Namespace) -> int:
         try:
             fetched = fetch_tenant_policy(device_config=device_config, destination=policy_cache)
             args.rules = fetched.path
-            policy_version = fetched.bundle.version
             policy_hash = fetched.bundle.hash
             rules = fetched.bundle.rules
         except ConfigError as exc:
@@ -551,7 +548,6 @@ def _run(args: argparse.Namespace) -> int:
                 require_signed_policy=device_config.require_signed_policy,
             )
             rules = bundle.rules
-            policy_version = bundle.version
             policy_hash = bundle.hash
         except ConfigError as exc:
             print(f"shield run: {exc}", file=sys.stderr)
@@ -1271,7 +1267,6 @@ def _usage_report(args: argparse.Namespace) -> int:
 
     A separate process from `gate-daemon` on purpose: reporting is never in the decision path.
     """
-    from integrity_sdk.did import public_key_multibase
 
     from .gate_receipts import ReceiptSetupError, load_signer
     from .gate_usage import UsageReportError, UsageUploader, build_reports, load_cursor, run

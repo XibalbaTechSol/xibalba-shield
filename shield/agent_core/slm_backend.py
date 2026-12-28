@@ -306,14 +306,12 @@ class LogprobClassifierSlmBackend:
         # Fail-closed calibrated threshold enforcement
         if top_prob < self.confidence_threshold:
             final_action = "escalate"
-            calibrated = False
             reason_suffix = (
                 f"calibrated confidence {top_prob:.2f} below threshold {self.confidence_threshold:.2f} "
                 f"(fell back to fail-closed escalate)"
             )
         else:
             final_action = top_action
-            calibrated = True
             reason_suffix = f"predicted {final_action} with confidence {top_prob:.2f}"
 
         prob_summary = ", ".join(f"{act}={probs[act]:.2f}" for act in sorted(probs))

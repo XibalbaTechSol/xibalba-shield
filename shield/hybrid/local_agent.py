@@ -15,7 +15,7 @@ import re
 import time
 from dataclasses import dataclass
 from typing import Any, Protocol
-from urllib.request import Request, urlopen
+from urllib.request import Request
 
 from integrity_sdk.did import Keypair
 
@@ -76,17 +76,23 @@ class HeuristicSlmClassifier:
         signals: list[str] = []
         score = 0.0
         if obs.file_magic in _EXEC_MAGIC:
-            signals.append("executable_magic"); score += 0.35
+            signals.append("executable_magic")
+            score += 0.35
         if _SUSPICIOUS_EXT.search(obs.path):
-            signals.append("executable_extension"); score += 0.2
+            signals.append("executable_extension")
+            score += 0.2
         if obs.entropy is not None and obs.entropy >= 7.2:
-            signals.append("high_entropy_packed_or_encrypted"); score += 0.3
+            signals.append("high_entropy_packed_or_encrypted")
+            score += 0.3
         if re.search(r"(?i)(/tmp/|/dev/shm/|Downloads/)", obs.path):
-            signals.append("dropper_location"); score += 0.15
+            signals.append("dropper_location")
+            score += 0.15
         if re.match(r"^/(usr/(local/)?s?bin|s?bin)/", obs.path):
-            signals.append("system_binary_path"); score -= 0.3
+            signals.append("system_binary_path")
+            score -= 0.3
         if re.search(r"(?i)\.(pdf|docx?|xlsx?|png|jpe?g)\.(exe|scr|bat|ps1)$", obs.path):
-            signals.append("double_extension"); score += 0.35
+            signals.append("double_extension")
+            score += 0.35
         if score >= 0.65:
             return self._done(HybridLabel.COMPROMISED_FILE, min(0.97, 0.55 + score / 2),
                               "compromised-file indicators: " + ", ".join(signals), tuple(signals), start)
