@@ -1892,7 +1892,7 @@ def make_handler(
                         "account": store.account_for_session(session),
                         "tenant_id": session["tenant_id"],
                         "tenants": tenants,
-                        # Unified-ontology scope (v0.6): xb:Account is a login,
+                        # Unified-ontology scope (v0.6 axis; v0.7 pin): xb:Account is a login,
                         # xb:AccountMembership scopes a role to one tenant. An
                         # account is neither a tenant nor an agent, and this
                         # never grants fleet service.

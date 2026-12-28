@@ -675,3 +675,12 @@
   `README.md`, `SECURITY.md`, `docs/PRODUCTION_READINESS_PLAN.md` and the privacy
   review checkboxes now describe cross-tenant sharing as implemented but
   off-by-default instead of blocked.
+
+## 2026-12-28 — Ontology label reconciliation (v0.7 pin)
+
+- Shield pins xibalba-ontology v0.7.0; `shield/immunity/ontology.py`,
+  `shield/backend/api.py`, and `shield/backend/fleet_projection.py` labels
+  updated from bare "v0.6" to the v0.6-axis/current-in-v0.7 wording (fleet
+  projection already stated this). Test docstring aligned.
+- README ecosystem topology: five repositories, `pca-os` added as downstream
+  agency product.

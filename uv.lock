@@ -1050,8 +1050,9 @@ requires-dist = [
     { name = "requests", marker = "extra == 'connector'", specifier = ">=2.31.0" },
     { name = "wasmtime", marker = "extra == 'wasm'", specifier = ">=25.0.0" },
     { name = "web3", marker = "extra == 'connector'", specifier = ">=7.4.0" },
+    { name = "xibalba-ontology", extras = ["shacl"], marker = "extra == 'ontology'", git = "https://github.com/XibalbaTechSol/xibalba-ontology?rev=06f5f565076f81287dd537f59698a436f269989a" },
 ]
-provides-extras = ["connector", "wasm", "mlflow", "autolog", "openai", "anthropic", "langchain"]
+provides-extras = ["connector", "wasm", "ontology", "mlflow", "autolog", "openai", "anthropic", "langchain"]
 
 [package.metadata.requires-dev]
 dev = [

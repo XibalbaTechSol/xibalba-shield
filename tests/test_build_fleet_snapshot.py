@@ -1,4 +1,4 @@
-"""v0.6 fleet snapshot generation: subject, credential, instance and evidence."""
+"""Fleet snapshot generation (unified ontology, v0.6/v0.7 axis): subject, credential, instance and evidence."""
 
 from __future__ import annotations
 

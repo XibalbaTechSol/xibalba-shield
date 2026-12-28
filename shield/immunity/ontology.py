@@ -1,9 +1,9 @@
-"""Projection of Shield Mesh records onto the unified Xibalba ontology (``xb:`` v0.6).
+"""Projection of Shield Mesh records onto the unified Xibalba ontology (``xb:``; v0.7 pin).
 
 The ontology is owned by ``xibalba-ontology``; Shield must not mint new ``xb:`` terms.
 This module only *reuses* existing terms:
 
-- subject/identity (v0.6): ``xb:Agent``, ``xb:Subject``, ``xb:Identity``,
+- subject/identity (v0.6 axis, current in v0.7): ``xb:Agent``, ``xb:Subject``, ``xb:Identity``,
   ``xb:hasSubject``, ``xb:activeIdentity``, ``xb:identityDid``, ``xb:currentDid``,
   ``xb:didClass`` (``xb:SubjectId`` / ``xb:LegacyKeyId``);
 - principal/control: ``xb:Principal``, ``xb:controlledBy``, ``xb:actsFor``;
@@ -189,7 +189,7 @@ def tenant_iri(tenant_id: str) -> str:
 
 
 def did_class_for(did: str) -> str:
-    """v0.6 DID trust model: durable subject vs key pointer.
+    """DID trust model (v0.6 axis, current in v0.7): durable subject vs key pointer.
 
     ``did:integrity:agent:<base32>`` is a subject that survives rotation;
     ``did:integrity:<hex>`` is a key pointer and is never silently promoted.

@@ -19,7 +19,7 @@ The cross-product execution authority is maintained in [integrity-core/docs/ecos
 
 ## Ecosystem Topology
 
-The Integrity Ecosystem operates as a cohesive, physics-aligned machine economy across four specialized repositories:
+The Integrity Ecosystem operates as a cohesive, physics-aligned machine economy across five specialized repositories:
 
 | Repository | Role | Purpose |
 |---|---|---|
@@ -27,6 +27,7 @@ The Integrity Ecosystem operates as a cohesive, physics-aligned machine economy 
 | **`super-cortex`** | **The Navigational Engine for Verifiable Autonomy** | Neuro-symbolic knowledge graph and active inference engine. Replaces probabilistic token generation with geometric graph traversal (R-GCN + TKGE), dynamic logit masking, temporal event reification, and domain connectors (Biomedical/MIMIC-IV, FHIR, ChEMBL, CMS cost friction). |
 | **`xibalba-shield`** | **Boundary Gating & Response Governance** | Enforces signed-pack policy gating and local containment, and governs EDR response actions (CrowdStrike connector, not yet live-tenant exercised, plus a labeled simulated provider). Produces tamper-evident audit ledgers and signed evidence. Pilot, not production-ready. |
 | **`integrity-console`** | **The Universal Verifiable Operator Window** | The unified presentation and account layer. Visualizes agent graph trajectories, multi-agent DID credentials, AIS score distributions, real-time response approval queues, and cryptographic Merkle verification. |
+| **`pca-os`** | **Personal Care Agency OS (Nurse Rachel)** | Downstream agency product for licensed personal care agencies (EVV, EHR, CRM, care operations). Consumes the SDK, Shield gating/evidence, and Cortex memory; holds no protocol authority. |
 
 ```mermaid
 flowchart LR
