@@ -1,0 +1,23 @@
+# Standards round-2 base (all five repos). Repo-specific entries may follow.
+# Nothing a Dockerfile COPYs may match below: no *.md (pyproject reads
+# README.md), no pem/key (trust roots are build inputs), no source dirs.
+.git
+.github
+.venv
+venv
+**/.venv
+**/venv
+**/__pycache__
+**/*.py[cod]
+**/.pytest_cache
+**/node_modules
+node_modules
+.env
+.env.*
+!.env.example
+!.env.production.example
+.claude
+.DS_Store
+*.egg-info
+*.log
+**/*.log

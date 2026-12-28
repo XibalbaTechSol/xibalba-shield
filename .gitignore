@@ -25,3 +25,11 @@ dist/
 *.zip
 *.swp
 
+# --- standards round-2: secrets & tooling baseline (all repos) ---
+.env
+.env.*
+!.env.example
+!.env.production.example
+node_modules/
+*.pem
+*.key
