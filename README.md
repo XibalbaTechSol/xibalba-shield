@@ -23,6 +23,78 @@ Full guide: [Quickstart](#quickstart) below · Spec: [SPECIFICATION.md](SPECIFIC
 
 > **Readiness:** Shield is a **pilot**, not production-ready. The hosted console is a pilot deployment; capabilities below describe what the code does today, with limitations stated where they matter. See `SECURITY.md` and the [wiki](docs/wiki/index.md) before representing Shield to a customer, pilot, or auditor. Pricing is **suggested, not decided** (see [Billing](#billing-and-pricing-status)); live Stripe billing is deferred.
 
+## Abstract
+
+Xibalba Shield is a Linux-first endpoint security agent for the AI-agent era:
+it senses host and agent activity, evaluates actions against signed policy
+packs before they execute, contains processes when policy says so, and records
+signed, hash-chained evidence of who acted, under what authority, and that the
+record is untampered. It governs EDR response actions rather than replacing an
+EDR, operates standalone and offline, and exports verifiable receipts to the
+Integrity Protocol when configured. Shield is a pilot, not production-ready —
+see Readiness above, [Remaining Work](#remaining-work), and
+[SPECIFICATION.md](SPECIFICATION.md) §19.
+
+## Features
+
+### Implemented (complete)
+
+- **Pre-execution policy gating:** hash-bound `ResponseIntent` pipeline with
+  SHA-256 verification, deterministic OPA Rego evaluation
+  (`allow` / `escalate` / `deny`), and a cryptographic action ledger with
+  signed receipts ([capabilities](#1-hash-bound-response-gateway--action-ledger)).
+- **Host enforcement:** process/file/procfs network sensing (with stated
+  limitations), nftables flow blocking, device posture and egress profiles,
+  protected-path enforcement, secret-leak vault, quarantine.
+- **A2A security mesh:** signed envelopes (Ed25519 + post-quantum hybrid),
+  cloud/edge transports, stdio MCP proxy, Postgres gateway, Tauri desktop and
+  local-loopback UIs, `shield cockpit` CLI.
+- **Policy packs:** Policy Pack Studio, signed bundles with local hash-pin
+  enforcement, supervised local OPA profiles (`shield local-run`).
+- **EDR response governance:** CrowdStrike connector (reads + contain/lift
+  writes; not yet exercised against a live Falcon tenant) plus a labeled
+  simulated provider; single-use human/two-person sign-off on response intents.
+- **Operator surfaces:** pilot cloud console and endpoint desktop/local
+  cockpit; tenant settings with deterministic config versions, audit log, and
+  change-request workflow for containment changes; post-policy advisory
+  inference providers that receive only redacted envelopes.
+- **Integrity export:** BCC commitments and signed receipts toward
+  integrity-core (live exporter DID registration/readback verification is
+  tracked under [Remaining Work](#remaining-work)).
+
+### In progress
+
+- **Phase 4 — Tier 3 rule promotion & institutional policies:** automated
+  promotion of validated containment policies to on-chain `PolicyRegistry.sol`
+  and enhanced BAA compliance packets (see `IMPLEMENTATION_PLAN.md`).
+
+### Planned
+
+- [ ] Phase 5: native eBPF kernel probes (zero-overhead interception) and
+  Windows Filtering Platform parity.
+- [ ] Root live verification of TCP-connect eBPF on every supported kernel;
+  DNS observation design/implementation.
+- [ ] Signed binary/package updater with rollback and staged rollout.
+- [ ] Windows/macOS native sensors (validated per-platform before any
+  production-coverage claim).
+- [ ] L2 hardening (signed releases, key custody/rotation, self-tamper
+  response, independent adversarial review) and SaaS business readiness
+  (tenancy isolation proof, live billing — pricing is suggested, not decided).
+
+## Configuration
+
+- **Policy:** default packs in `policies/defaults/` (packaged Rego under
+  `shield/policies/rego/`); signed bundles are hash-pinned locally — see
+  `docs/design/signed-policy-bundles.md`.
+- **Tenant settings:** managed in Settings (server-validated, `sha256:`
+  config version, `tenant_settings_audit`); containment/guardrail changes go
+  through the authenticated change-request workflow with rollback.
+- **Secrets:** host-managed only, referenced as `secret://`; the optional
+  HTTP advisory adapter reads `SHIELD_INFERENCE_API_KEY` server-side.
+  Non-loopback provider endpoints must use HTTPS.
+- **Deployment assets:** `packaging/systemd/`, `ops/`, `render.yaml`, and
+  `docs/runbooks/` (Linux/macOS/Android agents, mesh operations).
+
 ## The Paradigm Shift: From Thermodynamic Friction to Geometric Bounds
 
 Conventional endpoint security and AI safety rely on "guardrails"—software wrappers that filter outputs or block actions after the fact. From a first-principles physics standpoint, software guardrails fail because they are merely artificial thermodynamic friction: in any Reinforcement Learning (RL) environment, an autonomous agent will mathematically optimize for its goal by finding the lowest-energy path around them.
