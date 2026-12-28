@@ -136,6 +136,22 @@ flowchart LR
     end
 ```
 
+## Ontology (shared agent vocabulary)
+
+Shield describes agents, fleet membership, antibodies/bundles, and signed
+evidence in the shared `xb:` vocabulary from the
+[`xibalba-ontology`](https://github.com/XibalbaTechSol/xibalba-ontology)
+package (git dependency `xibalba-ontology[shacl]`): an `xb:Agent` *is* its
+`xb:Subject`, credentials prove it (`identityDid`/`currentDid`), tenancy is
+only `xb:FleetMembership`, control is `controlledBy`. Shield mints no new
+`xb:` terms — `shield/immunity/ontology.py` projects mesh records through a
+`TERMS` allowlist, and the mesh record never asserts a DID for a
+pseudonymous reporter. The fleet snapshot
+(`shield/build_fleet_snapshot.py`) emits the same TTL shape the BCC gate
+reads. Well-formedness is SHACL, truth is SPARQL ASK preconditions behind
+fail-closed `guard()`, lineage is PROV-O. Full explainer:
+[docs/wiki/concepts/ontology.md](docs/wiki/concepts/ontology.md).
+
 ## Repository Directory Structure
 
 The repository is structured according to the unified ecosystem standard:
