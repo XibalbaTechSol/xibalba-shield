@@ -2244,8 +2244,8 @@ dependencies = [
 
 [[package]]
 name = "xibalba-ontology"
-version = "0.7.0"
-source = { git = "https://github.com/XibalbaTechSol/xibalba-ontology?rev=06f5f565076f81287dd537f59698a436f269989a#06f5f565076f81287dd537f59698a436f269989a" }
+version = "0.8.0"
+source = { git = "https://github.com/XibalbaTechSol/xibalba-ontology?rev=v0.8.0#abc96056fab11420ed23bcc5db66c2f0d90da10d" }
 dependencies = [
     { name = "rdflib" },
 ]
@@ -2291,7 +2291,7 @@ requires-dist = [
     { name = "requests", specifier = ">=2.34.2" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.17.0,<0.18.0" },
     { name = "xibalba-auth0", git = "https://github.com/XibalbaTechSol/xibalba-auth0?rev=cb5fd23ef6ce6c11841a424ada276adb5e3b16e1" },
-    { name = "xibalba-ontology", extras = ["shacl"], git = "https://github.com/XibalbaTechSol/xibalba-ontology?rev=06f5f565076f81287dd537f59698a436f269989a" },
+    { name = "xibalba-ontology", extras = ["shacl"], git = "https://github.com/XibalbaTechSol/xibalba-ontology?rev=v0.8.0" },
 ]
 provides-extras = ["dev"]
 
