@@ -676,6 +676,18 @@
   review checkboxes now describe cross-tenant sharing as implemented but
   off-by-default instead of blocked.
 
+## 2026-12-28 — Spec/plan consolidation: one spec, one plan
+
+- `SPECIFICATION.md` is the single spec: §19 now carries production readiness
+  (levels, security invariants, release gates, external gates, pilot definition
+  of done) folded from `docs/PRODUCTION_READINESS_PLAN.md`, which is archived
+  at `docs/archive/2026-12/` with a redirect stub. Workstreams/SaaS gaps moved
+  to `IMPLEMENTATION_PLAN.md`.
+- `docs/superpowers/` tier3/mesh designs archived under
+  `docs/archive/2026-12/superpowers/`; wiki inbound links updated.
+- SPEC §2 ecosystem labels corrected (super-cortex, five-repo ecosystem,
+  wiki link); PLAN provider/Auth0-tenant claims corrected to implemented state.
+
 ## 2026-12-28 — Ontology label reconciliation (v0.7 pin)
 
 - Shield pins xibalba-ontology v0.7.0; `shield/immunity/ontology.py`,

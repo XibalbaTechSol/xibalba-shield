@@ -10,7 +10,7 @@ This document serves as the single authoritative implementation plan and roadmap
 
 ### Phase 1: Core Topological Gate & Action Broker [MERGED]
 - [x] Canonical hash-bound `ResponseIntent` pipeline with SHA-256 intent verification.
-- [x] Vendor-neutral `EndpointProvider` abstraction (CrowdStrike Falcon, SentinelOne, Defender, and standalone OS).
+- [x] Vendor-neutral `EndpointProvider` abstraction (CrowdStrike Falcon connector — not yet exercised against a live tenant — plus a labeled simulated provider and standalone OS).
 - [x] Deterministic policy evaluation (`allow`, `escalate`, `deny`) via Open Policy Agent (OPA) Rego engines.
 - [x] Cryptographic action ledger with signed receipts spooled to `integrity_exporter`.
 
@@ -27,7 +27,7 @@ This document serves as the single authoritative implementation plan and roadmap
 - [x] **Device Posture & Egress Profiles (PR #136)**: Shadow AI detection, protected path enforcement, Sentry secret-leak vault, and native OS notifications.
 - [x] **Kernel Socket Monitoring (PR #137)**: Live `/proc/net/tcp` socket monitor and interactive SVG telemetry graphs.
 - [x] **CPU/RAM Telemetry (PR #138)**: Zero-mock system resource metrics across Rust device-core and Python local API.
-- [x] **Auth0 Unification (PR #141)**: Enterprise SSO configured on `dev-xibalba-solutions` tenant with multi-audience JWT verification.
+- [x] **Auth0 Unification (PR #141)**: Enterprise SSO configured on the shared `dev-17fzdbemoh2eupfy.us.auth0.com` tenant with multi-audience JWT verification.
 
 ---
 
@@ -40,3 +40,25 @@ This document serves as the single authoritative implementation plan and roadmap
 ### Phase 5: eBPF Kernel Probe Integration [PLANNED]
 - [ ] Native eBPF programs for zero-overhead socket interception and process execution blocking in Linux environments.
 - [ ] Windows Filtering Platform (WFP) driver integration for parity on Windows host deployments.
+
+---
+
+## Production readiness workstreams
+
+Operative workstreams folded from the former `docs/PRODUCTION_READINESS_PLAN.md`
+(§4 detail, §5 SaaS business readiness, §7 immediate sequence preserved at
+`docs/archive/2026-12/PRODUCTION_READINESS_PLAN-superseded.md`; gates and
+invariants in `SPECIFICATION.md` §19):
+
+- A. Threat model and security architecture
+- B. Deterministic enforcement plane
+- C. Native Linux sensing
+- D. Agentic security semantics
+- E. Containment and response
+- F. Identity and evidence
+- G. Control plane and dashboard
+- H. Packaging and operations
+- I. Verification and adversarial acceptance
+- SaaS business gaps, tracked separately from technical gates: tenancy and
+  isolation, pricing tiers (suggested, not decided — see README), billing and
+  metering, support and SLA tiers, onboarding.

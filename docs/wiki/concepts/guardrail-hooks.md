@@ -219,7 +219,7 @@ hosted oracle in the request path.
   of `ok`, `missing`, `malformed`, `bad_signature`, `wrong_device`, `not_yet_valid`, `expired` or
   `plan`. The response's `zone_mask` carries both `mode` (the mode applied) and `requested_mode`.
   This is a licence check, not a security boundary: whoever owns the device can change the code.
-  Design: `docs/superpowers/specs/2026-11-12-shield-plans-metering-design.md` §6.
+  Design: `docs/archive/2026-12/superpowers/specs/2026-11-12-shield-plans-metering-design.md` §6.
 - **Where the entitlement comes from.** The backend issues it at `GET /api/shield/entitlement?tenant_id=&device_id=`
   (device credential required; a device can only fetch its own). `shield entitlement-fetch --device-config
   FILE [--entitlement-file PATH] [--once]` fetches it and writes it atomically (temp file, fsync, rename),
