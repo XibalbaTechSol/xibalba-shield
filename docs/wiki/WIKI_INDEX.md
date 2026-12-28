@@ -4,7 +4,7 @@
 > now — see the schema's "no aspirational content" rule. This is a focused core set covering
 > Shield's actual architecture, not an exhaustive catalog — contributions adding more pages are
 > welcome.
-> Last updated: 2026-12-21 | Total pages: 33 (27 concepts, 3 entities, 2 architecture, 1 query)
+> Last updated: 2026-12-28 | Total pages: 34 (28 concepts, 3 entities, 2 architecture, 1 query)
 
 ## Acronym glossary
 
@@ -15,6 +15,7 @@
 - [eBPF](concepts/sensor-model.md) — extended Berkeley Packet Filter (Linux kernel-level sensing)
 - [OPA](concepts/policy-engine.md) — Open Policy Agent
 - [A2A](concepts/agent0-architecture.md) — Agent-to-Agent communication over canonical RFC 8785 envelopes
+- [XB](concepts/ontology.md) — shared agent vocabulary namespace (`xb:` terms, SHACL shapes, guardrail preconditions)
 
 ## Concepts
 
@@ -33,6 +34,7 @@
 - [Shield Detection Quality Metrics](concepts/shield-detection-quality-metrics.md) — Shield ADR, false-positive rate, precision, time-to-contain, and export-success metrics derived from labeled Integrity-backed evidence
 - [SLM Cascade Tiers](concepts/slm-cascade-tiers.md) — the 3-tier Hybrid Cascading Architecture: Tier 1 real, Tier 2 has real inference code now wired via `--slm-backend`, Tier 3 implemented and exercised live 2026-12-10 (dated, operator-verified record, not code-verifiable), `shadow` by default
 - [Immunity Mesh](concepts/immunity-mesh.md) — herd-immunity layer around the cascade: signed behavior antibodies, corroboration and clustering, signed bundles as T1 facts/T2 exemplars; not a fourth tier
+- [Ontology](concepts/ontology.md) — shared `xb:` vocabulary package: identity model, immunity vocabulary, fleet snapshot/projection, guardrail stack, tag pinning
 - [Mesh Privacy and Sharing](concepts/mesh-privacy-and-sharing.md) — Laplace DP on published counts with a per-tenant budget, consent scopes, gated cross-tenant sharing (3 tenants/10 reporters/k≥5), tenant vs global trust roots
 - [Sensor Model](concepts/sensor-model.md) — the `Sensor` protocol, the synthetic dev sensor, Linux eBPF probes (kernel verification is a dated, operator-verified record), and Windows/macOS status
 - [Exporter Remediation](concepts/exporter-remediation.md) — authenticated, bounded `retry`/`flush`/`reconnect` recovery jobs; not a remote shell
