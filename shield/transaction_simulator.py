@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
+from urllib.request import Request
 
 from .transaction_gateway import TransactionIntent
 from .transport_security import secure_urlopen, validate_outbound_url

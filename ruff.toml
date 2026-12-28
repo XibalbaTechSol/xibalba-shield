@@ -1,0 +1,22 @@
+# Standards round-3 shared Ruff config (identical in all five repos).
+# Baseline enforced at zero: Ruff defaults E4 + E7 + E9 + F.
+# line-length/target-version are recorded for future formatter adoption;
+# E501 is deliberately not selected yet.
+target-version = "py312"
+line-length = 100
+
+extend-exclude = [
+    "vendor",
+    "contracts/lib",
+    "**/node_modules",
+    "**/.venv",
+    "**/*.ipynb",
+]
+
+[lint]
+select = ["E4", "E7", "E9", "F"]
+
+[lint.per-file-ignores]
+# Harness scripts bootstrap sys.path before importing sibling packages, and
+# some imports are deliberate side-effect/module-loading statements.
+"scripts/**" = ["E402", "F401"]

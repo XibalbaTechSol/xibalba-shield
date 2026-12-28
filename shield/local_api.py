@@ -2176,7 +2176,9 @@ def create_local_cockpit_server(
 
         def do_OPTIONS(self) -> None:
             if not self._host_is_loopback():
-                self.send_response(HTTPStatus.FORBIDDEN); self.end_headers(); return
+                self.send_response(HTTPStatus.FORBIDDEN)
+                self.end_headers()
+                return
             self.send_response(HTTPStatus.NO_CONTENT)
             self._send_cors()
             self.send_header("Cache-Control", "no-store")

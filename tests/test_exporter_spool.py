@@ -7,7 +7,6 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
 
-import pytest
 
 from shield.integrity_exporter import spool
 
@@ -93,7 +92,7 @@ def test_retry_cycle_on_empty_spool_never_touches_disk(tmp_path):
 def test_replay_pending_delivers_a_previously_failed_decision(mock_bcc, mock_load_did, mock_client_cls, tmp_path):
     """End-to-end through IntegrityExporter: a failed export_decision spools, and a
     later replay_pending() (what Watchdog.tick() calls) delivers it and clears the spool."""
-    from shield.schemas.events import Activity, Decision, EventRef, PolicyDecision, RuleRef
+    from shield.schemas.events import Decision, EventRef, PolicyDecision, RuleRef
 
     mock_load_did.return_value = ("did:test:agent", object(), {})
     mock_bcc.NonceStore.return_value = MagicMock(next=MagicMock(return_value="nonce-1"))

@@ -135,7 +135,8 @@ def test_request_rejects_unknown_protocol_version_and_event():
 
 def test_request_digest_is_optional_but_validated_when_present():
     assert GateRequest.from_json(json.dumps(_request()).encode()).tool_input_sha256 == _DIGEST
-    absent = _request(); del absent["tool_input_sha256"]
+    absent = _request()
+    del absent["tool_input_sha256"]
     assert GateRequest.from_json(json.dumps(absent).encode()).tool_input_sha256 is None
     assert GateRequest.from_json(
         json.dumps(_request(tool_input_sha256="uncanonicalizable")).encode()
@@ -289,7 +290,8 @@ def test_a_raw_tool_input_sent_anyway_never_appears_in_logs(tmp_path, caplog):
 
 
 def test_a_missing_digest_is_logged_as_a_dash_not_omitted(tmp_path, caplog):
-    request = _request(); del request["tool_input_sha256"]
+    request = _request()
+    del request["tool_input_sha256"]
     with caplog.at_level(logging.INFO, logger="shield.gate_daemon"):
         with _RunningServer(tmp_path, _stub_evaluator("allow")) as server:
             server.ask(request)

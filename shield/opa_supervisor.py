@@ -16,7 +16,6 @@ from urllib.request import Request
 
 from shield.transport_security import secure_urlopen
 
-from shield.transport_security import secure_urlopen
 
 logger = logging.getLogger("shield.opa_supervisor")
 

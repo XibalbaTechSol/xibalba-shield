@@ -5,11 +5,10 @@ from pathlib import Path
 from datetime import datetime, timezone
 
 from shield.nurse_rachel.agent import NurseRachelAgent
-from shield.nurse_rachel.governor import ActionSpaceZone, AISGovernor
+from shield.nurse_rachel.governor import ActionSpaceZone
 from shield.nurse_rachel.models import (
     ADLCategory,
     AssistanceLevel,
-    TriageUrgency,
 )
 from shield.nurse_rachel.vault import PatientVault
 
@@ -104,7 +103,7 @@ async def test_non_baa_endpoint_denial(agent: NurseRachelAgent):
 @pytest.mark.asyncio
 async def test_closed_loop_ais_action_space_contraction(agent: NurseRachelAgent):
     """Verify that dropping AIS from Green -> Yellow -> Red dynamically contracts the action space."""
-    token = agent.start_patient_session("patient_wi_medicaid_9904")
+    agent.start_patient_session("patient_wi_medicaid_9904")
     assert agent.governor.current_zone == ActionSpaceZone.GREEN
 
     # 1. Nominal state: log_vital_signs is allowed

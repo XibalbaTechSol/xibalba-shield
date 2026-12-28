@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
 
-from shield.schemas.events import Activity, Decision, EventRef, PolicyDecision, RuleRef
+from shield.schemas.events import Decision, EventRef, PolicyDecision, RuleRef
 
 
 def _decision() -> PolicyDecision:

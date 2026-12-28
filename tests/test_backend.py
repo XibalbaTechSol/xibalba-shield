@@ -165,7 +165,9 @@ def test_backend_binds_integrity_agent_and_exposes_agent_workspace(tmp_path):
         status, agents = _request(f"{base}/api/shield/agents?tenant_id=tenant-a")
         assert status == 200 and agents["agents"][0]["agent_id"] == "did:integrity:test"
     finally:
-        server.shutdown(); server.server_close(); store.close()
+        server.shutdown()
+        server.server_close()
+        store.close()
 
 
 def test_backend_binding_proof_requires_device_possession_and_agent_signature(tmp_path, monkeypatch):
@@ -194,7 +196,9 @@ def test_backend_binding_proof_requires_device_possession_and_agent_signature(tm
         assert binding["device_attested"] is True
         assert binding["agent_attested"] is True
     finally:
-        server.shutdown(); server.server_close(); store.close()
+        server.shutdown()
+        server.server_close()
+        store.close()
 
 
 def test_backend_cortex_memory_proxy_is_bound_to_device_agent_pair(tmp_path, monkeypatch):
@@ -214,7 +218,9 @@ def test_backend_cortex_memory_proxy_is_bound_to_device_agent_pair(tmp_path, mon
         else:
             raise AssertionError("unbound Cortex agent namespace was accepted")
     finally:
-        server.shutdown(); server.server_close(); store.close()
+        server.shutdown()
+        server.server_close()
+        store.close()
 
 
 def test_backend_rejects_admin_api_without_admin_token(tmp_path):

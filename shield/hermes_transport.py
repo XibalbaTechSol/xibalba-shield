@@ -209,7 +209,7 @@ class HermesSpool:
 
     def consume_network_once(self, handler: Callable[[dict[str, Any]], None], *, limit: int | None = None) -> dict[str, int]:
         """Consume only network events; endpoint envelopes are left untouched."""
-        from .network_contract import NetworkContractError, assert_safe_network_payload, validate_network_event
+        from .network_contract import assert_safe_network_payload, validate_network_event
 
         return self._consume_validated(handler, validate_network_event, assert_safe_network_payload, limit=limit)
 

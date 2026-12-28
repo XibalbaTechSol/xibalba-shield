@@ -1,6 +1,5 @@
 from datetime import datetime, timezone
 
-import pytest
 
 from shield.hermes_network_consumer import HermesNetworkConsumer
 from shield.hermes_transport import HermesSpool

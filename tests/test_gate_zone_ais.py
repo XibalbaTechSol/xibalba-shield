@@ -23,7 +23,6 @@ from shield.gate_daemon import GateRequest, evaluate_pre_tool_use
 from shield.gate_receipts import RECEIPTS_FILENAME, GateReceiptWriter
 from shield.entitlement import sign_entitlement
 from shield.gate_zone import (
-    REASON_ZONE_RESTRICTED,
     SOURCE_AIS_COLD_START,
     SOURCE_AIS_LOCAL,
     AisReceiptZoneProvider,

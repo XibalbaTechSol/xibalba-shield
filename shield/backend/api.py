@@ -1,7 +1,6 @@
 """Stdlib HTTP API for the Xibalba Shield platform MVP."""
 
 from __future__ import annotations
-
 import argparse
 import ipaddress
 import logging
@@ -18,20 +17,62 @@ from http import HTTPStatus
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Dict, Mapping
+from typing import Any, Mapping
 from urllib.parse import parse_qs, quote, unquote, urlencode, urlparse
 import urllib.error
 import urllib.request
-
 import hashlib
 import hmac
-
-logger = logging.getLogger(__name__)
 import base64
 import socket
 import uuid
 import sqlite3
 from datetime import datetime, timezone
+from integrity_sdk.agent_identity import resolve_agent_identities
+from ..config import ConfigError
+from .fleet_projection import associated_agent_ids, build_fleet_projection, load_snapshot_memberships, snapshot_path
+from .store import ShieldStore
+from .mesh import MeshError, MeshRateLimitError, MeshReplayError
+from ..schemas.antibody import Antibody, AntibodySchemaError
+from .pairing_security import PairingRedemptionError
+from ..telemetry import demo_mode_enabled, labeled
+from ..transport_security import (is_production, redact_secrets_in_text, secure_urlopen,
+                                  validate_outbound_url)
+from .usage_ledger import UsageRejected
+from . import remediation
+from .supabase_persistence import (
+    get_configured_dsn,
+    restore_database,
+    start_periodic_checkpoint,
+)
+from ..transaction_gateway import TransactionIntent, TransactionPolicy, evaluate_transaction_intent
+from ..transaction_simulator import SimulationError, simulate_transaction_intent
+from ..device_assertion import ASSERTION_SCHEME, ReplayGuard, verify_assertion
+from ..edr import (
+    ResponseIntent,
+    ResponsePolicy,
+    evaluate_response_intent,
+    Host,
+)
+from ..edr.simulated import SimulatedProvider
+from ..edr.connectors.crowdstrike import CrowdStrikeConnector
+from .entitlement_issuer import handle_entitlement_request
+from .free_tier import EnrollmentRefused
+from .shield_billing import (
+    BILLING_POST_ROUTES, WEBHOOK_ROUTE, handle_billing_get, handle_billing_post, handle_billing_usage_get,
+    handle_stripe_webhook,
+)
+from xibalba_auth0 import Auth0Error, Auth0Verifier
+from .oauth_state import (
+    OAuthError,
+    generate_pkce,
+    sign_oauth_state,
+    verify_oauth_state,
+)
+
+
+
+logger = logging.getLogger(__name__)
 
 
 def _now() -> str:
@@ -44,43 +85,7 @@ try:
 except ImportError:  # pragma: no cover - production dependency is installed with Shield
     jwt = None  # type: ignore[assignment]
 
-from integrity_sdk.agent_identity import resolve_agent_identities
 
-from ..config import ConfigError
-from .fleet_projection import associated_agent_ids, build_fleet_projection, load_snapshot_memberships, snapshot_path
-from .store import ShieldStore
-from .mesh import MeshError, MeshPromotionError, MeshRateLimitError, MeshReplayError
-from ..schemas.antibody import Antibody, AntibodySchemaError
-from .pairing_security import PairingRedemptionError
-from ..telemetry import demo_mode_enabled, labeled
-from ..transport_security import (is_production, redact_secrets_in_text, secure_urlopen,
-                                  validate_outbound_url)
-from .usage_ledger import UsageRejected
-from . import remediation
-from .supabase_persistence import (
-    checkpoint_database,
-    get_configured_dsn,
-    restore_database,
-    start_periodic_checkpoint,
-)
-from ..transaction_gateway import TransactionIntent, TransactionPolicy, evaluate_transaction_intent
-from ..transaction_simulator import SimulationError, simulate_transaction_intent
-from ..device_assertion import ASSERTION_SCHEME, ReplayGuard, verify_assertion
-from ..edr import (
-    ResponseIntent,
-    ResponsePolicy,
-    evaluate_response_intent,
-    VerifiedDetection,
-    Host,
-)
-from ..edr.simulated import SimulatedProvider
-from ..edr.connectors.crowdstrike import CrowdStrikeConnector
-from .entitlement_issuer import handle_entitlement_request
-from .free_tier import EnrollmentRefused
-from .shield_billing import (
-    BILLING_POST_ROUTES, WEBHOOK_ROUTE, handle_billing_get, handle_billing_post, handle_billing_usage_get,
-    handle_stripe_webhook,
-)
 
 try:
     from integrity_sdk.did import fingerprint_for_pubkey, verify_signature
@@ -303,6 +308,19 @@ def _read_hermes_deliveries(limit: int = 50) -> list[dict[str, Any]]:
     spool_path = str(os.environ.get("SHIELD_HERMES_SPOOL") or "").strip()
     if not spool_path:
         return []
+    state_path = Path(spool_path) / "state.sqlite3"
+    if not state_path.exists():
+        return []
+    try:
+        with sqlite3.connect(f"file:{state_path}?mode=ro", uri=True) as conn:
+            conn.row_factory = sqlite3.Row
+            rows = conn.execute(
+                "SELECT delivery_id, status, updated_at FROM deliveries ORDER BY updated_at DESC LIMIT ?",
+                (max(1, min(int(limit), 100)),),
+            ).fetchall()
+        return [dict(row) for row in rows]
+    except (sqlite3.Error, OSError, ValueError):
+        return []
 
 
 _TRACE_DISCLAIMER = "Observational correlation only; probabilities do not prove causality or execution."
@@ -498,19 +516,6 @@ def _read_runtime_resources() -> dict[str, Any]:
         "cpu_cores": _read_cpu_core_usage(),
         "memory": _read_memory_usage(),
     }
-    state_path = Path(spool_path) / "state.sqlite3"
-    if not state_path.exists():
-        return []
-    try:
-        with sqlite3.connect(f"file:{state_path}?mode=ro", uri=True) as conn:
-            conn.row_factory = sqlite3.Row
-            rows = conn.execute(
-                "SELECT delivery_id, status, updated_at FROM deliveries ORDER BY updated_at DESC LIMIT ?",
-                (max(1, min(int(limit), 100)),),
-            ).fetchall()
-        return [dict(row) for row in rows]
-    except (sqlite3.Error, OSError, ValueError):
-        return []
 
 
 def _read_cortex_agent_memories(*, agent_id: str, device_id: str | None = None, limit: int = 50) -> dict[str, Any]:
@@ -1151,14 +1156,7 @@ def _handle_agent0_talk(
 
 
 
-from xibalba_auth0 import Auth0Error, Auth0Verifier
 
-from .oauth_state import (
-    OAuthError,
-    generate_pkce,
-    sign_oauth_state,
-    verify_oauth_state,
-)
 
 
 def init_auth0_verifier() -> Auth0Verifier:

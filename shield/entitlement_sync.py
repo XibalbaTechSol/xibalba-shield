@@ -62,7 +62,7 @@ class FetchOutcome:
 
 def _urllib_get(context: Any = None, timeout: float = 10.0) -> GetTransport:
     from urllib.error import HTTPError
-    from urllib.request import Request, urlopen
+    from urllib.request import Request
 
     def send(url: str, headers: dict[str, str]) -> tuple[int, str]:
         request = Request(url, headers=headers, method="GET")

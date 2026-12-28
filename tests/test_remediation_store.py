@@ -14,5 +14,7 @@ def test_plan_lifecycle_is_durable_and_non_executing(tmp_path):
 
 def test_unknown_plan_and_invalid_transition_fail(tmp_path):
     store = RemediationPlanStore(tmp_path / "plans.db")
-    with pytest.raises(KeyError): store.transition("missing", "approved")
-    with pytest.raises(ValueError): store.transition("missing", "executed")
+    with pytest.raises(KeyError):
+                                  store.transition("missing", "approved")
+    with pytest.raises(ValueError):
+                                    store.transition("missing", "executed")

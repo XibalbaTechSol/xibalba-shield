@@ -1,9 +1,6 @@
 from __future__ import annotations
-
 from datetime import datetime, timedelta, timezone
-
 import pytest
-
 from shield.backend.store import ShieldStore
 from shield.edr import (
     AuthorizationError,
@@ -17,6 +14,15 @@ from shield.edr import (
 from shield.edr.connectors.crowdstrike import CrowdStrikeConnector, CrowdStrikeError
 from shield.edr.provider import Detection, UnsupportedAction, normalize_severity
 from shield.edr.simulated import SimulatedProvider
+import json
+import threading
+import urllib.request
+import urllib.error
+from http.server import ThreadingHTTPServer
+from shield.backend.api import make_handler
+
+
+
 
 T0 = datetime(2026, 11, 6, 12, 0, tzinfo=timezone.utc)
 AGENT_DID = "did:integrity:" + "ab" * 32
@@ -460,12 +466,6 @@ def test_simulated_detections_listing():
 
 # -- HTTP API endpoints -------------------------------------------------------------
 
-import json
-import threading
-import urllib.request
-import urllib.error
-from http.server import ThreadingHTTPServer
-from shield.backend.api import make_handler
 
 API_ADMIN = "test-api-admin-token"
 

@@ -10,21 +10,16 @@ from __future__ import annotations
 
 import json
 import sqlite3
-import time
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 import pytest
 
 from shield.sentry import (
     TaintLevel,
-    TaintRecord,
     TaintLatticeTracker,
     CanaryTrap,
     CanaryManager,
-    SecretScrubber,
     scrub_secrets_and_pii,
-    ToolRiskLevel,
-    ToolRiskPolicy,
     ExecutionTicket,
     ProofOfJustificationEngine,
     PoJAuthorizationError,
@@ -453,7 +448,7 @@ def test_sentry_api_end_to_end(tmp_path):
         host="127.0.0.1",
         port=0,
     )
-    server_thread = server.start_background()
+    server.start_background()
 
     try:
         host, port = server.server_address

@@ -14,7 +14,6 @@ from ..schemas.events import AgentActivity, AgentContext, AgentEvent, AgentInfo
 from ..sentry.justification import (
     ProofOfJustificationEngine,
     PoJAuthorizationError,
-    ToolRiskLevel,
     ExecutionTicket,
 )
 from ..sentry.taint import TaintLevel
