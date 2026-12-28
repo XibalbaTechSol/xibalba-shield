@@ -7,7 +7,7 @@ type: concept
 tags: [infrastructure, compliance]
 confidence: high
 source_files:
-  - docs/superpowers/specs/2026-11-12-shield-plans-metering-design.md
+  - docs/archive/2026-12/superpowers/specs/2026-11-12-shield-plans-metering-design.md
   - shield/backend/plans.py
   - shield/backend/plans_store.py
   - shield/backend/shield_billing.py

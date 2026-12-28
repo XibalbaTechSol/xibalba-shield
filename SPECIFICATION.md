@@ -29,7 +29,7 @@ The dated audit baseline is [`docs/archive/2026-audits-handoffs/2026-08-06-statu
 | [README.md](README.md) | Current implementation status, verification evidence, commands, and plan. |
 | [SECURITY.md](SECURITY.md) | Implemented security posture, threat model, disclosure handling, and current limitations. |
 | [shield/sensors/ebpf/README.md](shield/sensors/ebpf/README.md) | Linux eBPF verification record and TCP-connect blocker details. |
-| [Wiki](../../wiki) (`docs/wiki/`) | Architecture concept pages, ecosystem role, compliance evidence trail — a core set, not exhaustive. |
+| [Wiki](docs/wiki/index.md) (`docs/wiki/`) | Architecture concept pages, ecosystem role, compliance evidence trail — a core set, not exhaustive. |
 | integrity-core spec/integrity-protocol-v0.4.md | Protocol primitives consumed by Shield: DID, BCC, telemetry, AIS, Merkle anchoring, delegation, and evidence exports. |
 | integrity-core spec/xibalba-shield-v1.md | Protocol-facing companion boundary for Shield. |
 
@@ -60,11 +60,12 @@ network dependency in that loop. What follows describes how Shield's evidence *a
 flows into the broader Integrity Protocol ecosystem when configured to — not a requirement for
 Shield's core enforcement behavior.
 
-This repository is the immune system in a three-repository ecosystem designed as a living
-organism. (`integrity-dashboard`, the operator presentation layer, moved with the userapi from
+This repository is the immune system in the five-repository Integrity ecosystem
+(`integrity-core`, `super-cortex`, `xibalba-shield`, `integrity-console`, and
+downstream `pca-os`). (The operator presentation layer moved with the userapi from
 `integrity-core` to `integrity-console` in integrity-core's 2026-09-28 restructure, Phase A1.)
 
-- **🧠 The Brain** (`xibalba-cortex`): The agent's cognitive store — memories, context, reasoning provenance, session Merkle roots.
+- **🧠 The Brain** (`super-cortex`): The agent's cognitive store — memories, context, reasoning provenance, session Merkle roots.
 - **🛡️ The Immune System** (`xibalba-shield`, this repo): Endpoint enforcement, kernel sensing, policy gating, semantic guardrails. Detects threats and produces verifiable evidence.
 - **🦴 The Unifying Backend + 👁️ Control Center** (`integrity-core`): The protocol backbone — on-chain identity, BCC, Oracle scoring, smart contracts. ZK proving moved to `integrity-lab` in the same restructure; the operator dashboard now lives in `integrity-console`.
 
@@ -72,8 +73,8 @@ organism. (`integrity-dashboard`, the operator presentation layer, moved with th
 flowchart LR
     Agent["🤖 Agent"] -->|"System calls"| Immune["🛡️ This Repo"]
     Immune -->|"Signed BCC + telemetry"| Backbone["🦴 integrity-core"]
-    Brain["🧠 xibalba-cortex"] -->|"Session roots"| Backbone
-    Backbone -->|"AIS, evidence"| Eyes["👁️ integrity-console/integrity-dashboard"]
+    Brain["🧠 super-cortex"] -->|"Session roots"| Backbone
+    Backbone -->|"AIS, evidence"| Eyes["👁️ integrity-console"]
     Eyes -->|"Policy updates"| Agent
 ```
 
@@ -544,5 +545,92 @@ Pilot measurement gates are defined in [`docs/pilot-acceptance-metrics.md`](docs
 ## 18. Revision Policy
 
 Additive clarification may remain v1.0. Any breaking event schema change, policy rule shape change, exporter commitment semantic change, or source-of-truth transfer requires v2 or an explicit migration note. Implementation gaps must be marked as planned, partial, blocked, or verified; silent aspirational claims are not allowed.
+
+## 19. Production readiness
+
+(Folded from `docs/PRODUCTION_READINESS_PLAN.md` on 2026-12-28 consolidation.
+Workstream detail (§4), SaaS business readiness (§5), and the immediate
+implementation sequence (§7) are carried in `IMPLEMENTATION_PLAN.md`; the full
+former plan is preserved at `docs/archive/2026-12/PRODUCTION_READINESS_PLAN-superseded.md`.)
+
+### Readiness levels
+
+- **L0 — Research / pre-alpha (current baseline):** Linux-first implementation with
+  real and synthetic sensor boundaries; local deterministic policy engine and
+  agentic guardrail hooks; integrity export path exists, but live Oracle/DID
+  validation depends on funded external infrastructure; root attacker, self-tamper,
+  signed updater, and full TCP enforcement are unresolved.
+- **L1 — Controlled Linux pilot:** Exit requires a published supported OS/kernel
+  matrix with native process, file, and TCP evidence on each target
+  (`docs/SUPPORTED_MATRIX.md` is canonical for this requirement); a production
+  policy profile distinct from observe-only development defaults; signed policy
+  bundles with version pinning, atomic activation, rollback, and last-known-good
+  recovery; local enforcement that remains deterministic and available when OPA,
+  the exporter, or the network is unavailable; watchdog, service health,
+  event-loss counters, queue backpressure, and operator-visible degraded states;
+  reproducible installation, upgrade, rollback, and uninstall procedures; a
+  durable off-device evidence path with DID registration/readback and BCC/Oracle
+  correlation where enabled; and resource burn-in and failure-injection results
+  meeting the published pilot metrics.
+- **L2 — Hardened Linux production:** Adds signed packages and releases,
+  least-privilege service confinement, secure key storage and rotation,
+  self-tamper detection/response, administrative RBAC, staged fleet rollout,
+  incident response, upgrade safety, production observability, and independent
+  adversarial review.
+- **L3 — Multi-platform and cloud-assisted expansion:** Windows/macOS native
+  sensors, enterprise deployment integration, and the planned cloud A2A/Tier 3
+  path are separate deliverables. They must not be represented as production
+  coverage until validated on target operating systems and threat models.
+
+### Security invariants
+
+1. Tier 1 deterministic policy is authoritative for enforcement. An LLM or cloud service may recommend or enrich a decision, but may not override a deterministic deny.
+2. No hot-path network dependency exists for local enforcement.
+3. Export failure never converts a local deny into an allow and never becomes proof of delivery.
+4. Malformed, unsigned, expired, downgraded, or incompatible policy bundles are rejected as a whole; the last-known-good bundle remains active.
+5. Every decision and containment action has a stable invocation/event correlation identifier, explicit policy version, and disclosed evidence state.
+6. Sensor failure is visible and cannot be silently reported as full coverage.
+7. Observe mode remains available for development and migration, but production control mode must be explicit and auditable.
+8. "Tamper-evident" local logs are not described as root-resistant evidence. Root resistance requires a separate host and key-management design.
+
+### Release gates
+
+- **Gate 1 — Scope and threat model:** supported matrix, trust boundaries, security
+  invariants, residual risks, and explicit non-goals approved and versioned.
+- **Gate 2 — Local enforcement:** production control mode, signed policy lifecycle,
+  watchdog behavior, offline operation, and failure semantics tested on supported
+  Linux targets.
+- **Gate 3 — Sensor coverage:** process/file/TCP behavior has live evidence on every
+  supported kernel, with measured event-loss and attach-failure behavior. DNS and
+  other sensors remain separately marked.
+- **Gate 4 — Evidence continuity:** local decisions, containment outcomes, exporter
+  queue state, DID identity, and remote BCC/Oracle readback can be correlated and
+  independently verified.
+- **Gate 5 — Packaging and operations:** signed installation, upgrade, rollback,
+  service confinement, key handling, observability, and recovery exercised from a
+  clean host.
+- **Gate 6 — Adversarial validation:** threat-model matrix has no unexplained
+  critical bypasses; all known limitations are visible to operators.
+- **Gate 7 — Pilot burn-in:** selected pilot fleet meets resource, availability,
+  event-loss, decision-latency, evidence-lag, and recovery SLOs for the agreed
+  burn-in period.
+
+### External gates that cannot be completed locally
+
+- Root and kernel-matrix validation on the actual target hosts.
+- Windows/macOS native sensor implementation and validation.
+- Reachable funded RPC/Oracle infrastructure for DID registration and audit readback.
+- Production signing infrastructure, package repository, secrets/key custody, and release approvals.
+- A controlled pilot fleet and multi-day operational burn-in.
+
+Until these are supplied, the honest status is **pilot engineering
+complete/near-complete in local development, production deployment not yet proven**.
+
+### Definition of done for the first pilot
+
+Shield may be called **Linux pilot-ready** only when Gates 1–5 pass, Gate 6 has no
+unresolved critical bypass, and Gate 7 has recorded results. The release notes must
+include the exact supported matrix, enabled sensors, enforcement mode, evidence
+limitations, root-tamper limitation, and rollback procedure.
 
 *End of specification.*
