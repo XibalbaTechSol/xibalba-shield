@@ -1,7 +1,7 @@
 .PHONY: help setup test e2e check
 
 help: ## Show available targets
-	@grep -E '^[a-zA-Z-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-10s %s\n", $$1, $$2}'
+	@grep -E '^[a-zA-Z0-9-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-10s %s\n", $$1, $$2}'
 
 setup: ## Install Python deps into .venv (system-site-packages for BCC/eBPF tests)
 	uv venv --system-site-packages .venv
