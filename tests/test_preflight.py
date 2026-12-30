@@ -7,7 +7,6 @@ cheap and catches URL-construction bugs a mock would hide."""
 
 from __future__ import annotations
 
-import json
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from unittest.mock import patch

@@ -50,6 +50,8 @@ def _identities():
 
 
 def _snapshot_ttl() -> str:
+    # Legacy pre-v0.8 snapshot shape (xb:did, bare Registered, LegacyKeyId):
+    # the reader must still parse it and normalize onto canonical v0.8 terms.
     return f"""
 @prefix xb: <https://ontology.xibalba.solutions/ns#> .
 @prefix xbi: <https://ontology.xibalba.solutions/instances#> .
@@ -87,7 +89,7 @@ def test_enrolled_agent_appears_only_for_its_tenant(tmp_path):
         assert agent["handle"] == "shield.local.pc"
         assert agent["oracle_registered"] is True
         assert agent["deployment_scope"] == "DedicatedLocal"
-        assert agent["did_class"] == "LegacyKeyId"
+        assert agent["did_class"] == "DidClassKey"
         assert agent["asserted_by"] == "shield-store"
         assert agent["harness"] == "DaemonHarness"
         assert agent["agent_role"] == "EndpointEnforcerRole"
@@ -141,7 +143,7 @@ def test_snapshot_scopes_shared_cloud_and_dedicated_local(tmp_path):
         assert by_did[CLOUD_DID]["sources"] == ["ontology_snapshot"]
         assert by_did[CLOUD_DID]["asserted_by"] == "oracle-directory"
         assert by_did[CLOUD_DID]["observed_on"] == ["shield"]
-        assert by_did[CLOUD_DID]["did_class"] == "LegacyKeyId"
+        assert by_did[CLOUD_DID]["did_class"] == "DidClassKey"
         assert by_did[CLOUD_DID]["agent_role"] == "CloudReasonerRole"
         assert by_did[CLOUD_DID]["harness"] is None
         assert by_did[PC_DID]["agent_role"] == "EndpointEnforcerRole"
@@ -185,7 +187,10 @@ def test_v06_snapshot_reads_credential_and_instance(tmp_path):
         assert status["available"] is True
         membership = memberships[0]
         assert membership["agent_id"] == PC_DID
-        assert membership["did_class"] == "LegacyKeyId"
+        # Legacy SubjectId/LegacyKeyId and bare Registered labels normalize
+        # onto the canonical v0.8 forms at the reader boundary.
+        assert membership["did_class"] == "DidClassKey"
+        assert membership["registration_state"] == "RegistrationStateRegistered"
         assert membership["host_name"] == "ws-1"
         assert membership["deployment_scope"] == "DedicatedLocal"
         assert membership["asserted_by"] == "oracle-directory"
@@ -223,7 +228,7 @@ def test_v07_subject_did_membership_is_tenant_scoped(tmp_path):
         path.write_text(_snapshot_v07_ttl())
         memberships, status = load_snapshot_memberships(str(path), validate=True)
         assert status["available"] is True and status["membership_count"] == 1
-        # The projected membership graph conforms to the shared v0.7 shapes.
+        # The projected membership graph conforms to the shared v0.8 shapes.
         assert status["validation"]["checked"] is True, status["validation"]
         assert status["validation"]["conforms"] is True, status["validation"]
         assert status["validation"]["shapes"]["fleet-projection"]["conforms"] is True
@@ -235,7 +240,7 @@ def test_v07_subject_did_membership_is_tenant_scoped(tmp_path):
         )
         assert [a["agent_id"] for a in mine["agents"]] == [SUBJECT_DID]
         agent = mine["agents"][0]
-        assert agent["did_class"] == "SubjectId"
+        assert agent["did_class"] == "DidClassSubject"
         assert agent["deployment_scope"] == "DedicatedLocal"
         assert agent["hosts"][0]["host_name"] == "ws-7"
         # A host named once by IRI and once by hostName is one host, not two.

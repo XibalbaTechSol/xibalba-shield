@@ -12,10 +12,7 @@ Validates:
 
 from __future__ import annotations
 
-import json
-import sqlite3
 import time
-from typing import Any
 import pytest
 
 from shield.backend.api import make_server
@@ -25,12 +22,10 @@ from shield.sentry import (
     CanaryCheckResult,
     ExecutionTicket,
     IngressResult,
-    SentryClientError,
     SentryDefenseStore,
     SentryDeniedError,
     ShieldSentryClient,
     TaintLevel,
-    ToolRiskLevel,
 )
 
 

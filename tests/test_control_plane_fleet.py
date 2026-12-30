@@ -80,7 +80,7 @@ def test_snapshot_from_control_plane_needs_no_oracle(tmp_path):
         m for m in memberships if graph.value(m, XB.memberAgent) == URIRef(QUANT)
     )
     # Unregistered is reported, never defaulted to Registered.
-    assert (quant_membership, XB.registrationState, XB.PendingVerification) in graph
+    assert (quant_membership, XB.registrationState, XB.RegistrationStatePendingVerification) in graph
 
 
 def test_snapshot_round_trips_into_projection_without_oracle(tmp_path):
@@ -97,7 +97,7 @@ def test_snapshot_round_trips_into_projection_without_oracle(tmp_path):
     by_did = {m["agent_id"]: m for m in memberships}
     assert by_did[SUBJECT]["handle"] == "xibalba.agy"
     assert by_did[SUBJECT]["asserted_by"] == "local-control-plane"
-    assert by_did[QUANT]["registration_state"] == "PendingVerification"
+    assert by_did[QUANT]["registration_state"] == "RegistrationStatePendingVerification"
 
 
 def test_explicit_config_overrides_control_plane_scope(tmp_path):

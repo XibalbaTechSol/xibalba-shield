@@ -31,7 +31,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from integrity_sdk.core.receipts import ReceiptError, receipt_hash, verify_log
+from integrity_sdk.core.receipts import receipt_hash, verify_log
 from integrity_sdk.did import Keypair, public_key_multibase
 
 import shield.gate_receipts as gate_receipts

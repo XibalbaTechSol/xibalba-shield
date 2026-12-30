@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Protocol
-from urllib.request import Request, urlopen
+from urllib.request import Request
 
 from integrity_sdk.did import Keypair
 
@@ -205,7 +205,7 @@ class ShieldCloudAgent:
                     host_hdr = self.headers.get("Host", f"{host}:{port}")
                     scheme = "https" if ssl_context else "http"
                     self._send(200, agent.agent_card(f"{scheme}://{host_hdr}"))
-                elif self.path == "/healthz":
+                elif self.path in ("/healthz", "/health"):
                     self._send(200, {"ok": True, "agent": agent.name, "did": agent.did})
                 else:
                     self._send(404, {"error": "not found"})

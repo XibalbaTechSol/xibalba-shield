@@ -1,10 +1,99 @@
 # Xibalba Shield
 
+[![CI](https://github.com/XibalbaTechSol/xibalba-shield/actions/workflows/ci.yml/badge.svg)](https://github.com/XibalbaTechSol/xibalba-shield/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 > **"The EDR detects and acts. Shield proves who acted, under what authority, and that the record is untampered."**
 
 Xibalba Shield provides boundary gating and verifiable response governance for autonomous AI agents and enterprise endpoints.
 
+## Quick start for developers
+
+Prerequisites: Python 3.12 with [uv](https://docs.astral.sh/uv/) (Linux recommended for sensor/eBPF tests).
+
+```bash
+git clone https://github.com/XibalbaTechSol/xibalba-shield.git
+cd xibalba-shield
+make setup      # venv (system-site-packages) + pip install -e ".[dev]"
+make test       # .venv/bin/python -m pytest
+make e2e        # root-free validation harness (live checks SKIP when absent)
+make check      # test + e2e
+```
+
+Full guide: [Quickstart](#quickstart) below · Spec: [SPECIFICATION.md](SPECIFICATION.md) · Plan: [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) · Contributing: [CONTRIBUTING.md](CONTRIBUTING.md) · Security: [SECURITY.md](SECURITY.md)
+
 > **Readiness:** Shield is a **pilot**, not production-ready. The hosted console is a pilot deployment; capabilities below describe what the code does today, with limitations stated where they matter. See `SECURITY.md` and the [wiki](docs/wiki/index.md) before representing Shield to a customer, pilot, or auditor. Pricing is **suggested, not decided** (see [Billing](#billing-and-pricing-status)); live Stripe billing is deferred.
+
+## Abstract
+
+Xibalba Shield is a Linux-first endpoint security agent for the AI-agent era:
+it senses host and agent activity, evaluates actions against signed policy
+packs before they execute, contains processes when policy says so, and records
+signed, hash-chained evidence of who acted, under what authority, and that the
+record is untampered. It governs EDR response actions rather than replacing an
+EDR, operates standalone and offline, and exports verifiable receipts to the
+Integrity Protocol when configured. Shield is a pilot, not production-ready —
+see Readiness above, [Remaining Work](#remaining-work), and
+[SPECIFICATION.md](SPECIFICATION.md) §19.
+
+## Features
+
+### Implemented (complete)
+
+- **Pre-execution policy gating:** hash-bound `ResponseIntent` pipeline with
+  SHA-256 verification, deterministic OPA Rego evaluation
+  (`allow` / `escalate` / `deny`), and a cryptographic action ledger with
+  signed receipts ([capabilities](#1-hash-bound-response-gateway--action-ledger)).
+- **Host enforcement:** process/file/procfs network sensing (with stated
+  limitations), nftables flow blocking, device posture and egress profiles,
+  protected-path enforcement, secret-leak vault, quarantine.
+- **A2A security mesh:** signed envelopes (Ed25519 + post-quantum hybrid),
+  cloud/edge transports, stdio MCP proxy, Postgres gateway, Tauri desktop and
+  local-loopback UIs, `shield cockpit` CLI.
+- **Policy packs:** Policy Pack Studio, signed bundles with local hash-pin
+  enforcement, supervised local OPA profiles (`shield local-run`).
+- **EDR response governance:** CrowdStrike connector (reads + contain/lift
+  writes; not yet exercised against a live Falcon tenant) plus a labeled
+  simulated provider; single-use human/two-person sign-off on response intents.
+- **Operator surfaces:** pilot cloud console and endpoint desktop/local
+  cockpit; tenant settings with deterministic config versions, audit log, and
+  change-request workflow for containment changes; post-policy advisory
+  inference providers that receive only redacted envelopes.
+- **Integrity export:** BCC commitments and signed receipts toward
+  integrity-core (live exporter DID registration/readback verification is
+  tracked under [Remaining Work](#remaining-work)).
+
+### In progress
+
+- **Phase 4 — Tier 3 rule promotion & institutional policies:** automated
+  promotion of validated containment policies to on-chain `PolicyRegistry.sol`
+  and enhanced BAA compliance packets (see `IMPLEMENTATION_PLAN.md`).
+
+### Planned
+
+- [ ] Phase 5: native eBPF kernel probes (zero-overhead interception) and
+  Windows Filtering Platform parity.
+- [ ] Root live verification of TCP-connect eBPF on every supported kernel;
+  DNS observation design/implementation.
+- [ ] Signed binary/package updater with rollback and staged rollout.
+- [ ] Windows/macOS native sensors (validated per-platform before any
+  production-coverage claim).
+- [ ] L2 hardening (signed releases, key custody/rotation, self-tamper
+  response, independent adversarial review) and SaaS business readiness
+  (tenancy isolation proof, live billing — pricing is suggested, not decided).
+
+## Configuration
+
+- **Policy:** default packs in `policies/defaults/` (packaged Rego under
+  `shield/policies/rego/`); signed bundles are hash-pinned locally — see
+  `docs/design/signed-policy-bundles.md`.
+- **Tenant settings:** managed in Settings (server-validated, `sha256:`
+  config version, `tenant_settings_audit`); containment/guardrail changes go
+  through the authenticated change-request workflow with rollback.
+- **Secrets:** host-managed only, referenced as `secret://`; the optional
+  HTTP advisory adapter reads `SHIELD_INFERENCE_API_KEY` server-side.
+  Non-loopback provider endpoints must use HTTPS.
+- **Deployment assets:** `packaging/systemd/`, `ops/`, `render.yaml`, and
+  `docs/runbooks/` (Linux/macOS/Android agents, mesh operations).
 
 ## The Paradigm Shift: From Thermodynamic Friction to Geometric Bounds
 
@@ -19,7 +108,7 @@ The cross-product execution authority is maintained in [integrity-core/docs/ecos
 
 ## Ecosystem Topology
 
-The Integrity Ecosystem operates as a cohesive, physics-aligned machine economy across four specialized repositories:
+The Integrity Ecosystem operates as a cohesive, physics-aligned machine economy across five specialized repositories:
 
 | Repository | Role | Purpose |
 |---|---|---|
@@ -27,6 +116,7 @@ The Integrity Ecosystem operates as a cohesive, physics-aligned machine economy 
 | **`super-cortex`** | **The Navigational Engine for Verifiable Autonomy** | Neuro-symbolic knowledge graph and active inference engine. Replaces probabilistic token generation with geometric graph traversal (R-GCN + TKGE), dynamic logit masking, temporal event reification, and domain connectors (Biomedical/MIMIC-IV, FHIR, ChEMBL, CMS cost friction). |
 | **`xibalba-shield`** | **Boundary Gating & Response Governance** | Enforces signed-pack policy gating and local containment, and governs EDR response actions (CrowdStrike connector, not yet live-tenant exercised, plus a labeled simulated provider). Produces tamper-evident audit ledgers and signed evidence. Pilot, not production-ready. |
 | **`integrity-console`** | **The Universal Verifiable Operator Window** | The unified presentation and account layer. Visualizes agent graph trajectories, multi-agent DID credentials, AIS score distributions, real-time response approval queues, and cryptographic Merkle verification. |
+| **`pca-os`** | **Personal Care Agency OS (Nurse Rachel)** | Downstream agency product for licensed personal care agencies (EVV, EHR, CRM, care operations). Consumes the SDK, Shield gating/evidence, and Cortex memory; holds no protocol authority. |
 
 ```mermaid
 flowchart LR
@@ -45,6 +135,22 @@ flowchart LR
         P -->|"Verified AIS & chain state"| O["👁️ integrity-console<br/>(Approval queue, ledger, graph)"]
     end
 ```
+
+## Ontology (shared agent vocabulary)
+
+Shield describes agents, fleet membership, antibodies/bundles, and signed
+evidence in the shared `xb:` vocabulary from the
+[`xibalba-ontology`](https://github.com/XibalbaTechSol/xibalba-ontology)
+package (git dependency `xibalba-ontology[shacl]`): an `xb:Agent` *is* its
+`xb:Subject`, credentials prove it (`identityDid`/`currentDid`), tenancy is
+only `xb:FleetMembership`, control is `controlledBy`. Shield mints no new
+`xb:` terms — `shield/immunity/ontology.py` projects mesh records through a
+`TERMS` allowlist, and the mesh record never asserts a DID for a
+pseudonymous reporter. The fleet snapshot
+(`shield/build_fleet_snapshot.py`) emits the same TTL shape the BCC gate
+reads. Well-formedness is SHACL, truth is SPARQL ASK preconditions behind
+fail-closed `guard()`, lineage is PROV-O. Full explainer:
+[docs/wiki/concepts/ontology.md](docs/wiki/concepts/ontology.md).
 
 ## Repository Directory Structure
 
@@ -223,7 +329,7 @@ Shield Mesh (real, tenant-only v1) adds a cross-endpoint learning layer around t
 - The backend promotes a behavior only after corroboration by at least three independent reporters (weighted quorum), and refuses `contain` rules in v1. Tier-2-only evidence additionally requires operator approval.
 - Corroboration clusters on a **behavior hash** (behavior fields only, never the privacy salt or SLM confidence), so the same behavior from different endpoints corroborates. Clustering is a setting (`SHIELD_MESH_CLUSTERING=exact|fuzzy|adaptive`, exact by default); promotion from a widened fuzzy/adaptive cluster always requires operator approval.
 - Promoted rules ship as signed, versioned **Immunity Bundles**. Endpoints verify signature and expiry, cache atomically, support rollback, and compose rules with Tier 1 through an overlay that can only escalate or observe — never allow, never weaken a deny/contain.
-- Records project onto the shared Xibalba ontology (`xb:` v0.7) instead of inventing a parallel identity model.
+- Records project onto the shared Xibalba ontology (`xb:` v0.8) instead of inventing a parallel identity model.
 
 Current limits: tenant-only sharing by default (cross-tenant sharing is gated and off until an operator enables it and a tenant opts in; `global_anonymized` is still rejected at intake), sensor/EDR coverage is Linux-first while the mesh runtime and MCP hooks run on Linux, macOS and Windows, and zero-shot Qwen2.5-0.5B is the descriptor compiler (no training). Mesh facts are installed into OPA as runtime data (`data.shield.mesh.bundles.<bundle_id>`) and matched by the `shield.mesh.overlay` Rego package; the base policy pack stays hash-pinned and untouched. See `docs/design/immunity-mesh.md`.
 
@@ -428,7 +534,7 @@ docs/                  Design docs, runbooks, audits, pilot metrics
 Use a virtual environment with system packages visible if you want to run eBPF-related tests, because BCC is installed by the OS, not pip.
 
 ```bash
-cd /home/xibalba/Projects/xibalba-shield
+cd xibalba-shield   # after cloning; or run from your existing checkout
 uv venv --system-site-packages .venv
 uv pip install -e ".[dev]" --python .venv/bin/python
 .venv/bin/python -m pytest
@@ -883,7 +989,7 @@ With live `bcc_middleware`:
 ```bash
 cd /home/xibalba/Projects/integrity-core
 docker compose up -d --wait postgres redis opa oracle-backend bcc-middleware
-cd /home/xibalba/Projects/xibalba-shield
+cd xibalba-shield   # after cloning; or run from your existing checkout
 python3 scripts/e2e_validate.py --bcc-url http://localhost:8000
 ```
 

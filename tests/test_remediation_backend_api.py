@@ -2,10 +2,8 @@ import json
 import threading
 import urllib.error
 import urllib.request
-from http import HTTPStatus
 from http.server import ThreadingHTTPServer
 
-import pytest
 
 from shield.backend.api import make_handler
 from shield.backend.store import ShieldStore

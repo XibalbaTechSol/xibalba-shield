@@ -35,8 +35,8 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
-DEFAULT_ORACLE_URL = "https://integrity-oracle.onrender.com"
-DEFAULT_BCC_URL = "https://bcc-middleware.onrender.com"
+DEFAULT_ORACLE_URL = "https://integrity-oracle-7klo.onrender.com"
+DEFAULT_BCC_URL = "https://bcc-middleware-nb45.onrender.com"
 DEFAULT_TIMEOUT_SECONDS = 6.0
 STATUS_CACHE_TTL_SECONDS = 60.0
 AGENT_CACHE_TTL_SECONDS = 30.0

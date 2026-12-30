@@ -23,7 +23,6 @@ import sys
 import textwrap
 import threading
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import pytest
@@ -41,7 +40,6 @@ from shield.gate_zone import (
     SensorSilenceZoneProvider,
     StaticZoneProvider,
     ZoneMask,
-    ZoneReading,
     build_zone_mask,
     classify_tool,
     register_zone_provider,

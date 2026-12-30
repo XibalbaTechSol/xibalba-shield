@@ -43,7 +43,7 @@ Xibalba Solutions LLC operates across three synergistic software and infrastruct
 2. **Integrity Protocol (`integrity-core` & `integrity-console`):**
    - The deterministic physics engine and verifiable control layer for autonomous machine agents.
    - Provides on-chain Decentralized Identifiers (`did:integrity`), the Autonomous Integrity Score (AIS) reward function ($R_{\text{total}} = R_{\text{task}} + \lambda \cdot \text{AIS}$), Behavioral Commitment Chains ([BCC](integrity-exporter.md)), and modular ERC-8004 DID passport bridges.
-   - Public Landing & Console: [https://integrity-console-test.onrender.com](https://integrity-console-test.onrender.com)
+   - Public Landing & Console: [https://integrity-console-test-d8q0.onrender.com](https://integrity-console-test-d8q0.onrender.com)
 
 3. **Super-Cortex (`super-cortex`):**
    - Autonomous memory substrate and governed 3D neuro-symbolic knowledge graph fabric.

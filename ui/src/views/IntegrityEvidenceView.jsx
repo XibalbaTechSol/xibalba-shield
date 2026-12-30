@@ -65,7 +65,7 @@ export function IntegrityEvidenceView({
           <div className="panel-head">
             <div>
               <h3>Integrity Oracle</h3>
-              <p className="mono tiny">{oracle?.url || 'https://integrity-oracle.onrender.com'}</p>
+              <p className="mono tiny">{oracle?.url || 'https://integrity-oracle-7klo.onrender.com'}</p>
             </div>
             <UpstreamStatusPill label="Oracle" state={oracle?.state || 'unknown'} latencyMs={oracle?.latency_ms} />
           </div>
@@ -101,7 +101,7 @@ export function IntegrityEvidenceView({
           <div className="panel-head">
             <div>
               <h3>BCC Middleware (Bounded Context Constraints)</h3>
-              <p className="mono tiny">{bcc?.url || 'https://bcc-middleware.onrender.com'}</p>
+              <p className="mono tiny">{bcc?.url || 'https://bcc-middleware-nb45.onrender.com'}</p>
             </div>
             <UpstreamStatusPill label="BCC" state={bcc?.state || 'unknown'} latencyMs={bcc?.latency_ms} />
           </div>

@@ -1,0 +1,16 @@
+# Standards round-3 shared pre-commit config (identical in all five repos).
+# Install once per repo checkout:  pre-commit install
+# Ruff version pinned to match the CI lint job (uvx ruff@0.17.6).
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v4.6.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: detect-private-key
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6
+    hooks:
+      - id: ruff-check
+        args: [--fix]

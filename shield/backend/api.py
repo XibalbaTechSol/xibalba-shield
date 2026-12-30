@@ -1,7 +1,6 @@
 """Stdlib HTTP API for the Xibalba Shield platform MVP."""
 
 from __future__ import annotations
-
 import argparse
 import ipaddress
 import logging
@@ -18,20 +17,62 @@ from http import HTTPStatus
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Dict, Mapping
+from typing import Any, Mapping
 from urllib.parse import parse_qs, quote, unquote, urlencode, urlparse
 import urllib.error
 import urllib.request
-
 import hashlib
 import hmac
-
-logger = logging.getLogger(__name__)
 import base64
 import socket
 import uuid
 import sqlite3
 from datetime import datetime, timezone
+from integrity_sdk.agent_identity import resolve_agent_identities
+from ..config import ConfigError
+from .fleet_projection import associated_agent_ids, build_fleet_projection, load_snapshot_memberships, snapshot_path
+from .store import ShieldStore
+from .mesh import MeshError, MeshRateLimitError, MeshReplayError
+from ..schemas.antibody import Antibody, AntibodySchemaError
+from .pairing_security import PairingRedemptionError
+from ..telemetry import demo_mode_enabled, labeled
+from ..transport_security import (is_production, redact_secrets_in_text, secure_urlopen,
+                                  validate_outbound_url)
+from .usage_ledger import UsageRejected
+from . import remediation
+from .supabase_persistence import (
+    get_configured_dsn,
+    restore_database,
+    start_periodic_checkpoint,
+)
+from ..transaction_gateway import TransactionIntent, TransactionPolicy, evaluate_transaction_intent
+from ..transaction_simulator import SimulationError, simulate_transaction_intent
+from ..device_assertion import ASSERTION_SCHEME, ReplayGuard, verify_assertion
+from ..edr import (
+    ResponseIntent,
+    ResponsePolicy,
+    evaluate_response_intent,
+    Host,
+)
+from ..edr.simulated import SimulatedProvider
+from ..edr.connectors.crowdstrike import CrowdStrikeConnector
+from .entitlement_issuer import handle_entitlement_request
+from .free_tier import EnrollmentRefused
+from .shield_billing import (
+    BILLING_POST_ROUTES, WEBHOOK_ROUTE, handle_billing_get, handle_billing_post, handle_billing_usage_get,
+    handle_stripe_webhook,
+)
+from xibalba_auth0 import Auth0Error, Auth0Verifier
+from .oauth_state import (
+    OAuthError,
+    generate_pkce,
+    sign_oauth_state,
+    verify_oauth_state,
+)
+
+
+
+logger = logging.getLogger(__name__)
 
 
 def _now() -> str:
@@ -44,43 +85,7 @@ try:
 except ImportError:  # pragma: no cover - production dependency is installed with Shield
     jwt = None  # type: ignore[assignment]
 
-from integrity_sdk.agent_identity import resolve_agent_identities
 
-from ..config import ConfigError
-from .fleet_projection import associated_agent_ids, build_fleet_projection, load_snapshot_memberships, snapshot_path
-from .store import ShieldStore
-from .mesh import MeshError, MeshPromotionError, MeshRateLimitError, MeshReplayError
-from ..schemas.antibody import Antibody, AntibodySchemaError
-from .pairing_security import PairingRedemptionError
-from ..telemetry import demo_mode_enabled, labeled
-from ..transport_security import (is_production, redact_secrets_in_text, secure_urlopen,
-                                  validate_outbound_url)
-from .usage_ledger import UsageRejected
-from . import remediation
-from .supabase_persistence import (
-    checkpoint_database,
-    get_configured_dsn,
-    restore_database,
-    start_periodic_checkpoint,
-)
-from ..transaction_gateway import TransactionIntent, TransactionPolicy, evaluate_transaction_intent
-from ..transaction_simulator import SimulationError, simulate_transaction_intent
-from ..device_assertion import ASSERTION_SCHEME, ReplayGuard, verify_assertion
-from ..edr import (
-    ResponseIntent,
-    ResponsePolicy,
-    evaluate_response_intent,
-    VerifiedDetection,
-    Host,
-)
-from ..edr.simulated import SimulatedProvider
-from ..edr.connectors.crowdstrike import CrowdStrikeConnector
-from .entitlement_issuer import handle_entitlement_request
-from .free_tier import EnrollmentRefused
-from .shield_billing import (
-    BILLING_POST_ROUTES, WEBHOOK_ROUTE, handle_billing_get, handle_billing_post, handle_billing_usage_get,
-    handle_stripe_webhook,
-)
 
 try:
     from integrity_sdk.did import fingerprint_for_pubkey, verify_signature
@@ -304,6 +309,19 @@ def _read_hermes_deliveries(limit: int = 50) -> list[dict[str, Any]]:
     spool_path = str(os.environ.get("SHIELD_HERMES_SPOOL") or "").strip()
     if not spool_path:
         return []
+    state_path = Path(spool_path) / "state.sqlite3"
+    if not state_path.exists():
+        return []
+    try:
+        with sqlite3.connect(f"file:{state_path}?mode=ro", uri=True) as conn:
+            conn.row_factory = sqlite3.Row
+            rows = conn.execute(
+                "SELECT delivery_id, status, updated_at FROM deliveries ORDER BY updated_at DESC LIMIT ?",
+                (max(1, min(int(limit), 100)),),
+            ).fetchall()
+        return [dict(row) for row in rows]
+    except (sqlite3.Error, OSError, ValueError):
+        return []
 
 
 _TRACE_DISCLAIMER = "Observational correlation only; probabilities do not prove causality or execution."
@@ -499,19 +517,6 @@ def _read_runtime_resources() -> dict[str, Any]:
         "cpu_cores": _read_cpu_core_usage(),
         "memory": _read_memory_usage(),
     }
-    state_path = Path(spool_path) / "state.sqlite3"
-    if not state_path.exists():
-        return []
-    try:
-        with sqlite3.connect(f"file:{state_path}?mode=ro", uri=True) as conn:
-            conn.row_factory = sqlite3.Row
-            rows = conn.execute(
-                "SELECT delivery_id, status, updated_at FROM deliveries ORDER BY updated_at DESC LIMIT ?",
-                (max(1, min(int(limit), 100)),),
-            ).fetchall()
-        return [dict(row) for row in rows]
-    except (sqlite3.Error, OSError, ValueError):
-        return []
 
 
 def _read_cortex_agent_memories(*, agent_id: str, device_id: str | None = None, limit: int = 50) -> dict[str, Any]:
@@ -688,7 +693,7 @@ def _canonical_agent_id(device: dict[str, Any]) -> str | None:
 def _enrich_devices(devices: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Enrich a batch of devices with exactly one (cached) identity resolution call, rather
     than one per device -- see _resolve_identities_cached()'s docstring for why."""
-    oracle_url = os.environ.get("XIBALBA_ORACLE_URL") or os.environ.get("INTEGRITY_ORACLE_URL") or os.environ.get("ORACLE_URL", "https://integrity-oracle.onrender.com")
+    oracle_url = os.environ.get("XIBALBA_ORACLE_URL") or os.environ.get("INTEGRITY_ORACLE_URL") or os.environ.get("ORACLE_URL", "https://integrity-oracle-7klo.onrender.com")
     canonical_ids = [_canonical_agent_id(d) for d in devices]
     bound_ids = [cid for cid in canonical_ids if cid]
     identities = _resolve_identities_cached(bound_ids, oracle_url) if bound_ids else {}
@@ -725,7 +730,7 @@ def _enrich_device(device: dict[str, Any], *, identity: dict[str, Any] | None = 
     enriched["ebpf_sensor"] = device.get("ebpf_sensor") or None
 
     if canonical_agent_id and identity is None:
-        oracle_url = os.environ.get("XIBALBA_ORACLE_URL") or os.environ.get("INTEGRITY_ORACLE_URL") or os.environ.get("ORACLE_URL", "https://integrity-oracle.onrender.com")
+        oracle_url = os.environ.get("XIBALBA_ORACLE_URL") or os.environ.get("INTEGRITY_ORACLE_URL") or os.environ.get("ORACLE_URL", "https://integrity-oracle-7klo.onrender.com")
         identity = _resolve_identities_cached([canonical_agent_id], oracle_url).get(canonical_agent_id)
     enriched["agent_identity"] = identity if canonical_agent_id else None
     enriched["integrity_registration"] = {
@@ -1152,14 +1157,7 @@ def _handle_agent0_talk(
 
 
 
-from xibalba_auth0 import Auth0Error, Auth0Verifier
 
-from .oauth_state import (
-    OAuthError,
-    generate_pkce,
-    sign_oauth_state,
-    verify_oauth_state,
-)
 
 
 def init_auth0_verifier() -> Auth0Verifier:
@@ -1894,7 +1892,7 @@ def make_handler(
                         "account": store.account_for_session(session),
                         "tenant_id": session["tenant_id"],
                         "tenants": tenants,
-                        # Unified-ontology scope (v0.6): xb:Account is a login,
+                        # Unified-ontology scope (v0.8 pin): xb:Account is a login,
                         # xb:AccountMembership scopes a role to one tenant. An
                         # account is neither a tenant nor an agent, and this
                         # never grants fleet service.
@@ -2205,7 +2203,7 @@ def make_handler(
                 oracle_url = (
                     os.environ.get("XIBALBA_ORACLE_URL")
                     or os.environ.get("INTEGRITY_ORACLE_URL")
-                    or os.environ.get("ORACLE_URL", "https://integrity-oracle.onrender.com")
+                    or os.environ.get("ORACLE_URL", "https://integrity-oracle-7klo.onrender.com")
                 )
                 identities = _resolve_identities_cached(dids, oracle_url) if dids else {}
                 oracle_erc8004 = _resolve_erc8004_cached(dids, oracle_url) if dids else {}
@@ -3231,7 +3229,7 @@ def make_handler(
                     self._send_error(HTTPStatus.BAD_REQUEST, "device_id and agent_id are required")
                     return
                 registration_status = "pending_signature"
-                oracle_url = str(body.get("oracle_url") or os.environ.get("INTEGRITY_ORACLE_URL") or os.environ.get("XIBALBA_ORACLE_URL") or os.environ.get("ORACLE_URL") or "https://integrity-oracle.onrender.com").rstrip("/")
+                oracle_url = str(body.get("oracle_url") or os.environ.get("INTEGRITY_ORACLE_URL") or os.environ.get("XIBALBA_ORACLE_URL") or os.environ.get("ORACLE_URL") or "https://integrity-oracle-7klo.onrender.com").rstrip("/")
                 try:
                     request = urllib.request.Request(f"{oracle_url}/v1/agent/{agent_id}", headers={"Accept": "application/json"})
                     with secure_urlopen(request, timeout=4, purpose='backend outbound') as response:
@@ -3342,8 +3340,8 @@ def make_handler(
                     return
                 try:
                     tenant_id = str(body["tenant_id"])
-                    bcc_middleware_url = str(body.get("bcc_middleware_url") or os.environ.get("BCC_MIDDLEWARE_URL") or "https://bcc-middleware.onrender.com")
-                    oracle_url = str(body.get("oracle_url", "") or os.environ.get("INTEGRITY_ORACLE_URL") or os.environ.get("ORACLE_URL") or "https://integrity-oracle.onrender.com") or None
+                    bcc_middleware_url = str(body.get("bcc_middleware_url") or os.environ.get("BCC_MIDDLEWARE_URL") or "https://bcc-middleware-nb45.onrender.com")
+                    oracle_url = str(body.get("oracle_url", "") or os.environ.get("INTEGRITY_ORACLE_URL") or os.environ.get("ORACLE_URL") or "https://integrity-oracle-7klo.onrender.com") or None
                     report = _detection_quality_report(
                         store.list_detection_quality(tenant_id=tenant_id),
                         bcc_middleware_url=bcc_middleware_url,

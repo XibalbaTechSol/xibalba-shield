@@ -28,7 +28,7 @@ def test_otlp_endpoint_env_is_passed_to_the_sdk_client(capturing_client, monkeyp
     monkeypatch.setenv("INTEGRITY_OTLP_ENDPOINT", "127.0.0.1:4317")
     exporter_module.IntegrityExporter(
         bcc_middleware_url="http://127.0.0.1:9",
-        oracle_url="https://integrity-oracle.onrender.com",
+        oracle_url="https://integrity-oracle-7klo.onrender.com",
         spool_db_path=tmp_path / "spool.db",
         agent_label=f"otlp-test-{tmp_path.name}",
     )
@@ -39,7 +39,7 @@ def test_unset_otlp_endpoint_keeps_the_sdk_derived_default(capturing_client, mon
     monkeypatch.delenv("INTEGRITY_OTLP_ENDPOINT", raising=False)
     exporter_module.IntegrityExporter(
         bcc_middleware_url="http://127.0.0.1:9",
-        oracle_url="https://integrity-oracle.onrender.com",
+        oracle_url="https://integrity-oracle-7klo.onrender.com",
         spool_db_path=tmp_path / "spool.db",
         agent_label=f"otlp-test-{tmp_path.name}",
     )

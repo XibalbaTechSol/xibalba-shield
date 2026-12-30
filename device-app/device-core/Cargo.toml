@@ -3,7 +3,7 @@ name = "device-core"
 version = "0.1.0"
 edition = "2021"
 description = "Reads Shield's local decision and outcome logs and derives what is frozen. No GUI dependency."
-license = "Apache-2.0"
+license = "MIT"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

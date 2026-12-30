@@ -262,7 +262,9 @@ def export_jsonl(examples: Iterable[Example], path: str | Path) -> int:
 def evaluate(classifier: ClassifierBackend, examples: list[Example]) -> dict[str, Any]:
     """Per-label precision/recall/F1 + latency. Honest small-sample metrics."""
     labels = sorted({ex.label.value for ex in examples})
-    tp = {l: 0 for l in labels}; fp = {l: 0 for l in labels}; fn = {l: 0 for l in labels}
+    tp = {item: 0 for item in labels}
+    fp = {item: 0 for item in labels}
+    fn = {item: 0 for item in labels}
     latencies: list[float] = []
     correct = 0
     confidences: list[tuple[float, bool]] = []

@@ -12,7 +12,7 @@ import json
 
 import pytest
 
-from shield.config import ConfigError, DeviceConfig, load_device_config, load_policy_bundle, load_policy_rules, sign_policy_bundle
+from shield.config import ConfigError, load_device_config, load_policy_bundle, load_policy_rules, sign_policy_bundle
 
 
 # ---- load_policy_rules ----
@@ -120,7 +120,7 @@ def test_loads_minimal_device_config(tmp_path):
 
     assert config.device_id == "dev-1"
     assert config.tenant_id == ""  # default, matching DeviceConfig's own default
-    assert config.bcc_middleware_url == "https://bcc-middleware.onrender.com"
+    assert config.bcc_middleware_url == "https://bcc-middleware-nb45.onrender.com"
 
 
 def test_loads_full_device_config_with_feature_flags(tmp_path):
@@ -286,7 +286,7 @@ def test_require_signed_policy_rejects_an_invalidly_signed_bundle(tmp_path):
     from integrity_sdk.did import Keypair
 
     keypair = Keypair.generate()
-    other = Keypair.generate()
+    Keypair.generate()
     doc = sign_policy_bundle(_real_policy(), keypair)
     path = tmp_path / "rules.json"
     path.write_text(json.dumps(doc))

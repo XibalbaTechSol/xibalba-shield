@@ -297,6 +297,48 @@ export function Landing({ next }) {
             })}
           </div>
         </section>
+        {/* Three-Tier Agent Identity */}
+        <section id="identity" className="sh-section" aria-labelledby="identity-heading">
+          <div style={{ marginBottom: 16 }}>
+            <div className="kpi-label">Three-Tier Agent Identity</div>
+            <h2 id="identity-heading" className="sh-section-title">Sovereign root. Confined actor. Public passport.</h2>
+            <p className="small muted" style={{ margin: '6px 0 0', maxWidth: 760 }}>
+              Shield enforces policy inside a strict identity stack: the Integrity DID is the sovereign source of truth, the policy-confined SovereignAgent is the only actor allowed to execute, and the canonical ERC-8004 passport is the public discovery and payments surface other agents can verify — never a replacement for the DID.
+            </p>
+          </div>
+          <div className="grid-3" style={{ marginBottom: 12 }}>
+            <article className="panel stack" style={{ marginBottom: 0, gap: 8 }}>
+              <div className="row-inline" style={{ justifyContent: 'space-between' }}>
+                <Pill tone="ok">TIER 1 · SOVEREIGN</Pill>
+              </div>
+              <h3 style={{ margin: 0, fontSize: 15 }}>Integrity DID + AgentRegistry</h3>
+              <p className="small muted" style={{ margin: 0 }}>
+                The source of truth: Ed25519 DID registered on Base, guardian-bound, memory-anchored. Nothing downstream overrides it.
+              </p>
+            </article>
+            <article className="panel stack" style={{ marginBottom: 0, gap: 8 }}>
+              <div className="row-inline" style={{ justifyContent: 'space-between' }}>
+                <Pill tone="accent">TIER 2 · CONFINED ACTOR</Pill>
+              </div>
+              <h3 style={{ margin: 0, fontSize: 15 }}>SovereignAgent execution</h3>
+              <p className="small muted" style={{ margin: 0 }}>
+                Policy-confined smart-contract actor behind BCC gating and Shield containment — custody, spend limits, and execution hooks enforced in code.
+              </p>
+            </article>
+            <article className="panel stack" style={{ marginBottom: 0, gap: 8 }}>
+              <div className="row-inline" style={{ justifyContent: 'space-between' }}>
+                <Pill tone="muted">TIER 3 · PUBLIC PASSPORT</Pill>
+              </div>
+              <h3 style={{ margin: 0, fontSize: 15 }}>ERC-8004 identity record</h3>
+              <p className="small muted" style={{ margin: 0 }}>
+                Canonical ERC-8004 discovery, agentWallet, and reputation portability for agent-to-agent commerce — a verified projection of Tier 1.
+              </p>
+            </article>
+          </div>
+          <p className="tiny muted" style={{ margin: 0 }}>
+            Verification strength is a separate axis: AIS ceilings rise with evidence (Sovereign 600 → Linked 850 → Institutional 1000) without changing who the agent is.
+          </p>
+        </section>
       </main>
 
       <footer className="sh-landing-foot">

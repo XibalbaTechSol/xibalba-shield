@@ -28,7 +28,7 @@ def test_encode_did_percent_encodes_colons() -> None:
 def test_classify_cloudflare_429_html_never_leaks_html() -> None:
     html = b"<!DOCTYPE html><html><title>Just a moment...</title><script src='https://challenges.cloudflare.com/x'></script></html>"
     res = classify_http_response(
-        "https://integrity-oracle.onrender.com/healthz",
+        "https://integrity-oracle-7klo.onrender.com/healthz",
         429,
         "text/html; charset=UTF-8",
         html,
@@ -45,7 +45,7 @@ def test_classify_cloudflare_429_html_never_leaks_html() -> None:
 def test_classify_render_503_service_suspended() -> None:
     html = b"<!DOCTYPE html><html><title>Service Suspended</title><body>This service has been suspended.</body></html>"
     res = classify_http_response(
-        "https://bcc-middleware.onrender.com/health",
+        "https://bcc-middleware-nb45.onrender.com/health",
         503,
         "text/html; charset=utf-8",
         html,
@@ -60,7 +60,7 @@ def test_classify_render_503_service_suspended() -> None:
 
 def test_classify_plain_ok_and_json() -> None:
     ok_plain = classify_http_response(
-        "https://integrity-oracle.onrender.com/healthz",
+        "https://integrity-oracle-7klo.onrender.com/healthz",
         200,
         "text/plain",
         b"ok",
@@ -72,7 +72,7 @@ def test_classify_plain_ok_and_json() -> None:
     assert ok_plain.data == {"status": "ok"}
 
     ok_json = classify_http_response(
-        "https://bcc-middleware.onrender.com/health",
+        "https://bcc-middleware-nb45.onrender.com/health",
         200,
         "application/json",
         json.dumps({"status": "online", "mode": "shadow"}).encode(),

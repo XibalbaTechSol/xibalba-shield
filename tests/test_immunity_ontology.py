@@ -27,7 +27,7 @@ from shield.immunity.ontology import (
 )
 from tests.mesh_test_support import antibody, bundle
 
-_XB_TERM = re.compile(re.escape(XB) + r"([A-Za-z]+)")
+_XB_TERM = re.compile(re.escape(XB) + r"([A-Za-z0-9]+)")
 _DID = "did:integrity:" + "a" * 64
 _SUBJECT_DID = "did:integrity:agent:g6r7tjfcwabqa4wgt6w5gdgxtu"
 
@@ -83,7 +83,10 @@ def test_fleet_membership_uses_did_identity():
     assert f"<{XB}hasSubject>" in ttl
     assert f"<{XB}activeIdentity>" in ttl
     assert f'<{XB}identityDid> "{_DID}"' in ttl
-    assert f"<{XB}didClass> <{XB}LegacyKeyId>" in ttl
+    assert f"<{XB}didClass> <{XB}DidClassKey>" in ttl
+    # Removed pre-v0.8 terms are never emitted.
+    assert "LegacyKeyId" not in ttl and "SubjectId" not in ttl
+    assert f"<{XB}registrationState> <{XB}RegistrationStateRegistered>" in ttl
     assert f"<{XB}memberOf> <{XBI}tenant/tenant-a>" in ttl
     assert f'<{XB}observedOn> "shield"' in ttl
     assert f'<{XB}assertedBy> "oracle-directory"' in ttl
@@ -97,10 +100,10 @@ def test_fleet_membership_uses_did_identity():
 
 
 def test_did_class_distinguishes_subject_from_legacy_key():
-    assert did_class_for(_DID) == xb("LegacyKeyId")
-    assert did_class_for(_SUBJECT_DID) == xb("SubjectId")
+    assert did_class_for(_DID) == xb("DidClassKey")
+    assert did_class_for(_SUBJECT_DID) == xb("DidClassSubject")
     ttl = to_turtle(fleet_membership_triples(agent_did=_SUBJECT_DID, tenant_id="tenant-a"))
-    assert f"<{XB}didClass> <{XB}SubjectId>" in ttl
+    assert f"<{XB}didClass> <{XB}DidClassSubject>" in ttl
 
 
 def test_fleet_membership_rejects_unknown_assertion_source():
@@ -129,6 +132,10 @@ def test_memory_record_projection_uses_the_axes_without_asserting_a_did():
 def test_every_projected_term_exists_in_the_shared_allowlist():
     triples = fleet_membership_triples(agent_did=_DID, tenant_id="tenant-a", host_name="h", deployment_scope="SharedCloud")
     triples += memory_record_triples(antibody(), tenant_id="tenant-a", received_at="2026-12-20T10:01:00Z")
+    from shield.immunity.ontology import bundle_triples
+
+    triples += bundle_triples(bundle())
+    assert all("SubjectId" not in t.object and "LegacyKeyId" not in t.object for t in triples)
     used: set[str] = set()
     for triple in triples:
         for value in (triple.subject, triple.predicate, triple.object):

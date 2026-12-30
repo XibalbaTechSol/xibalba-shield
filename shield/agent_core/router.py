@@ -38,7 +38,7 @@ from typing import Callable, Iterable, Literal, Protocol
 
 from integrity_sdk.telemetry.tracing import get_tracer
 
-from ..schemas.events import (AgentEvent, Decision, EnforcementOutcome, EscalationRequest,
+from ..schemas.events import (AgentEvent, EnforcementOutcome, EscalationRequest,
                               EscalationResponse, ExportStatus, MeshContext, NormalizedEvent,
                               PolicyDecision)
 from ..schemas.antibody import BundleRule

@@ -235,7 +235,7 @@ Transport = Callable[[str, bytes, dict[str, str]], tuple[int, str]]
 
 def _urllib_transport(context: Any = None, timeout: float = 10.0) -> Transport:
     from urllib.error import HTTPError
-    from urllib.request import Request, urlopen
+    from urllib.request import Request
 
     def send(url: str, body: bytes, headers: dict[str, str]) -> tuple[int, str]:
         request = Request(url, data=body, headers=headers, method="POST")

@@ -7,7 +7,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import time
-from typing import Any, Mapping, Sequence
+from typing import Any, Mapping
 
 from .canary import CanaryTrap
 from .justification import ExecutionTicket

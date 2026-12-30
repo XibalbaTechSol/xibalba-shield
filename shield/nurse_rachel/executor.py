@@ -1,6 +1,6 @@
 """Synchronous PreToolUse gate and action executor for Nurse Rachel."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional, Set
 import hashlib

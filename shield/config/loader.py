@@ -14,27 +14,27 @@ rules because of a typo would fail-open in the worst possible way without saying
 """
 
 from __future__ import annotations
-
 import json
 import hashlib
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from ..gate_zone import GateZoneSettings
+from ..pack_profiles import PACK_DIRS_BY_PROFILE
+from ..schemas.policy_rule import PolicyRule
+
 
 DEFAULT_BCC_MIDDLEWARE_URL = os.environ.get(
-    "BCC_MIDDLEWARE_URL", "https://bcc-middleware.onrender.com"
+    "BCC_MIDDLEWARE_URL", "https://bcc-middleware-nb45.onrender.com"
 )
 DEFAULT_ORACLE_URL = (
     os.environ.get("XIBALBA_ORACLE_URL")
     or os.environ.get("INTEGRITY_ORACLE_URL")
     or os.environ.get("ORACLE_URL")
-    or "https://integrity-oracle.onrender.com"
+    or "https://integrity-oracle-7klo.onrender.com"
 )
 
-from ..gate_zone import GateZoneSettings
-from ..pack_profiles import PACK_DIRS_BY_PROFILE
-from ..schemas.policy_rule import PolicyRule
 
 
 class ConfigError(Exception):

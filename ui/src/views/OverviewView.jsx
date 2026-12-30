@@ -93,13 +93,13 @@ export function OverviewView({
               label="Oracle"
               state={oracle?.state || 'unknown'}
               latencyMs={oracle?.latency_ms}
-              title={`${coreTag(oracle)} · ${oracle?.detail || oracle?.url || 'https://integrity-oracle.onrender.com'}`}
+              title={`${coreTag(oracle)} · ${oracle?.detail || oracle?.url || 'https://integrity-oracle-7klo.onrender.com'}`}
             />
             <UpstreamStatusPill
               label="BCC"
               state={bcc?.state || 'unknown'}
               latencyMs={bcc?.latency_ms}
-              title={`${coreTag(bcc)} · ${bcc?.detail || bcc?.url || 'https://bcc-middleware.onrender.com'}`}
+              title={`${coreTag(bcc)} · ${bcc?.detail || bcc?.url || 'https://bcc-middleware-nb45.onrender.com'}`}
             />
             {bcc?.source_target === 'local_fallback' ? (
               <Pill tone="warn">BCC local fallback (Render {bcc.primary_state || 'down'})</Pill>

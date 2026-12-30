@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import random
 
-import pytest
 
 from shield.agent_core.jev_taxonomy import validate_sample
 

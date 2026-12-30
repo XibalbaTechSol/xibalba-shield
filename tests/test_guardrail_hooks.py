@@ -28,10 +28,8 @@ from shield.guardrail_hooks import (
     verify_post_action,
 )
 from shield.policy_engine.engine import PolicyEngine
-from shield.schemas.policy_rule import PolicyRule
 
 
-from unittest.mock import patch
 from tests.pack_test_support import install_fake_opa
 
 @pytest.fixture(autouse=True)

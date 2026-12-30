@@ -1,4 +1,4 @@
-"""v0.6 fleet snapshot generation: subject, credential, instance and evidence."""
+"""Fleet snapshot generation (unified ontology, v0.8): subject, credential, instance and evidence."""
 
 from __future__ import annotations
 
@@ -43,10 +43,14 @@ def test_snapshot_separates_subject_credential_and_instance():
         assert str(graph.value(agent, XB.currentDid)) == did
         assert str(graph.value(identity, XB.identityDid)) == did
         assert graph.value(identity, XB.hasSubject) is not None
-        assert graph.value(agent, XB.hasSubject) == graph.value(identity, XB.hasSubject)
+        # v0.8: the Agent *is* its Subject -- no separate subject node; the
+        # Identity credential links back to the agent itself.
+        assert (agent, RDF.type, XB.Subject) in graph
+        assert graph.value(identity, XB.hasSubject) == agent
+        assert list(graph.triples((agent, XB.hasSubject, None))) == []
 
-    assert (graph.value(URIRef(LEGACY_DID), XB.activeIdentity), XB.didClass, XB.LegacyKeyId) in graph
-    assert (graph.value(URIRef(SUBJECT_DID), XB.activeIdentity), XB.didClass, XB.SubjectId) in graph
+    assert (graph.value(URIRef(LEGACY_DID), XB.activeIdentity), XB.didClass, XB.DidClassKey) in graph
+    assert (graph.value(URIRef(SUBJECT_DID), XB.activeIdentity), XB.didClass, XB.DidClassSubject) in graph
 
 
 def test_snapshot_instance_carries_host_and_scope():
@@ -78,7 +82,7 @@ def test_snapshot_memberships_keep_evidence_source():
         assert (membership, XB.memberOf, XBI["tenant/tenant-a"]) in graph
         assert (membership, XB.assertedBy, Literal("oracle-directory")) in graph
         assert (membership, XB.observedOn, Literal("shield")) in graph
-        assert (membership, XB.registrationState, XB.Registered) in graph
+        assert (membership, XB.registrationState, XB.RegistrationStateRegistered) in graph
 
 
 def test_snapshot_deduplicates_memberships_by_agent_and_tenant():
