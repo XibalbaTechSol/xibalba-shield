@@ -120,7 +120,7 @@ def test_loads_minimal_device_config(tmp_path):
 
     assert config.device_id == "dev-1"
     assert config.tenant_id == ""  # default, matching DeviceConfig's own default
-    assert config.bcc_middleware_url == "https://bcc-middleware.onrender.com"
+    assert config.bcc_middleware_url == "https://bcc-middleware-nb45.onrender.com"
 
 
 def test_loads_full_device_config_with_feature_flags(tmp_path):

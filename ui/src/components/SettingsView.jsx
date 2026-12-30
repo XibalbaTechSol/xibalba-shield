@@ -991,7 +991,7 @@ export function SettingsView({
               <dt style={{ color: 'var(--dim)' }}>BCC Middleware</dt>
               <dd style={{ display: 'flex', alignItems: 'center', gap: 8, wordBreak: 'break-all' }}>
                 <code className="mono" style={{ fontSize: 11, color: '#38bdf8' }}>
-                  https://bcc-middleware.onrender.com
+                  https://bcc-middleware-nb45.onrender.com
                 </code>
                 <span style={{ fontSize: 10, color: 'var(--success)', padding: '1px 5px', border: '1px solid var(--success)', whiteSpace: 'nowrap' }}>
                   ONLINE
@@ -1001,7 +1001,7 @@ export function SettingsView({
               <dt style={{ color: 'var(--dim)' }}>Integrity Oracle</dt>
               <dd style={{ display: 'flex', alignItems: 'center', gap: 8, wordBreak: 'break-all' }}>
                 <code className="mono" style={{ fontSize: 11, color: '#38bdf8' }}>
-                  https://integrity-oracle.onrender.com
+                  https://integrity-oracle-7klo.onrender.com
                 </code>
                 <span style={{ fontSize: 10, color: 'var(--success)', padding: '1px 5px', border: '1px solid var(--success)', whiteSpace: 'nowrap' }}>
                   ONLINE
