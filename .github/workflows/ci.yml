@@ -17,8 +17,10 @@ concurrency:
 # Dependency pins shared by every job, so the Linux suite and the cross-platform
 # mesh/immunity suite always install the same SDK and Auth0 revisions.
 env:
-  INTEGRITY_CORE_REF: 7c3dcb8290983f327520ee4f7d4690c5fb40cd20
-  XIBALBA_AUTH0_REF: cb5fd23ef6ce6c11841a424ada276adb5e3b16e1
+  # integrity-sdk v0.2.0 (standards round-4 tag pin; was a bare core SHA).
+  INTEGRITY_CORE_REF: integrity-sdk-v0.2.0
+  # xibalba-auth0 v0.1.0 (tagged release = cb5fd23ef6ce6c11841a424ada276adb5e3b16e1).
+  XIBALBA_AUTH0_REF: v0.1.0
   # xibalba-ontology v0.8.0 (tagged release = abc96056fab11420ed23bcc5db66c2f0d90da10d);
   # must match the [tool.uv.sources] rev in pyproject.toml (scripts/check_pins.py).
   XIBALBA_ONTOLOGY_REF: v0.8.0
@@ -169,7 +171,12 @@ jobs:
         include:
           - os: ubuntu-latest
             name: mesh-linux-tests
-          - os: macos-latest
+          # macos-15-intel (not macos-latest=M26 arm64, not macos-15):
+          # both ARM pools have been capacity-starved since Nov 2026,
+          # cancelling queued jobs after 15m with zero steps run
+          # (github/community#211885). Intel pool is a different queue;
+          # these pip/stdlib mesh tests are arch-independent.
+          - os: macos-15-intel
             name: macos-tests
           - os: windows-latest
             name: windows-tests
