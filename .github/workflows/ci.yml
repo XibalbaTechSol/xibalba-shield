@@ -171,10 +171,12 @@ jobs:
         include:
           - os: ubuntu-latest
             name: mesh-linux-tests
-          # macos-15 (not macos-latest=M26 arm64): the M26 pool has been
-          # capacity-starved since Nov 2026, cancelling queued jobs after
-          # 15m with zero steps run (github/community#211885).
-          - os: macos-15
+          # macos-15-intel (not macos-latest=M26 arm64, not macos-15):
+          # both ARM pools have been capacity-starved since Nov 2026,
+          # cancelling queued jobs after 15m with zero steps run
+          # (github/community#211885). Intel pool is a different queue;
+          # these pip/stdlib mesh tests are arch-independent.
+          - os: macos-15-intel
             name: macos-tests
           - os: windows-latest
             name: windows-tests
