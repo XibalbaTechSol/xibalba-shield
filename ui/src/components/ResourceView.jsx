@@ -593,7 +593,7 @@ export function ResourceView({
 }
 
 function DetectionQualityView({ data, summary, api }) {
-  const [bccUrl, setBccUrl] = useState('https://bcc-middleware.onrender.com')
+  const [bccUrl, setBccUrl] = useState('https://bcc-middleware-nb45.onrender.com')
   const [oracleUrl, setOracleUrl] = useState('')
   const [report, setReport] = useState(null)
   const [message, setMessage] = useState('')

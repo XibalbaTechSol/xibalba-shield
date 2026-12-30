@@ -62,7 +62,7 @@ DEFAULT_PROTECTED_PATHS: tuple[dict[str, Any], ...] = (
 )
 
 GCLOUD_ORACLE_URL = os.environ.get(
-    "INTEGRITY_ORACLE_URL", "https://integrity-oracle.onrender.com"
+    "INTEGRITY_ORACLE_URL", "https://integrity-oracle-7klo.onrender.com"
 ).rstrip("/")
 
 # Canonical fleet catalog, synced to the Oracle keepers after the
