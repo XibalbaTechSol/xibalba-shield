@@ -146,6 +146,7 @@ export function Shell({ connection, logout, onUnauthorized, onSwitchTenant }) {
   const [exporterStatus, setExporterStatus] = useState(null)
   const [enforcementOutcomes, setEnforcementOutcomes] = useState(null)
   const [runtimeResources, setRuntimeResources] = useState(null)
+  const [telemetryHistory, setTelemetryHistory] = useState([])
 
   const localApi = useMemo(() => (ctx.isLocalDetected ? createLocalApi() : null), [ctx.isLocalDetected])
   const cloudApi = useMemo(() => {
@@ -252,7 +253,12 @@ export function Shell({ connection, logout, onUnauthorized, onSwitchTenant }) {
       } else {
         setFleetError(reqs[0].status === 'rejected' ? (reqs[0].reason?.message || 'Fleet projection failed') : 'Fleet projection unavailable')
       }
-      if (val(1)) setSummary(val(1))
+      const dashVal = val(1)
+      if (dashVal) {
+        setSummary(dashVal)
+        const tot = Object.values(dashVal.decisions_by_action || {}).reduce((a, b) => a + Number(b || 0), 0)
+        setTelemetryHistory((prev) => [...prev.slice(-23), { ts: new Date().toLocaleTimeString([], { hour12: false }), decisions: tot }])
+      }
       if (val(2)) setDevices(Array.isArray(val(2).devices) ? val(2).devices : (Array.isArray(val(2)) ? val(2) : []))
       if (val(3)) setCoreStatus(val(3))
       else {
@@ -296,7 +302,7 @@ export function Shell({ connection, logout, onUnauthorized, onSwitchTenant }) {
       if (document.visibilityState === 'visible') {
         loadAll({ refreshCore: false })
       }
-    }, 15000)
+    }, 10000)
     return () => clearInterval(timer)
   }, [autoRefresh, loadAll])
 
@@ -510,6 +516,7 @@ export function Shell({ connection, logout, onUnauthorized, onSwitchTenant }) {
               exporterStatus={exporterStatus}
               opaPolicies={opaPolicies}
               runtimeResources={runtimeResources}
+              telemetryHistory={telemetryHistory}
               onSelectAgent={setSelectedAgent}
               onNavigate={setActiveView}
               onRefresh={loadAll}

@@ -11,7 +11,7 @@ export function MermaidDiagram({ chart, label }) {
   useEffect(() => {
     let active = true
     renderQueue = renderQueue.then(() => import('mermaid')).then(({ default: mermaid }) => {
-      const scope = document.querySelector('.console') ?? document.documentElement
+      const scope = document.documentElement
       const token = (name, fallback) =>
         getComputedStyle(scope).getPropertyValue(name).trim() || fallback
       mermaid.initialize({
@@ -19,16 +19,16 @@ export function MermaidDiagram({ chart, label }) {
         securityLevel: 'strict',
         theme: 'base',
         themeVariables: {
-          background: token('--panel', '#171c22'),
-          primaryColor: token('--panel-elevated', '#1f262f'),
-          primaryTextColor: token('--text', '#f0f3f6'),
-          primaryBorderColor: '#364352',
-          lineColor: token('--accent', '#94bce3'),
-          secondaryColor: token('--panel', '#171c22'),
-          tertiaryColor: token('--bg', '#101418'),
-          edgeLabelBackground: '#13181f',
-          fontFamily: 'Barlow, system-ui, sans-serif',
-          fontSize: '13px',
+          background: token('--bg-inset', '#080b0f'),
+          primaryColor: token('--bg-raise2', '#171c26'),
+          primaryTextColor: token('--text', '#e6edf3'),
+          primaryBorderColor: token('--border-strong', '#2d3748'),
+          lineColor: token('--accent', '#22c55e'),
+          secondaryColor: token('--bg-raise', '#11151d'),
+          tertiaryColor: token('--bg', '#0b0e13'),
+          edgeLabelBackground: token('--bg-raise', '#11151d'),
+          fontFamily: token('--sans', 'Inter, system-ui, sans-serif'),
+          fontSize: '12.5px',
         },
         flowchart: {
           curve: 'monotoneX',

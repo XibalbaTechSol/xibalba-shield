@@ -2,25 +2,46 @@ import { useEffect, useState } from 'react'
 import { ArrowLeft, LockKeyhole, ShieldCheck } from 'lucide-react'
 import { readSession, removeSession } from '../storage'
 
-const providerHref = (provider) =>
-  `/api/shield/auth/oauth/${provider}/authorize?redirect_to=${encodeURIComponent(window.location.origin + '/')}`
+const providerHref = (provider) => {
+  const redirect = encodeURIComponent(window.location.origin + '/')
+  if (provider === 'auth0') {
+    return `/api/shield/auth/auth0/authorize?redirect_to=${redirect}`
+  }
+  return `/api/shield/auth/oauth/${provider}/authorize?redirect_to=${redirect}`
+}
 
 export function SignIn({ back, connect, initialMode = 'login' }) {
   const [error, setError] = useState(() => readSession('shield-auth-notice'))
-  const [providers, setProviders] = useState({ google: true, github: true })
+  const [providers, setProviders] = useState({ google: true, github: true, auth0: true })
+  const [providerStatus, setProviderStatus] = useState('checking')
   const [connectingLocal, setConnectingLocal] = useState(false)
   const isLoopback = ['127.0.0.1', 'localhost', '::1'].includes(window.location.hostname)
 
   useEffect(() => {
     removeSession('shield-auth-notice')
+    try {
+      const params = new URLSearchParams(window.location.search)
+      const authErr = params.get('auth0_error') || params.get('error')
+      if (authErr) {
+        setError(`Auth0 sign-in error: ${params.get('error_description') || authErr}`)
+        window.history.replaceState(null, '', window.location.pathname + window.location.hash)
+      }
+    } catch { /* ignore URL parse issues */ }
     fetch('/api/shield/auth/providers')
-      .then((res) => (res.ok ? res.json() : {}))
+      .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (data && typeof data.google === 'boolean') {
-          setProviders({ google: Boolean(data.google), github: Boolean(data.github) })
+        if (data && typeof data === 'object') {
+          setProviders({
+            google: data.google !== false,
+            github: data.github !== false,
+            auth0: data.auth0 !== false,
+          })
+          setProviderStatus(data.auth0 === false ? 'unconfigured' : 'ready')
+        } else {
+          setProviderStatus('unavailable')
         }
       })
-      .catch(() => {})
+      .catch(() => setProviderStatus('unavailable'))
   }, [])
 
   const connectLocalProxy = async () => {
@@ -100,7 +121,7 @@ export function SignIn({ back, connect, initialMode = 'login' }) {
           </div>
 
           <div className="tiny faint">
-            Local cockpit sessions on <span className="mono">127.0.0.1:8788</span> bypass SSO and use the per-boot bearer token injected by the host daemon.
+            Auth0 broker: <span className="mono">{providerStatus}</span> · Local cockpit sessions on <span className="mono">127.0.0.1:8788</span> bypass SSO and use the per-boot bearer token injected by the host daemon.
           </div>
         </div>
       </main>

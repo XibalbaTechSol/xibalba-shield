@@ -1020,6 +1020,144 @@ textarea.code-area {
   height: 100%;
   background: var(--accent);
 }
+
+/* Merged v0.7 Landing Page */
+.sh-landing {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--text);
+}
+.sh-landing-nav {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  background: rgba(17, 21, 29, 0.94);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--border);
+}
+.sh-landing-nav-inner {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 12px 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.sh-landing-logo {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  object-fit: cover;
+  border: 1px solid var(--border-strong);
+  flex: none;
+}
+.sh-landing-links {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  font-size: 13px;
+  color: var(--text-dim);
+}
+.sh-landing-links a:hover { color: var(--text); text-decoration: none; }
+.sh-landing-main {
+  flex: 1 1 auto;
+  width: 100%;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 44px 24px 64px;
+  display: flex;
+  flex-direction: column;
+  gap: 44px;
+}
+.sh-hero-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(300px, 0.9fr);
+  gap: 28px;
+  align-items: center;
+}
+.sh-hero-title {
+  margin: 0;
+  font-size: clamp(28px, 4vw, 44px);
+  line-height: 1.09;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+}
+.sh-hero-sub {
+  margin: 0;
+  font-size: 15px;
+  color: var(--text-dim);
+  max-width: 620px;
+}
+.sh-cmd-strip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  max-width: 460px;
+}
+.sh-proof-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.sh-section { display: flex; flex-direction: column; }
+.sh-section-title { margin: 4px 0 0; font-size: clamp(20px, 2.5vw, 25px); font-weight: 650; letter-spacing: -0.015em; }
+.sh-landing-foot { border-top: 1px solid var(--border); background: var(--bg-raise); }
+
+/* Mermaid Topology Frame */
+.mermaid-frame {
+  background: var(--bg-raise);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.mermaid-frame-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-raise2);
+}
+.mermaid-frame-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.mermaid-frame-badge {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: var(--accent);
+}
+.mermaid-svg {
+  padding: 18px;
+  background: var(--bg-inset);
+  overflow-x: auto;
+}
+.mermaid-svg svg { max-width: 100%; height: auto; display: block; margin: 0 auto; }
+.mermaid-loading { display: block; padding: 32px; text-align: center; color: var(--text-dim); font-size: 13px; }
+
+@media (max-width: 900px) {
+  .sh-hero-grid { grid-template-columns: 1fr; }
+  .sh-proof-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sh-landing-links { display: none; }
+}
+@media (max-width: 520px) {
+  .sh-proof-grid { grid-template-columns: 1fr; }
+  .sh-landing-nav-inner { padding: 10px 14px; }
+  .sh-landing-main { padding: 28px 14px 44px; gap: 32px; }
+}
+
 .pre-json {
   background: var(--bg-inset);
   border: 1px solid var(--border);

@@ -28,6 +28,7 @@ export function OverviewView({
   hermesStatus,
   exporterStatus,
   opaPolicies,
+  telemetryHistory = [],
   onSelectAgent,
   onNavigate,
   onRefresh,
@@ -317,6 +318,25 @@ export function OverviewView({
               })}
             </div>
           ) : null}
+          {telemetryHistory.length >= 2 ? (() => {
+            const nums = telemetryHistory.map((p) => Number(p.decisions || 0))
+            const min = Math.min(...nums)
+            const max = Math.max(...nums)
+            const span = max - min || 1
+            const pts = nums.map((v, i) => `${((i / (nums.length - 1)) * 320).toFixed(1)},${(42 - ((v - min) / span) * 34).toFixed(1)}`).join(' ')
+            const delta = nums[nums.length - 1] - nums[0]
+            return (
+              <div style={{ marginTop: 12, background: 'var(--bg-inset)', border: '1px solid var(--border)', borderRadius: 4, padding: '6px 8px' }}>
+                <div className="row-inline" style={{ justifyContent: 'space-between', marginBottom: 4 }}>
+                  <span className="tiny faint">Live Decisions Stream ({nums.length} samples · 10s cadence)</span>
+                  <span className="mono tiny" style={{ color: delta > 0 ? 'var(--ok)' : 'var(--text-dim)' }}>{delta >= 0 ? `+${delta.toLocaleString()}` : delta.toLocaleString()} Δ</span>
+                </div>
+                <svg viewBox="0 0 320 46" width="100%" height="46" role="img" aria-label="Live Shield decisions sparkline" style={{ display: 'block' }}>
+                  <polyline fill="none" stroke="var(--accent)" strokeWidth="2" strokeLinejoin="round" points={pts} />
+                </svg>
+              </div>
+            )
+          })() : null}
         </section>
       ) : null}
 
@@ -365,6 +385,23 @@ export function OverviewView({
                   </div>
                 )
               })()}
+              {Array.isArray(localData?.resources?.buckets) && localData.resources.buckets.length >= 2 ? (() => {
+                const rb = localData.resources.buckets
+                const cpuPts = rb.map((b, i) => `${((i / (rb.length - 1)) * 320).toFixed(1)},${(44 - Math.min(100, Math.max(0, Number(b.cpu_pct ?? 0))) * 0.38).toFixed(1)}`).join(' ')
+                const ramPts = rb.map((b, i) => `${((i / (rb.length - 1)) * 320).toFixed(1)},${(44 - Math.min(100, Math.max(0, Number(b.ram_pct ?? 0))) * 0.38).toFixed(1)}`).join(' ')
+                return (
+                  <div style={{ background: 'var(--bg-inset)', border: '1px solid var(--border)', borderRadius: 4, padding: '6px 8px' }}>
+                    <div className="row-inline" style={{ justifyContent: 'space-between', marginBottom: 4 }}>
+                      <span className="tiny faint">Host CPU (blue) &amp; RAM (green) · {rb.length} samples</span>
+                      <span className="mono tiny muted">0–100%</span>
+                    </div>
+                    <svg viewBox="0 0 320 48" width="100%" height="48" role="img" aria-label="Local host CPU and RAM sparkline" style={{ display: 'block' }}>
+                      <polyline fill="none" stroke="var(--accent)" strokeWidth="2" strokeLinejoin="round" points={cpuPts} />
+                      <polyline fill="none" stroke="var(--ok)" strokeWidth="2" strokeLinejoin="round" points={ramPts} />
+                    </svg>
+                  </div>
+                )
+              })() : null}
               {activityBuckets.length > 0 ? (
                 <div>
                   <div className="kv-k" style={{ marginBottom: 6 }}>Activity Series ({activityBuckets.length} buckets)</div>

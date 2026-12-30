@@ -128,6 +128,7 @@ _PUBLIC_ROUTES = frozenset({
     ("POST", "/api/shield/contact"),
     ("GET", "/api/shield/auth/oauth/google/authorize"),
     ("GET", "/api/shield/auth/oauth/github/authorize"),
+    ("GET", "/api/shield/auth/oauth/auth0/authorize"),
     ("GET", "/api/shield/auth/oauth/authorize"),
     ("GET", "/api/shield/auth/auth0/authorize"),
     ("GET", "/.well-known/agent.json"),
@@ -1678,6 +1679,7 @@ def make_handler(
             if parsed.path in (
                 "/api/shield/auth/oauth/google/authorize",
                 "/api/shield/auth/oauth/github/authorize",
+                "/api/shield/auth/oauth/auth0/authorize",
                 "/api/shield/auth/oauth/authorize",
                 "/api/shield/auth/auth0/authorize",
             ):
