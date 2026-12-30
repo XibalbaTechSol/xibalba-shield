@@ -538,6 +538,46 @@ export function Landing({ next }) {
         </div>
       </section>
 
+      <section className="landing-identity" id="identity" aria-labelledby="identity-heading">
+        <div className="landing-section-copy">
+          <p className="eyebrow"><span aria-hidden="true" /> THREE-TIER AGENT IDENTITY</p>
+          <h2 id="identity-heading">Sovereign root. Confined actor. <em>Public passport.</em></h2>
+          <p>
+            Shield enforces policy inside a strict identity stack: the Integrity DID is the
+            sovereign source of truth, the policy-confined SovereignAgent is the only actor
+            allowed to execute, and the canonical ERC-8004 passport is the public discovery
+            and payments surface other agents can verify — never a replacement for the DID.
+          </p>
+        </div>
+        <div className="hybrid-tier-grid">
+          <article className="hybrid-tier-card">
+            <div className="hybrid-tier-header">
+              <span className="hybrid-tier-badge local">TIER 1 · SOVEREIGN</span>
+              <h3>Integrity DID + AgentRegistry</h3>
+            </div>
+            <p className="hybrid-tier-desc">The source of truth: Ed25519 DID registered on Base, guardian-bound, memory-anchored. Nothing downstream overrides it.</p>
+          </article>
+          <article className="hybrid-tier-card">
+            <div className="hybrid-tier-header">
+              <span className="hybrid-tier-badge a2a">TIER 2 · CONFINED ACTOR</span>
+              <h3>SovereignAgent execution</h3>
+            </div>
+            <p className="hybrid-tier-desc">Policy-confined smart-contract actor behind BCC gating and Shield containment — custody, spend limits, and execution hooks enforced in code.</p>
+          </article>
+          <article className="hybrid-tier-card">
+            <div className="hybrid-tier-header">
+              <span className="hybrid-tier-badge cloud">TIER 3 · PUBLIC PASSPORT</span>
+              <h3>ERC-8004 identity record</h3>
+            </div>
+            <p className="hybrid-tier-desc">Canonical ERC-8004 discovery, agentWallet, and reputation portability for agent-to-agent commerce — a verified projection of Tier 1.</p>
+          </article>
+        </div>
+        <p>
+          Verification strength is a separate axis: AIS ceilings rise with evidence
+          (Sovereign 600 → Linked 850 → Institutional 1000) without changing who the agent is.
+        </p>
+      </section>
+
       <section className="landing-response" id="assurance" aria-labelledby="assurance-heading">
         <div className="landing-section-copy">
           <p className="eyebrow"><span aria-hidden="true" /> PROOF-GATED CONTAINMENT &amp; OPERATIONAL ASSURANCE</p>
