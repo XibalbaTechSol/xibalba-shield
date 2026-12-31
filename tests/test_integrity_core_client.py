@@ -5,7 +5,6 @@ import urllib.error
 import urllib.request
 from email.message import Message
 from http import HTTPStatus
-from io import BytesIO
 from unittest.mock import patch
 
 from shield.integrity_core_client import (
