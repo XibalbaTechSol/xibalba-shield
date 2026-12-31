@@ -247,12 +247,15 @@ def test_signin_ui_has_no_prefilled_or_quick_fill_login():
         "quickFill",
         "Quick fill",
         "local-connect",
-        "connectLocal",
         'type="password"',
         "/api/shield/auth/login",
         "/api/shield/auth/signup",
     ):
         assert forbidden not in signin
+    # Unified cloud/local UI: the local control-plane connect affordance is
+    # intentional (dev-proxy session only); it must not bypass Auth0 for
+    # cloud sessions, which still go through the authorize endpoints below.
+    assert "connectLocalProxy" in signin
     # Auth0-only: sign-in goes through the backend PKCE authorize endpoints
     # (social providers via one templated href, email via the auth0 broker).
     assert "/api/shield/auth/oauth/${provider}/authorize" in signin

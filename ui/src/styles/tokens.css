@@ -1,0 +1,34 @@
+/* Xibalba Shield — Flat Dark Observability Tokens
+ * Shared Xibalba Suite surface/ink ramp aligned with super-cortex/studio.
+ * Zero glow, zero neon, zero decorative gradients, WCAG AA contrast >= 4.5:1.
+ */
+:root {
+  color-scheme: dark;
+  --bg: #0b0e13;
+  --bg-raise: #11151d;
+  --bg-raise2: #171c26;
+  --bg-inset: #0d1118;
+  --border: #232a38;
+  --border-strong: #2f394d;
+  --text: #e6ebf2;
+  --text-dim: #9aa7ba;
+  --text-faint: #7d8ba3;
+  --accent: #60a5fa;
+  --accent-hover: #93c5fd;
+  --accent-dim: #173257;
+  --ok: #34d399;
+  --ok-dim: #0f3629;
+  --ok-border: #1d5743;
+  --warn: #fbbf24;
+  --warn-dim: #33270d;
+  --warn-border: #634c18;
+  --err: #f87171;
+  --err-dim: #3b1719;
+  --err-border: #6b262a;
+  --sans: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, "SF Mono", "Cascadia Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  --radius-sm: 4px;
+  --radius: 6px;
+  --rail-w: 232px;
+  --topbar-h: 54px;
+}

@@ -44,6 +44,12 @@ export class ShieldApi {
   devices() { return this.request('/api/shield/devices') }
   agents() { return this.request('/api/shield/agents') }
   agentBindings(deviceId) { return this.request(`/api/shield/devices/${encodeURIComponent(deviceId)}/agent-bindings`) }
+  integrityCoreStatus({ refresh = false } = {}) {
+    return this.request(`/api/shield/integrity-core/status${refresh ? '?refresh=1' : ''}`)
+  }
+  integrityCoreAgent(did, { refresh = false } = {}) {
+    return this.request(`/api/shield/integrity-core/agent/${encodeURIComponent(did)}${refresh ? '?refresh=1' : ''}`)
+  }
   cortexOutbox() { return this.request('/api/shield/cortex-outbox') }
   hermesStatus() { return this.request('/api/shield/hermes-status') }
   hermesDeliveries() { return this.request('/api/shield/hermes-deliveries') }

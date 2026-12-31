@@ -133,6 +133,7 @@ _PUBLIC_ROUTES = frozenset({
     ("POST", "/api/shield/contact"),
     ("GET", "/api/shield/auth/oauth/google/authorize"),
     ("GET", "/api/shield/auth/oauth/github/authorize"),
+    ("GET", "/api/shield/auth/oauth/auth0/authorize"),
     ("GET", "/api/shield/auth/oauth/authorize"),
     ("GET", "/api/shield/auth/auth0/authorize"),
     ("GET", "/.well-known/agent.json"),
@@ -1676,6 +1677,7 @@ def make_handler(
             if parsed.path in (
                 "/api/shield/auth/oauth/google/authorize",
                 "/api/shield/auth/oauth/github/authorize",
+                "/api/shield/auth/oauth/auth0/authorize",
                 "/api/shield/auth/oauth/authorize",
                 "/api/shield/auth/auth0/authorize",
             ):
@@ -2215,6 +2217,25 @@ def make_handler(
                         oracle_erc8004=oracle_erc8004,
                     )
                 )
+                return
+
+            if parsed.path == "/api/shield/integrity-core/status":
+                tenant_id = self._tenant_from_query_or_error(query)
+                if tenant_id is None or not self._require_admin(tenant_id=tenant_id):
+                    return
+                from shield.integrity_core_client import fetch_integrity_core_status
+                force = str((query.get("refresh") or [""])[0]).lower() in ("1", "true", "yes")
+                self._send_json(fetch_integrity_core_status(force_refresh=force))
+                return
+
+            if parsed.path.startswith("/api/shield/integrity-core/agent/"):
+                tenant_id = self._tenant_from_query_or_error(query)
+                if tenant_id is None or not self._require_admin(tenant_id=tenant_id):
+                    return
+                from shield.integrity_core_client import fetch_integrity_core_agent
+                did = unquote(parsed.path.removeprefix("/api/shield/integrity-core/agent/")).strip()
+                force = str((query.get("refresh") or [""])[0]).lower() in ("1", "true", "yes")
+                self._send_json(fetch_integrity_core_agent(did, force_refresh=force))
                 return
 
             if parsed.path.startswith("/api/shield/response-ledger/"):
