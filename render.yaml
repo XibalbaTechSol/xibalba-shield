@@ -36,14 +36,19 @@ services:
       - key: SHIELD_FLEET_SNAPSHOT_FILE
         sync: false
       - key: AUTH0_DOMAIN
-        value: dev-17fzdbemoh2eupfy.us.auth0.com
+        value: dev-xibalba-solutions.us.auth0.com
       - key: AUTH0_CLIENT_ID
-        value: 7uamhKbNtiFU8hJhXjkG21Lmp4g1j9rk
+        value: PK3wrtR5kJT9sAXfcQRYaJvsH0KfQw9r
       # Set in dashboard if the Auth0 app is a confidential client; never commit.
       - key: AUTH0_CLIENT_SECRET
         sync: false
       - key: AUTH0_AUDIENCE
         sync: false
+      # Supabase Postgres DSN for the whole-SQLite snapshot bridge
+      # (shield.system_state): restore on boot + checkpoint every 30s.
+      # Required on ephemeral hosts (Render free has no persistent disks) —
+      # without it, backend state is lost on spin-down/restart/redeploy.
+      # Set in dashboard; never commit.
       - key: DATABASE_URL
         sync: false
       # Native Supabase PostgreSQL DSN for the A2A Gateway (shield.a2a_messages & shield.a2a_seen_nonces).

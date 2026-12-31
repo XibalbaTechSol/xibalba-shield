@@ -1,5 +1,11 @@
 # Xibalba Shield Wiki — Log
 
+## [2026-12-31] update | Render pilot durability enabled live (Supabase snapshot)
+
+- Set `DATABASE_URL` on the new-workspace Shield service (`xibalba-shield-i9o1.onrender.com`), activating the whole-SQLite Supabase snapshot bridge (`shield.system_state`, restore on boot, checkpoint every 30s + on SIGTERM, instance-owner compare-and-swap): backend state now survives Render free-tier spin-down/restart/redeploy instead of living only on the ephemeral filesystem. See `concepts/backend-control-plane.md`.
+- First boot under the new service restored the existing 2026-12-08 snapshot (7 tenants incl. `jacob-v-universe-org`, 6 accounts, 151 sessions, 4 OAuth identities, 5 devices, 2,820 decisions); a manual restart verified cross-session restore — the new instance claimed ownership and re-checkpointed the identical 12,374,016-byte snapshot.
+- `render.yaml` blueprint aligned with the live service: `AUTH0_DOMAIN`/`AUTH0_CLIENT_ID` now name the unified tenant (`dev-xibalba-solutions` / "Xibalba Platform Unified App") the deployment actually uses, and the bare `DATABASE_URL` entry gained a comment explaining it is the snapshot-bridge DSN (required on ephemeral hosts).
+
 ## [2026-12-22] feat | Device cockpit settings gear and responsive layout fixes
 
 - Added a **Settings** gear to the device cockpit topbar (`device-app/src/SettingsModal.jsx`) consolidating protection mode (enforce/observe/quarantine, quarantine needs confirmation), air-gap, Tier 3 and remote-command kill switches, cloud tenant enroll/sync, signed audit export, and read-only endpoint identity. All controls call the existing loopback bridge methods; the wiki caveat that these are state flags (not enforcement) still applies.
