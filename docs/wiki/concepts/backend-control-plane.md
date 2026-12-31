@@ -45,7 +45,13 @@ The hosted/operator half of Shield: a stdlib-only Python HTTP server
 - **Render pilot durability**: whole-SQLite snapshot to Supabase Postgres every 30s and
   on SIGTERM, with instance-owner compare-and-swap; without `DATABASE_URL`, state is
   ephemeral. Single-instance by design — replay guards, rate limits, and A2A long-poll
-  state are in-process.
+  state are in-process. **Live since 2026-12-31** on the new Render workspace
+  (`xibalba-shield-i9o1.onrender.com`): `DATABASE_URL` is set, the first boot restored
+  the existing `shield.system_state` snapshot (2026-12-08: 7 tenants, 6 accounts,
+  151 sessions, 5 devices, 2,820 decisions), and a manual restart verified
+  cross-session restore (the new instance re-claimed ownership and re-checkpointed
+  the identical snapshot). Render free has no persistent disks, so this bridge is
+  what makes backend state survive spin-down/restart/redeploy.
 - **Dockerfile is the endpoint agent** (`shield run`), not the backend, and needs a
   sibling `integrity-core` checkout in the build context.
 
